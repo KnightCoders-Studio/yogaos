@@ -17,6 +17,8 @@ import {
   UpdateSessionInstanceSchema,
   CancelSessionInstanceRequest,
   CancelSessionInstanceSchema,
+  UpdateInstructorProfileRequest,
+  UpdateInstructorProfileSchema,
 } from '@yogaos/contracts';
 import { SessionsService } from './sessions.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
@@ -38,6 +40,40 @@ export class SessionsController {
     return {
       success: true,
       data: instructors,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get('my-hub')
+  async getInstructorHub(@CurrentUser() user: AuthenticatedUser) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const hub = await this.sessionsService.getInstructorHub(user.activeTenantId, user.id);
+    return {
+      success: true,
+      data: hub,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Patch('my-profile')
+  async updateMyProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: UpdateInstructorProfileRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = UpdateInstructorProfileSchema.parse(body);
+    const profile = await this.sessionsService.upsertInstructorProfile(
+      user.activeTenantId,
+      user.id,
+      validated
+    );
+    return {
+      success: true,
+      data: profile,
       timestamp: new Date().toISOString(),
     };
   }

@@ -165,6 +165,7 @@ export const SessionDetailsSchema = z.object({
   endTimestamp: z.string(), // ISO UTC
   capacity: z.number(),
   status: SessionStatusEnum,
+  meetingUrl: z.string().nullable().optional(),
   cancellationReason: z.string().nullable(),
   notes: z.string().nullable(),
   createdAt: z.string(),
@@ -180,6 +181,7 @@ export const UpdateSessionInstanceSchema = z.object({
   endTimestamp: z.string().datetime().optional(),
   capacity: z.number().int().min(1).optional(),
   status: SessionStatusEnum.optional(),
+  meetingUrl: z.string().max(1000).optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
 });
 
@@ -219,3 +221,39 @@ export const InstructorSummarySchema = z.object({
 });
 
 export type InstructorSummary = z.infer<typeof InstructorSummarySchema>;
+
+export const UpdateInstructorProfileSchema = z.object({
+  displayName: z.string().min(2).max(120),
+  bio: z.string().max(1500).optional().nullable(),
+  certifications: z.array(z.string().min(1)).default([]),
+  teachingStyles: z.array(z.string().min(1)).default([]),
+  isActive: z.boolean().default(true),
+});
+
+export type UpdateInstructorProfileRequest = z.input<typeof UpdateInstructorProfileSchema>;
+
+export const InstructorProfileDetailsSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  userId: z.string().uuid(),
+  displayName: z.string(),
+  bio: z.string().nullable(),
+  certifications: z.array(z.string()),
+  teachingStyles: z.array(z.string()),
+  isActive: z.boolean(),
+});
+
+export type InstructorProfileDetails = z.infer<typeof InstructorProfileDetailsSchema>;
+
+export const InstructorHubResponseSchema = z.object({
+  profile: InstructorProfileDetailsSchema.nullable(),
+  upcomingSessions: z.array(SessionDetailsSchema),
+  recentCompletedSessions: z.array(SessionDetailsSchema),
+  stats: z.object({
+    upcomingCount: z.number(),
+    completedCount: z.number(),
+    totalTeachingHours: z.number(),
+  }),
+});
+
+export type InstructorHubResponse = z.infer<typeof InstructorHubResponseSchema>;

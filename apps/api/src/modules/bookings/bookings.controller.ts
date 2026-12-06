@@ -237,4 +237,26 @@ export class BookingsController {
       timestamp: new Date().toISOString(),
     };
   }
+
+  @Post('roster/:sessionId/mark-missed')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST', 'INSTRUCTOR')
+  async finalizeMissed(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('sessionId') sessionId: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const result = await this.attendanceService.finalizeMissedAttendance(
+      user.activeTenantId,
+      sessionId,
+      user.id
+    );
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
 }

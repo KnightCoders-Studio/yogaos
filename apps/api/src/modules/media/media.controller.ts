@@ -12,12 +12,18 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  Req,
 } from '@nestjs/common';
+import { FastifyRequest } from 'fastify';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as crypto from 'crypto';
 import {
   CreateMediaAssetSchema,
   UpdateMediaAssetSchema,
   ReplaceMediaAssetSchema,
   MediaListQuerySchema,
+  UploadMediaFileSchema,
 } from '@yogaos/contracts';
 import { MediaService } from './media.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
@@ -55,6 +61,54 @@ export class MediaController {
     return {
       success: true,
       data: media,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('upload')
+  @HttpCode(HttpStatus.CREATED)
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  async uploadFile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: any,
+    @Req() req: FastifyRequest
+  ) {
+    const validated = UploadMediaFileSchema.parse(body);
+    const base64Payload = validated.contentBase64.includes(',')
+      ? validated.contentBase64.split(',')[1]
+      : validated.contentBase64;
+    const buffer = Buffer.from(base64Payload, 'base64');
+
+    if (buffer.length === 0) {
+      throw new BadRequestException('Uploaded file content is empty');
+    }
+
+    this.mediaService.validateMediaFile(validated.mediaType, validated.mimeType, buffer.length);
+
+    const uploadsDir = path.resolve(process.cwd(), 'uploads');
+    fs.mkdirSync(uploadsDir, { recursive: true });
+
+    const safeBase = path.basename(validated.fileName).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storedName = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeBase}`;
+    const targetPath = path.join(uploadsDir, storedName);
+    fs.writeFileSync(targetPath, buffer);
+
+    const sha256Hash = crypto.createHash('sha256').update(buffer).digest('hex');
+    const host = req.headers.host || `localhost:${process.env.API_PORT || 4000}`;
+    const protocol = req.protocol || 'http';
+    const url = `${protocol}://${host}/v1/media/files/${encodeURIComponent(storedName)}`;
+    const storageKey = `studios/${user.activeTenantId || 'shared'}/${validated.mediaType.toLowerCase()}s/${storedName}`;
+
+    return {
+      success: true,
+      data: {
+        fileName: validated.fileName,
+        fileSize: buffer.length,
+        mimeType: validated.mimeType,
+        storageKey,
+        url,
+        sha256Hash,
+      },
       timestamp: new Date().toISOString(),
     };
   }

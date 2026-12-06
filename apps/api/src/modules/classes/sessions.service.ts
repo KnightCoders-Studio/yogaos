@@ -11,6 +11,8 @@ import {
   UpdateSessionInstanceRequest,
   CancelSessionInstanceRequest,
   InstructorSummary,
+  UpdateInstructorProfileRequest,
+  InstructorHubResponse,
 } from '@yogaos/contracts';
 import { ConflictValidationService } from './conflict-validation.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
@@ -76,6 +78,7 @@ export class SessionsService {
       endTimestamp: s.endTimestamp.toISOString(),
       capacity: s.capacity,
       status: s.status,
+      meetingUrl: s.meetingUrl ?? null,
       cancellationReason: s.cancellationReason,
       notes: s.notes,
       createdAt: s.createdAt.toISOString(),
@@ -117,6 +120,7 @@ export class SessionsService {
       endTimestamp: session.endTimestamp.toISOString(),
       capacity: session.capacity,
       status: session.status,
+      meetingUrl: session.meetingUrl ?? null,
       cancellationReason: session.cancellationReason,
       notes: session.notes,
       createdAt: session.createdAt.toISOString(),
@@ -168,6 +172,25 @@ export class SessionsService {
       sessionDate = getUtcSessionDate(datePart);
     }
 
+    let sanitizedMeetingUrl: string | null | undefined = undefined;
+    if (data.meetingUrl !== undefined) {
+      const trimmed = data.meetingUrl?.trim() || '';
+      if (!trimmed) {
+        sanitizedMeetingUrl = null;
+      } else {
+        let parsed: URL;
+        try {
+          parsed = new URL(trimmed);
+        } catch {
+          throw new BadRequestException('Meeting URL must be a valid URL starting with https:// or http://');
+        }
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+          throw new BadRequestException('Meeting URL must start with https:// or http://');
+        }
+        sanitizedMeetingUrl = trimmed;
+      }
+    }
+
     const updated = await prisma.classSessionInstance.update({
       where: { id: session.id },
       data: {
@@ -178,6 +201,7 @@ export class SessionsService {
         sessionDate,
         capacity: newCapacity,
         status: data.status ? (data.status as SessionStatus) : undefined,
+        meetingUrl: sanitizedMeetingUrl,
         notes: data.notes !== undefined ? data.notes : undefined,
       },
       include: {
@@ -223,6 +247,7 @@ export class SessionsService {
       endTimestamp: updated.endTimestamp.toISOString(),
       capacity: updated.capacity,
       status: updated.status,
+      meetingUrl: updated.meetingUrl ?? null,
       cancellationReason: updated.cancellationReason,
       notes: updated.notes,
       createdAt: updated.createdAt.toISOString(),
@@ -324,6 +349,7 @@ export class SessionsService {
       endTimestamp: updated.endTimestamp.toISOString(),
       capacity: updated.capacity,
       status: updated.status,
+      meetingUrl: updated.meetingUrl ?? null,
       cancellationReason: updated.cancellationReason,
       notes: updated.notes,
       createdAt: updated.createdAt.toISOString(),
@@ -350,5 +376,147 @@ export class SessionsService {
       email: m.user.email,
       role: m.role,
     }));
+  }
+
+  async getInstructorHub(tenantId: string, userId: string): Promise<InstructorHubResponse> {
+    const now = new Date();
+    const [profile, upcoming, completed] = await Promise.all([
+      prisma.instructorProfile.findUnique({
+        where: { tenantId_userId: { tenantId, userId } },
+      }),
+      prisma.classSessionInstance.findMany({
+        where: {
+          tenantId,
+          instructorId: userId,
+          status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+          endTimestamp: { gte: now },
+        },
+        include: {
+          batch: { select: { name: true } },
+          classType: { select: { name: true } },
+          branch: { select: { name: true } },
+          room: { select: { name: true } },
+          instructor: { select: { fullName: true } },
+        },
+        orderBy: { startTimestamp: 'asc' },
+        take: 25,
+      }),
+      prisma.classSessionInstance.findMany({
+        where: {
+          tenantId,
+          instructorId: userId,
+          status: 'COMPLETED',
+        },
+        include: {
+          batch: { select: { name: true } },
+          classType: { select: { name: true } },
+          branch: { select: { name: true } },
+          room: { select: { name: true } },
+          instructor: { select: { fullName: true } },
+        },
+        orderBy: { startTimestamp: 'desc' },
+        take: 50,
+      }),
+    ]);
+
+    const mapSession = (s: any): SessionDetails => ({
+      id: s.id,
+      tenantId: s.tenantId,
+      batchId: s.batchId,
+      batchName: s.batch?.name || null,
+      classTypeId: s.classTypeId,
+      classTypeName: s.classType.name,
+      branchId: s.branchId,
+      branchName: s.branch.name,
+      roomId: s.roomId,
+      roomName: s.room.name,
+      instructorId: s.instructorId,
+      instructorName: s.instructor.fullName,
+      sessionDate: s.sessionDate.toISOString().slice(0, 10),
+      startTimestamp: s.startTimestamp.toISOString(),
+      endTimestamp: s.endTimestamp.toISOString(),
+      capacity: s.capacity,
+      status: s.status,
+      meetingUrl: s.meetingUrl ?? null,
+      cancellationReason: s.cancellationReason,
+      notes: s.notes,
+      createdAt: s.createdAt.toISOString(),
+      updatedAt: s.updatedAt.toISOString(),
+    });
+
+    const totalMinutes = completed.reduce((acc, s) => {
+      const mins = Math.max(
+        0,
+        (s.endTimestamp.getTime() - s.startTimestamp.getTime()) / (1000 * 60)
+      );
+      return acc + mins;
+    }, 0);
+
+    return {
+      profile: profile
+        ? {
+            id: profile.id,
+            tenantId: profile.tenantId,
+            userId: profile.userId,
+            displayName: profile.displayName,
+            bio: profile.bio,
+            certifications: profile.certifications,
+            teachingStyles: profile.teachingStyles,
+            isActive: profile.isActive,
+          }
+        : null,
+      upcomingSessions: upcoming.map(mapSession),
+      recentCompletedSessions: completed.slice(0, 10).map(mapSession),
+      stats: {
+        upcomingCount: upcoming.length,
+        completedCount: completed.length,
+        totalTeachingHours: Math.round((totalMinutes / 60) * 10) / 10,
+      },
+    };
+  }
+
+  async upsertInstructorProfile(
+    tenantId: string,
+    userId: string,
+    data: UpdateInstructorProfileRequest
+  ) {
+    const profile = await prisma.instructorProfile.upsert({
+      where: { tenantId_userId: { tenantId, userId } },
+      create: {
+        tenantId,
+        userId,
+        displayName: data.displayName,
+        bio: data.bio ?? null,
+        certifications: data.certifications ?? [],
+        teachingStyles: data.teachingStyles ?? [],
+        isActive: data.isActive ?? true,
+      },
+      update: {
+        displayName: data.displayName,
+        bio: data.bio ?? null,
+        certifications: data.certifications ?? [],
+        teachingStyles: data.teachingStyles ?? [],
+        isActive: data.isActive ?? true,
+      },
+    });
+
+    await this.audit.log({
+      tenantId,
+      userId,
+      action: 'INSTRUCTOR_PROFILE_UPDATED',
+      resourceType: 'InstructorProfile',
+      resourceId: profile.id,
+    });
+
+    return {
+      id: profile.id,
+      tenantId: profile.tenantId,
+      userId: profile.userId,
+      displayName: profile.displayName,
+      bio: profile.bio,
+      certifications: profile.certifications,
+      teachingStyles: profile.teachingStyles,
+      isActive: profile.isActive,
+    };
   }
 }

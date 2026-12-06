@@ -38,6 +38,7 @@ export class OrganizationsController {
     const result = await this.orgsService.createOrganization(user.id, validated, {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
+      sessionId: user.sessionId,
     });
 
     return {

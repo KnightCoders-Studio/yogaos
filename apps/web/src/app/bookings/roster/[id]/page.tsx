@@ -35,6 +35,14 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   const [cancelBookingItem, setCancelBookingItem] = useState<BookingDetails | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
+  // Magic Join Link & Online Meeting URL
+  const [copiedBookingId, setCopiedBookingId] = useState<string | null>(null);
+  const [editingMeetingUrl, setEditingMeetingUrl] = useState(false);
+  const [meetingUrlDraft, setMeetingUrlDraft] = useState('');
+  const [savingMeetingUrl, setSavingMeetingUrl] = useState(false);
+  const [rosterFilter, setRosterFilter] = useState<'ALL' | 'ATTEMPTED' | 'PENDING' | 'MISSED'>('ALL');
+  const [finalizingMissed, setFinalizingMissed] = useState(false);
+
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
@@ -52,6 +60,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       setError(null);
       const data = await client.getSessionRoster(sessionId);
       setRoster(data);
+      setMeetingUrlDraft(data.meetingUrl || '');
     } catch (err: any) {
       setError(err.message || 'Failed to load session roster');
     } finally {
@@ -189,6 +198,59 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
     }
   };
 
+  const handleCopyJoinLink = async (booking: BookingDetails) => {
+    if (!booking.joinToken) return;
+    const url = `${window.location.origin}/join/${booking.joinToken}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedBookingId(booking.id);
+      setActionSuccess(`Copied magic join link for ${booking.studentName}`);
+      setTimeout(() => setCopiedBookingId((prev) => (prev === booking.id ? null : prev)), 2000);
+    } catch {
+      setActionSuccess(`Student Join Link: ${url}`);
+    }
+  };
+
+  const handleSaveMeetingUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSavingMeetingUrl(true);
+      setError(null);
+      await client.updateSession(sessionId, {
+        meetingUrl: meetingUrlDraft.trim() || null,
+      });
+      setEditingMeetingUrl(false);
+      setActionSuccess(
+        meetingUrlDraft.trim()
+          ? 'Online meeting link updated for this session.'
+          : 'Online meeting link cleared.'
+      );
+      await loadRoster();
+    } catch (err: any) {
+      setError(err.message || 'Failed to save online meeting link');
+    } finally {
+      setSavingMeetingUrl(false);
+    }
+  };
+
+  const handleFinalizeMissed = async () => {
+    try {
+      setFinalizingMissed(true);
+      setError(null);
+      const res = await client.finalizeMissedAttendance(sessionId);
+      setActionSuccess(
+        res.markedCount > 0
+          ? `Marked ${res.markedCount} unchecked student(s) as No-Show (Missed).`
+          : 'All booked students already checked in or settled.'
+      );
+      await loadRoster();
+    } catch (err: any) {
+      setError(err.message || 'Failed to mark missed students');
+    } finally {
+      setFinalizingMissed(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="container mx-auto max-w-7xl px-4 py-12 text-center text-stone-500">
@@ -273,10 +335,29 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
             })}{' '}
             • 📍 {roster.roomName} ({roster.branchName}) • 🧘 {roster.instructorName}
           </p>
+          {roster.meetingUrl && !editingMeetingUrl && (
+            <p className="mt-1 text-xs text-emerald-700">
+              📹 Live Video Link:{' '}
+              <a
+                href={roster.meetingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-medium"
+              >
+                {roster.meetingUrl}
+              </a>
+            </p>
+          )}
         </div>
 
         {canManage && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setEditingMeetingUrl((prev) => !prev)}
+            >
+              {roster.meetingUrl ? 'Edit Video Link' : '+ Set Online Video Link'}
+            </Button>
             {!isFull ? (
               <Button
                 onClick={() => {
@@ -300,6 +381,34 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
           </div>
         )}
       </div>
+
+      {editingMeetingUrl && canManage && (
+        <form
+          onSubmit={handleSaveMeetingUrl}
+          className="mb-6 flex flex-col sm:flex-row gap-2 rounded-lg border border-stone-200 bg-stone-50 p-3"
+        >
+          <input
+            type="url"
+            value={meetingUrlDraft}
+            onChange={(e) => setMeetingUrlDraft(e.target.value)}
+            placeholder="https://meet.google.com/... or https://zoom.us/j/..."
+            className="flex-1 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+          />
+          <div className="flex items-center gap-2">
+            <Button type="submit" size="sm" disabled={savingMeetingUrl}>
+              {savingMeetingUrl ? 'Saving...' : 'Save Link'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setEditingMeetingUrl(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
 
       {/* Capacity & Attendance Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -376,16 +485,51 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
 
       {/* SECTION 1: CONFIRMED ATTENDEES ROSTER */}
       <div className="mb-8">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-stone-900">Class Roster & Attendance</h2>
+            <h2 className="text-lg font-bold text-stone-900">Class Roster &amp; Attendance Tracking</h2>
             <p className="text-xs text-stone-500">
-              Front desk 1-click attendance check-in. Non-clinical safety alerts are flagged.
+              Track who attempted, who missed, and student streaks.
+              {roster.trackingSummary && (
+                <span className="ml-2 font-medium text-stone-700">
+                  Attempted: {roster.trackingSummary.attemptedCount} • Pending:{' '}
+                  {roster.trackingSummary.pendingCount} • Missed: {roster.trackingSummary.missedCount}
+                </span>
+              )}
             </p>
           </div>
-          <span className="text-xs text-stone-500 font-medium">
-            {roster.bookings.length} reservations recorded
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {(['ALL', 'ATTEMPTED', 'PENDING', 'MISSED'] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setRosterFilter(tab)}
+                className={`rounded px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                  rosterFilter === tab
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                }`}
+              >
+                {tab === 'ALL'
+                  ? `All (${roster.bookings.length})`
+                  : tab === 'ATTEMPTED'
+                  ? `Attempted (${roster.trackingSummary?.attemptedCount ?? 0})`
+                  : tab === 'PENDING'
+                  ? `Pending (${roster.trackingSummary?.pendingCount ?? 0})`
+                  : `Missed (${roster.trackingSummary?.missedCount ?? 0})`}
+              </button>
+            ))}
+            {canManage && (roster.trackingSummary?.pendingCount ?? 0) > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleFinalizeMissed}
+                disabled={finalizingMissed}
+              >
+                {finalizingMissed ? 'Updating...' : 'Mark Unchecked as Missed'}
+              </Button>
+            )}
+          </div>
         </div>
 
         <Card>
@@ -403,28 +547,50 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
-                  {roster.bookings.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-stone-500">
-                        No students booked for this session yet. Click "+ Book Student" above to reserve a mat.
-                      </td>
-                    </tr>
-                  ) : (
-                    roster.bookings.map((b) => {
+                  {(() => {
+                    const filteredBookings = roster.bookings.filter((b) => {
+                      if (rosterFilter === 'ALL') return true;
+                      if (rosterFilter === 'ATTEMPTED') return b.trackingOutcome === 'ATTEMPTED';
+                      if (rosterFilter === 'MISSED') return b.trackingOutcome === 'MISSED';
+                      return b.trackingOutcome === 'UPCOMING';
+                    });
+                    if (filteredBookings.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-stone-500">
+                            {roster.bookings.length === 0
+                              ? 'No students booked for this session yet. Click "+ Book Student" above to reserve a mat.'
+                              : `No bookings match filter "${rosterFilter}".`}
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return filteredBookings.map((b) => {
                       const isAttended = b.status === 'ATTENDED';
                       const isCancelled = b.status === 'CANCELLED';
                       const isNoShow = b.status === 'NO_SHOW';
                       const isLateCancel = b.status === 'LATE_CANCEL';
+                      const isComputedMissed = b.trackingOutcome === 'MISSED';
 
                       return (
                         <tr key={b.id} className="hover:bg-stone-50/50">
                           <td className="px-4 py-3 font-medium text-stone-900">
-                            <Link
-                              href={`/students/${b.studentId}`}
-                              className="text-emerald-700 hover:underline"
-                            >
-                              {b.studentName}
-                            </Link>
+                            <div className="flex items-center gap-2">
+                              <Link
+                                href={`/students/${b.studentId}`}
+                                className="text-emerald-700 hover:underline"
+                              >
+                                {b.studentName}
+                              </Link>
+                              {(b.studentCurrentStreak ?? 0) > 0 && (
+                                <span
+                                  className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-700"
+                                  title="Current consecutive attendance streak"
+                                >
+                                  🔥 {b.studentCurrentStreak}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-stone-600">{b.studentPhone}</td>
                           <td className="px-4 py-3">
@@ -443,13 +609,22 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                   ? 'success'
                                   : isCancelled
                                   ? 'outline'
-                                  : isNoShow || isLateCancel
+                                  : isNoShow || isLateCancel || isComputedMissed
                                   ? 'destructive'
                                   : 'default'
                               }
                             >
-                              {b.status}
+                              {isAttended
+                                ? 'ATTEMPTED ✓'
+                                : isComputedMissed && b.status === 'BOOKED'
+                                ? 'MISSED (Unchecked)'
+                                : b.status}
                             </Badge>
+                            {b.missReason && (
+                              <div className="text-[11px] text-rose-600 mt-0.5">
+                                {b.missReason}
+                              </div>
+                            )}
                             {isCancelled && b.cancellationReason && (
                               <div className="text-[11px] text-stone-400 mt-0.5">
                                 Reason: {b.cancellationReason}
@@ -491,6 +666,26 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                       Revert
                                     </Button>
                                   )}
+                                  {b.joinToken && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopyJoinLink(b)}
+                                        className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                        title="Copy student magic join link (no login required)"
+                                      >
+                                        {copiedBookingId === b.id ? 'Copied ✓' : 'Copy Join Link'}
+                                      </button>
+                                      <Link
+                                        href={`/join/${b.joinToken}`}
+                                        target="_blank"
+                                        className="rounded border border-stone-200 px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                                        title="Open student join pass"
+                                      >
+                                        Open ↗
+                                      </Link>
+                                    </>
+                                  )}
                                   {!isAttended && (
                                     <>
                                       <button
@@ -521,8 +716,8 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                           )}
                         </tr>
                       );
-                    })
-                  )}
+                    });
+                  })()}
                 </tbody>
               </table>
             </div>

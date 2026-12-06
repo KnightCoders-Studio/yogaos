@@ -64,13 +64,19 @@ export default function ConductorWorkspacePage() {
   const params = useParams();
   const router = useRouter();
   const sessionId = params.sessionId as string;
-  const { user, activeTenantId } = useAuth();
+  const { user, activeTenantId, token } = useAuth();
   const client = getApiClient();
+  if (token) client.setAuthToken(token);
+  if (activeTenantId) client.setTenantId(activeTenantId);
 
   const [session, setSession] = useState<ConductorSessionState | null>(null);
   const [manifest, setManifest] = useState<ConductorSessionMediaManifest | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [needsSequence, setNeedsSequence] = useState(false);
+  const [availableSequences, setAvailableSequences] = useState<any[]>([]);
+  const [selectedSequenceVersionId, setSelectedSequenceVersionId] = useState('');
+  const [launchingWithSeq, setLaunchingWithSeq] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [showPrepModal, setShowPrepModal] = useState(false);
@@ -104,6 +110,11 @@ export default function ConductorWorkspacePage() {
   // Wall clock anchoring refs
   const phaseStartTimeRef = useRef<number>(Date.now());
   const targetDurationRef = useRef<number>(0);
+  const pausedRemainingRef = useRef<number | null>(null);
+  const lastPhaseKeyRef = useRef<string>('');
+  const autoAdvancedKeyRef = useRef<string>('');
+  const actionChainRef = useRef<Promise<void>>(Promise.resolve());
+  const latestActionIdRef = useRef<number>(0);
   const isRunningRef = useRef<boolean>(false);
   const sessionRef = useRef<ConductorSessionState | null>(null);
   const audioElemRef = useRef<HTMLAudioElement | null>(null);
@@ -134,20 +145,31 @@ export default function ConductorWorkspacePage() {
   }, [showPrepModal]);
 
   // 1. Initial Load / Init Session & Media Manifest
-  const initOrLoadSession = useCallback(async () => {
-    if (!sessionId || !activeTenantId) return;
+  const initOrLoadSession = useCallback(async (overrideSequenceVersionId?: string) => {
+    if (!sessionId || !activeTenantId || !token) return;
+    client.setAuthToken(token);
+    client.setTenantId(activeTenantId);
     try {
       setLoading(true);
       setError(null);
+      setNeedsSequence(false);
       let sessionData: ConductorSessionState;
 
-      try {
-        sessionData = await client.getConductorSession(sessionId);
-      } catch (err: any) {
+      if (overrideSequenceVersionId) {
         sessionData = await client.initConductorSession({
           sessionInstanceId: sessionId,
+          sequenceVersionId: overrideSequenceVersionId,
           clientSessionUuid: generateUuid(),
         });
+      } else {
+        try {
+          sessionData = await client.getConductorSession(sessionId);
+        } catch {
+          sessionData = await client.initConductorSession({
+            sessionInstanceId: sessionId,
+            clientSessionUuid: generateUuid(),
+          });
+        }
       }
 
       setSession(sessionData);
@@ -179,15 +201,85 @@ export default function ConductorWorkspacePage() {
         console.warn('Could not load media manifest:', manifestErr.message);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to initialize conductor session');
+      const msg = err?.message || 'Failed to initialize conductor session';
+      if (msg.toLowerCase().includes('no sequence attached')) {
+        setNeedsSequence(true);
+        try {
+          const seqRes = await client.getSequences({ status: 'PUBLISHED', limit: 50 });
+          const items = seqRes?.items || [];
+          setAvailableSequences(items);
+          const firstVer = items[0]?.versions?.[0]?.id || items[0]?.activeVersionId || '';
+          setSelectedSequenceVersionId(firstVer);
+        } catch {
+          setAvailableSequences([]);
+        }
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
-  }, [sessionId, activeTenantId]);
+  }, [sessionId, activeTenantId, token]);
 
   useEffect(() => {
     initOrLoadSession();
   }, [initOrLoadSession]);
+
+  const handleLaunchWithSelectedSequence = async () => {
+    if (!selectedSequenceVersionId) return;
+    setLaunchingWithSeq(true);
+    setError(null);
+    try {
+      await initOrLoadSession(selectedSequenceVersionId);
+    } finally {
+      setLaunchingWithSeq(false);
+    }
+  };
+
+  const handleQuickCreateStarterSequence = async () => {
+    if (!activeTenantId || !token) return;
+    setLaunchingWithSeq(true);
+    setError(null);
+    try {
+      client.setAuthToken(token);
+      client.setTenantId(activeTenantId);
+      await client.seedClassicalAsanas().catch(() => {});
+      const asanaRes = await client.getAsanas({ limit: 5 });
+      const asanas = asanaRes?.items || [];
+      if (asanas.length === 0) {
+        throw new Error('Could not load postures from Asana Library. Create one in Asana Library first.');
+      }
+
+      const steps = asanas.slice(0, 5).map((a: any, idx: number) => ({
+        stepOrder: idx,
+        asanaId: a.id,
+        executionMode: 'TIME_HOLD' as const,
+        durationSeconds: 45,
+        isBilateral: false,
+        restIntervalSeconds: 10,
+        cues: a.alignmentCues || a.instructions || 'Breathe steadily and maintain alignment.',
+      }));
+
+      const created = await client.createSequence({
+        title: `Starter Hatha Flow (${new Date().toLocaleDateString()})`,
+        description: 'Auto-generated 5-posture guided yoga sequence.',
+        targetLevel: 'ALL_LEVELS',
+        steps,
+      });
+
+      const published = await client.publishSequence(created.id, { notes: 'Published for live class conductor' });
+      const versionId = published?.activeVersionDetails?.id || published?.versions?.[0]?.id;
+      if (!versionId) {
+        throw new Error('Sequence published but version ID was missing.');
+      }
+      await initOrLoadSession(versionId);
+    } catch (err: any) {
+      setNeedsSequence(false);
+      setError(err?.message || 'Failed to quick-create sequence');
+    } finally {
+      setLaunchingWithSeq(false);
+    }
+  };
 
   // 2. Audio Context Unlocker for Sound Guidance
   const handleUnlockAudio = () => {
@@ -260,12 +352,14 @@ export default function ConductorWorkspacePage() {
     }
   };
 
-  // 4. Dispatch Conductor Action with Idempotency Key & Durable Local Queue
-  const handleAction = async (action: ConductorActionType, deltaSeconds?: number) => {
-    if (!sessionId || !session) return;
-    try {
+  // 4. Dispatch Conductor Action with Optimistic Instant UI & Ordered Serialization
+  const handleAction = useCallback(
+    async (action: ConductorActionType, deltaSeconds?: number) => {
+      const currentSession = sessionRef.current;
+      if (!sessionId || !currentSession) return;
       setError(null);
-      // Pre-flight check: if starting class, verify offline readiness or assets
+
+      // Pre-flight check only when starting with media assets
       if (action === 'START' && manifest && manifest.assets.length > 0) {
         const check = await revalidateSessionReadiness(manifest);
         if (!check.isReady) {
@@ -277,51 +371,97 @@ export default function ConductorWorkspacePage() {
         }
       }
 
+      // Immediate Optimistic UI Update (0ms latency)
+      if (action === 'START') {
+        pausedRemainingRef.current = null;
+        phaseStartTimeRef.current = Date.now();
+        setSession((prev) => (prev ? { ...prev, status: 'RUNNING' } : prev));
+      } else if (action === 'PAUSE') {
+        const elapsed = Math.floor((Date.now() - phaseStartTimeRef.current) / 1000);
+        const rem = Math.max(0, targetDurationRef.current - elapsed);
+        pausedRemainingRef.current = rem;
+        setSecondsRemaining(rem);
+        setSession((prev) => (prev ? { ...prev, status: 'PAUSED' } : prev));
+      } else if (action === 'RESUME') {
+        if (pausedRemainingRef.current !== null) {
+          targetDurationRef.current = pausedRemainingRef.current;
+          phaseStartTimeRef.current = Date.now();
+          pausedRemainingRef.current = null;
+        }
+        setSession((prev) => (prev ? { ...prev, status: 'RUNNING' } : prev));
+      } else if (action === 'ADJUST_TIME' && typeof deltaSeconds === 'number') {
+        if (pausedRemainingRef.current !== null) {
+          const nextRem = Math.max(1, pausedRemainingRef.current + deltaSeconds);
+          pausedRemainingRef.current = nextRem;
+          targetDurationRef.current = nextRem;
+          setSecondsRemaining(nextRem);
+        } else {
+          targetDurationRef.current = Math.max(1, targetDurationRef.current + deltaSeconds);
+          const elapsed = Math.floor((Date.now() - phaseStartTimeRef.current) / 1000);
+          setSecondsRemaining(Math.max(0, targetDurationRef.current - elapsed));
+        }
+        setSession((prev) =>
+          prev ? { ...prev, addedTimeSeconds: prev.addedTimeSeconds + deltaSeconds } : prev
+        );
+      }
+
       const eventUuid = generateUuid();
       const nowIso = new Date().toISOString();
+      const actionSeq = ++latestActionIdRef.current;
+      const stepIndexAtDispatch = currentSession.currentStepIndex;
+      const seqVersionId = currentSession.sequenceVersionId;
 
-      // 1. Enqueue to durable local queue (IndexedDB)
-      try {
-        await enqueueConductorEvent(sessionId, session.sequenceVersionId, {
-          clientEventUuid: eventUuid,
-          eventType: actionToEventType(action),
-          stepOrder: session.currentStepIndex,
-          clientTimestamp: nowIso,
-          payload: { deltaSeconds, action },
-        });
-        const queued = await getEventsBySession(sessionId, ['QUEUED', 'FAILED']);
-        setUnsyncedCount(queued.length);
-      } catch (queueErr) {
-        console.warn('Local enqueue error:', queueErr);
-      }
-
-      // 2. Dispatch action live if online
-      if (isOnline) {
-        try {
-          const updated = await client.sendConductorAction(sessionId, {
-            action,
-            clientEventUuid: eventUuid,
-            clientTimestamp: nowIso,
-            currentStepIndex: session.currentStepIndex,
-            deltaSeconds,
-          });
-          setSession(updated);
-
-          // Mark event as synced in IndexedDB
+      const runDispatch = async () => {
+        if (isOnline) {
           try {
-            await updateEventsSyncStatus([eventUuid], 'SYNCED');
-            const remaining = await getEventsBySession(sessionId, ['QUEUED', 'FAILED']);
-            setUnsyncedCount(remaining.length);
-          } catch {}
-          return;
-        } catch (serverErr: any) {
-          console.warn('Action server sync deferred to offline queue:', serverErr.message);
+            if (token) client.setAuthToken(token);
+            if (activeTenantId) client.setTenantId(activeTenantId);
+            const updated = await client.sendConductorAction(sessionId, {
+              action,
+              clientEventUuid: eventUuid,
+              clientTimestamp: nowIso,
+              currentStepIndex: stepIndexAtDispatch,
+              deltaSeconds,
+            });
+            // Only apply server snapshot if no newer action was queued after this one,
+            // or always apply for step navigation / terminal state transitions
+            if (
+              actionSeq === latestActionIdRef.current ||
+              action === 'NEXT_STEP' ||
+              action === 'PREVIOUS_STEP' ||
+              action === 'SKIP_STEP' ||
+              action === 'END_SESSION'
+            ) {
+              setSession(updated);
+            }
+            return;
+          } catch (serverErr: any) {
+            console.warn('Action server sync deferred to offline queue:', serverErr?.message);
+          }
         }
-      }
-    } catch (err: any) {
-      setError(err.message || `Failed to execute action ${action}`);
-    }
-  };
+
+        // Offline or network failure fallback: persist to IndexedDB queue
+        try {
+          await enqueueConductorEvent(sessionId, seqVersionId, {
+            clientEventUuid: eventUuid,
+            eventType: actionToEventType(action),
+            stepOrder: stepIndexAtDispatch,
+            clientTimestamp: nowIso,
+            payload: { deltaSeconds, action },
+          });
+          const queued = await getEventsBySession(sessionId, ['QUEUED', 'FAILED']);
+          setUnsyncedCount(queued.length);
+        } catch (queueErr) {
+          console.warn('Local enqueue error:', queueErr);
+        }
+      };
+
+      // Serialize dispatches in strict order without blocking UI
+      actionChainRef.current = actionChainRef.current.then(runDispatch, runDispatch);
+      await actionChainRef.current;
+    },
+    [sessionId, manifest, isOnline, token, activeTenantId, client]
+  );
 
   // Manual & Reconnect Synchronization
   const handleManualSync = useCallback(async () => {
@@ -380,10 +520,10 @@ export default function ConductorWorkspacePage() {
     }
   }, [isOnline, unsyncedCount, handleManualSync]);
 
-  // 5. Load Local Offline Media Blobs for Active Step
+  // 5. Load Local Offline Media Blobs for Active Step (skip Cache API if step has no media)
   useEffect(() => {
     const step = session?.currentStep;
-    if (!step) {
+    if (!step || (!step.demoVideoMediaId && !step.referenceImageMediaId && !step.voiceAudioMediaId)) {
       setLocalVideoUrl(null);
       setLocalImageUrl(null);
       setLocalAudioUrl(null);
@@ -468,9 +608,15 @@ export default function ConductorWorkspacePage() {
     audioUnlocked,
   ]);
 
-  // 6. Sync Wall-Clock Timer with Active Step/Phase
+  // 6. Sync Wall-Clock Timer ONLY when Step or Phase changes (not on +/-30s adjustments)
   useEffect(() => {
     if (!session || !session.currentStep) return;
+
+    const phaseKey = `${session.id}:${session.currentStepIndex}:${session.currentPhase}`;
+    if (lastPhaseKeyRef.current === phaseKey) return;
+    lastPhaseKeyRef.current = phaseKey;
+    pausedRemainingRef.current = null;
+    autoAdvancedKeyRef.current = '';
 
     let targetDuration = 30; // default
     if (session.currentPhase === 'REST_INTERVAL') {
@@ -483,7 +629,7 @@ export default function ConductorWorkspacePage() {
       targetDuration = 60;
     }
 
-    targetDuration += session.addedTimeSeconds;
+    targetDuration = Math.max(1, targetDuration + session.addedTimeSeconds);
     targetDurationRef.current = targetDuration;
     setPhaseTargetDuration(targetDuration);
     phaseStartTimeRef.current = Date.now();
@@ -491,11 +637,10 @@ export default function ConductorWorkspacePage() {
   }, [
     session?.currentStepIndex,
     session?.currentPhase,
-    session?.addedTimeSeconds,
     session?.id,
   ]);
 
-  // 7. Wall-Clock requestAnimationFrame / Interval Tick Engine against Timer Drift
+  // 7. Wall-Clock Tick Engine with Duplicate Auto-Advance Guard
   useEffect(() => {
     if (session?.status !== 'RUNNING') return;
 
@@ -503,19 +648,25 @@ export default function ConductorWorkspacePage() {
       const now = Date.now();
       const elapsedSeconds = Math.floor((now - phaseStartTimeRef.current) / 1000);
       const remaining = Math.max(0, targetDurationRef.current - elapsedSeconds);
-      setSecondsRemaining(remaining);
+      setSecondsRemaining((prev) => (prev === remaining ? prev : remaining));
 
-      // Automatic progression on timer expiration for TIME_HOLD
+      // Automatic progression on timer expiration for TIME_HOLD (fires once per step/phase)
       if (remaining === 0 && sessionRef.current?.status === 'RUNNING') {
         const curStep = sessionRef.current.currentStep;
-        if (curStep && curStep.executionMode === 'TIME_HOLD') {
+        const stepPhaseKey = `${sessionRef.current.currentStepIndex}:${sessionRef.current.currentPhase}`;
+        if (
+          curStep &&
+          curStep.executionMode === 'TIME_HOLD' &&
+          autoAdvancedKeyRef.current !== stepPhaseKey
+        ) {
+          autoAdvancedKeyRef.current = stepPhaseKey;
           handleAction('NEXT_STEP');
         }
       }
     }, 250);
 
     return () => clearInterval(interval);
-  }, [session?.status]);
+  }, [session?.status, handleAction]);
 
   // 8. Anti-Drift: Re-sync on Tab Visibility Change
   useEffect(() => {
@@ -574,17 +725,91 @@ export default function ConductorWorkspacePage() {
     );
   }
 
+  if (needsSequence && !session) {
+    return (
+      <div className="flex min-h-[75vh] flex-col items-center justify-center p-6">
+        <div className="w-full max-w-lg rounded-2xl border border-stone-200 bg-white p-8 shadow-xl dark:border-stone-800 dark:bg-stone-900 space-y-5">
+          <div>
+            <Badge variant="warning" className="mb-2">Sequence Required</Badge>
+            <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100">
+              Attach a Sequence to Conduct This Class
+            </h2>
+            <p className="mt-1.5 text-sm text-stone-600 dark:text-stone-400">
+              Select a published yoga sequence for this session, or quick-generate a starter 5-pose flow to begin right away.
+            </p>
+          </div>
+
+          {availableSequences.length > 0 ? (
+            <div className="space-y-3">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500">
+                Published Sequences
+              </label>
+              <select
+                value={selectedSequenceVersionId}
+                onChange={(e) => setSelectedSequenceVersionId(e.target.value)}
+                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+              >
+                {availableSequences.map((seq) => {
+                  const verId = seq.versions?.[0]?.id || seq.activeVersionId || '';
+                  const stepCount = seq.versions?.[0]?._count?.steps ?? '?';
+                  return (
+                    <option key={seq.id} value={verId}>
+                      {seq.title} ({stepCount} steps • {seq.targetLevel})
+                    </option>
+                  );
+                })}
+              </select>
+              <Button
+                variant="primary"
+                className="w-full"
+                disabled={!selectedSequenceVersionId || launchingWithSeq}
+                onClick={handleLaunchWithSelectedSequence}
+              >
+                {launchingWithSeq ? 'Launching Conductor...' : 'Launch Conductor with Selected Sequence'}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+              <p className="text-xs font-medium text-emerald-900 dark:text-emerald-200">
+                No published sequences exist in this studio yet.
+              </p>
+              <Button
+                variant="primary"
+                className="w-full"
+                disabled={launchingWithSeq}
+                onClick={handleQuickCreateStarterSequence}
+              >
+                {launchingWithSeq
+                  ? 'Creating Starter Flow & Launching...'
+                  : 'Quick-Create 5-Pose Hatha Flow & Launch'}
+              </Button>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-2 border-t border-stone-200 dark:border-stone-800">
+            <Button variant="outline" size="sm" onClick={() => router.push('/classes/schedule')}>
+              Back to Schedule
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => router.push('/sequences/new')}>
+              Build Custom Sequence →
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (error && !session) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-stone-950 p-6 text-stone-100">
-        <div className="max-w-md rounded-2xl border border-red-800 bg-stone-900 p-8 text-center shadow-2xl">
-          <h2 className="text-xl font-bold text-red-400">Conductor Launch Error</h2>
-          <p className="mt-3 text-sm text-stone-300">{error || 'Session not found'}</p>
+      <div className="flex min-h-[75vh] flex-col items-center justify-center p-6">
+        <div className="max-w-md rounded-2xl border border-red-300 bg-white p-8 text-center shadow-xl dark:border-red-800 dark:bg-stone-900">
+          <h2 className="text-xl font-bold text-red-600 dark:text-red-400">Conductor Launch Error</h2>
+          <p className="mt-3 text-sm text-stone-600 dark:text-stone-300">{error || 'Session not found'}</p>
           <div className="mt-6 flex justify-center gap-3">
             <Button variant="outline" onClick={() => router.push('/classes/schedule')}>
               Back to Schedule
             </Button>
-            <Button onClick={initOrLoadSession}>Retry</Button>
+            <Button onClick={() => initOrLoadSession()}>Retry</Button>
           </div>
         </div>
       </div>
@@ -1094,16 +1319,18 @@ export default function ConductorWorkspacePage() {
       <footer className="sticky bottom-0 z-40 border-t border-stone-800 bg-stone-950/95 p-4 backdrop-blur-lg">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
           <button
+            type="button"
             onClick={() => handleAction('PREVIOUS_STEP')}
             disabled={session?.currentStepIndex === 0}
-            className="flex-1 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-200 font-bold hover:bg-stone-800 active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-base"
+            className="flex-1 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-200 font-bold hover:bg-stone-800 active:scale-95 disabled:opacity-40 disabled:pointer-events-none text-base touch-manipulation cursor-pointer transition-transform"
           >
             ⏮️ Prev
           </button>
 
           <button
+            type="button"
             onClick={() => handleAction('ADJUST_TIME', -30)}
-            className="px-4 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-300 font-mono text-xs hover:bg-stone-800 active:scale-95"
+            className="px-4 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-300 font-mono text-xs hover:bg-stone-800 active:scale-95 touch-manipulation cursor-pointer transition-transform"
             title="Subtract 30 seconds"
           >
             -30s
@@ -1112,8 +1339,9 @@ export default function ConductorWorkspacePage() {
           {/* Start button for READY or OFFLINE_READY */}
           {(session?.status === 'READY' || session?.status === 'OFFLINE_READY') && (
             <button
+              type="button"
               onClick={() => handleAction('START')}
-              className="flex-2 px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg shadow-lg shadow-emerald-900/40 active:scale-95"
+              className="flex-2 px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg shadow-lg shadow-emerald-900/40 active:scale-95 touch-manipulation cursor-pointer transition-transform"
             >
               ▶️ START CLASS
             </button>
@@ -1121,8 +1349,9 @@ export default function ConductorWorkspacePage() {
 
           {session?.status === 'RUNNING' && (
             <button
+              type="button"
               onClick={() => handleAction('PAUSE')}
-              className="flex-2 px-8 py-4 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white font-black text-lg shadow-lg shadow-amber-900/40 active:scale-95"
+              className="flex-2 px-8 py-4 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white font-black text-lg shadow-lg shadow-amber-900/40 active:scale-95 touch-manipulation cursor-pointer transition-transform"
             >
               ⏸️ PAUSE
             </button>
@@ -1130,31 +1359,35 @@ export default function ConductorWorkspacePage() {
 
           {session?.status === 'PAUSED' && (
             <button
+              type="button"
               onClick={() => handleAction('RESUME')}
-              className="flex-2 px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg shadow-lg shadow-emerald-900/40 active:scale-95"
+              className="flex-2 px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-lg shadow-lg shadow-emerald-900/40 active:scale-95 touch-manipulation cursor-pointer transition-transform"
             >
               ▶️ RESUME
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => handleAction('ADJUST_TIME', 30)}
-            className="px-4 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-300 font-mono text-xs hover:bg-stone-800 active:scale-95"
+            className="px-4 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-300 font-mono text-xs hover:bg-stone-800 active:scale-95 touch-manipulation cursor-pointer transition-transform"
             title="Add 30 seconds"
           >
             +30s
           </button>
 
           <button
+            type="button"
             onClick={() => handleAction('NEXT_STEP')}
-            className="flex-1 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-200 font-bold hover:bg-stone-800 active:scale-95 text-base"
+            className="flex-1 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-200 font-bold hover:bg-stone-800 active:scale-95 text-base touch-manipulation cursor-pointer transition-transform"
           >
             ⏭️ Next
           </button>
 
           <button
+            type="button"
             onClick={() => handleAction('SKIP_STEP')}
-            className="px-4 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-400 font-semibold text-xs hover:bg-stone-800 active:scale-95"
+            className="px-4 py-4 rounded-2xl border border-stone-800 bg-stone-900 text-stone-400 font-semibold text-xs hover:bg-stone-800 active:scale-95 touch-manipulation cursor-pointer transition-transform"
             title="Skip current posture completely"
           >
             ⏩ Skip

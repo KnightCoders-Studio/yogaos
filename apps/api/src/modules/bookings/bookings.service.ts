@@ -10,6 +10,7 @@ import {
   CancelBookingRequest,
   BookingDetails,
   BookingListQuery,
+  PublicJoinInfo,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import { EligibilityService } from '../student-plans/eligibility.service.js';
@@ -150,6 +151,7 @@ export class BookingsService {
               sessionDate: true,
               startTimestamp: true,
               endTimestamp: true,
+              meetingUrl: true,
               classType: { select: { name: true } },
               room: { select: { name: true } },
               instructor: { select: { fullName: true } },
@@ -215,6 +217,8 @@ export class BookingsService {
       checkedInAt: booking.attendance?.checkedInAt?.toISOString() || null,
       checkedInByUserName: booking.attendance?.checkedInByUser?.fullName || null,
       checkInMethod: booking.attendance?.checkInMethod || null,
+      joinToken: booking.joinToken,
+      meetingUrl: booking.session.meetingUrl ?? null,
       className: booking.session.classType.name,
       sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
       sessionStart: booking.session.startTimestamp.toISOString(),
@@ -286,6 +290,8 @@ export class BookingsService {
         checkedInAt: existing.attendance?.checkedInAt?.toISOString() || null,
         checkedInByUserName: existing.attendance?.checkedInByUser?.fullName || null,
         checkInMethod: existing.attendance?.checkInMethod || null,
+        joinToken: existing.joinToken,
+        meetingUrl: existing.session.meetingUrl ?? null,
         className: existing.session.classType.name,
         sessionDate: existing.session.sessionDate.toISOString().slice(0, 10),
         sessionStart: existing.session.startTimestamp.toISOString(),
@@ -429,6 +435,8 @@ export class BookingsService {
       checkedInAt: updated.attendance?.checkedInAt?.toISOString() || null,
       checkedInByUserName: updated.attendance?.checkedInByUser?.fullName || null,
       checkInMethod: updated.attendance?.checkInMethod || null,
+      joinToken: updated.joinToken,
+      meetingUrl: updated.session.meetingUrl ?? null,
       className: updated.session.classType.name,
       sessionDate: updated.session.sessionDate.toISOString().slice(0, 10),
       sessionStart: updated.session.startTimestamp.toISOString(),
@@ -495,6 +503,8 @@ export class BookingsService {
       checkedInAt: booking.attendance?.checkedInAt?.toISOString() || null,
       checkedInByUserName: booking.attendance?.checkedInByUser?.fullName || null,
       checkInMethod: booking.attendance?.checkInMethod || null,
+      joinToken: booking.joinToken,
+      meetingUrl: booking.session.meetingUrl ?? null,
       className: booking.session.classType.name,
       sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
       sessionStart: booking.session.startTimestamp.toISOString(),
@@ -576,6 +586,8 @@ export class BookingsService {
         checkedInAt: b.attendance?.checkedInAt?.toISOString() || null,
         checkedInByUserName: b.attendance?.checkedInByUser?.fullName || null,
         checkInMethod: b.attendance?.checkInMethod || null,
+        joinToken: b.joinToken,
+        meetingUrl: b.session.meetingUrl ?? null,
         className: b.session.classType.name,
         sessionDate: b.session.sessionDate.toISOString().slice(0, 10),
         sessionStart: b.session.startTimestamp.toISOString(),
@@ -650,6 +662,8 @@ export class BookingsService {
         checkedInAt: b.attendance?.checkedInAt?.toISOString() || null,
         checkedInByUserName: b.attendance?.checkedInByUser?.fullName || null,
         checkInMethod: b.attendance?.checkInMethod || null,
+        joinToken: b.joinToken,
+        meetingUrl: b.session.meetingUrl ?? null,
         className: b.session.classType.name,
         sessionDate: b.session.sessionDate.toISOString().slice(0, 10),
         sessionStart: b.session.startTimestamp.toISOString(),
@@ -660,5 +674,194 @@ export class BookingsService {
         updatedAt: b.updatedAt.toISOString(),
       };
     });
+  }
+
+  async getPublicJoinInfo(joinToken: string): Promise<PublicJoinInfo> {
+    const cleanToken = joinToken?.trim();
+    if (!cleanToken) {
+      throw new NotFoundException('Invalid join token');
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: { joinToken: cleanToken },
+      include: {
+        organization: {
+          select: { name: true, slug: true, timezone: true, deletedAt: true },
+        },
+        student: {
+          select: {
+            fullName: true,
+            healthDisclaimer: {
+              select: { injurySummary: true, hasPregnancyAlert: true },
+            },
+          },
+        },
+        attendance: {
+          select: { checkedInAt: true, checkInMethod: true },
+        },
+        session: {
+          include: {
+            classType: { select: { name: true } },
+            branch: { select: { name: true } },
+            room: { select: { name: true } },
+            instructor: { select: { fullName: true } },
+            conductorSession: {
+              include: {
+                sequenceVersion: {
+                  include: {
+                    sequence: { select: { title: true } },
+                    steps: {
+                      include: {
+                        asana: true,
+                        referenceImageMedia: true,
+                        demoVideoMedia: true,
+                        voiceAudioMedia: true,
+                      },
+                      orderBy: { stepOrder: 'asc' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!booking || booking.organization.deletedAt) {
+      throw new NotFoundException('Class pass or magic join link was not found');
+    }
+
+    const hasHealthCaution =
+      !!booking.student.healthDisclaimer?.injurySummary ||
+      !!booking.student.healthDisclaimer?.hasPregnancyAlert;
+
+    const cs = booking.session.conductorSession;
+    let conductor: PublicJoinInfo['conductor'] = null;
+
+    if (cs) {
+      const steps = cs.sequenceVersion?.steps || [];
+      const activeStep = steps[cs.currentStepIndex] || null;
+      const contentMode = activeStep
+        ? activeStep.demoVideoMedia || activeStep.demoVideoMediaId
+          ? 'VIDEO'
+          : (activeStep.referenceImageMedia || activeStep.referenceImageMediaId) &&
+            (activeStep.voiceAudioMedia || activeStep.voiceAudioMediaId)
+          ? 'IMAGE_WITH_VOICE'
+          : activeStep.referenceImageMedia || activeStep.referenceImageMediaId
+          ? 'IMAGE'
+          : activeStep.voiceAudioMedia || activeStep.voiceAudioMediaId
+          ? 'AUDIO_ONLY'
+          : 'NONE'
+        : 'NONE';
+
+      conductor = {
+        status: cs.status,
+        sequenceTitle: cs.sequenceVersion?.sequence?.title || 'Guided Practice',
+        currentStepIndex: cs.currentStepIndex,
+        currentPhase: cs.currentPhase,
+        totalSteps: steps.length,
+        completedStepsCount: cs.completedStepsCount,
+        addedTimeSeconds: cs.addedTimeSeconds,
+        actualStartedAt: cs.actualStartedAt ? cs.actualStartedAt.toISOString() : null,
+        lastHeartbeatAt: cs.lastHeartbeatAt ? cs.lastHeartbeatAt.toISOString() : null,
+        currentStep: activeStep
+          ? {
+              stepOrder: activeStep.stepOrder,
+              asanaName:
+                activeStep.asanaNameSnapshot || activeStep.asana?.englishName || 'Yoga Posture',
+              sanskritName:
+                activeStep.sanskritNameSnapshot || activeStep.asana?.sanskritNameIast || null,
+              durationSeconds: activeStep.durationSeconds,
+              restIntervalSeconds: activeStep.restIntervalSeconds,
+              isBilateral: activeStep.isBilateral,
+              cues: activeStep.cues ?? null,
+              teacherNotes: activeStep.teacherNotes ?? null,
+              transitionNotes: activeStep.transitionNotes ?? null,
+              contentMode,
+              referenceImageUrl: activeStep.referenceImageMedia?.url ?? null,
+              demoVideoUrl: activeStep.demoVideoMedia?.url ?? null,
+              voiceAudioUrl: activeStep.voiceAudioMedia?.url ?? null,
+            }
+          : null,
+        steps: steps.map((s) => ({
+          stepOrder: s.stepOrder,
+          asanaName: s.asanaNameSnapshot || s.asana?.englishName || 'Posture',
+          durationSeconds: s.durationSeconds,
+          isBilateral: s.isBilateral,
+        })),
+      };
+    }
+
+    return {
+      bookingId: booking.id,
+      joinToken: booking.joinToken,
+      bookingStatus: booking.status,
+      checkedInAt: booking.attendance?.checkedInAt?.toISOString() || null,
+      checkInMethod: booking.attendance?.checkInMethod || null,
+      student: {
+        fullName: booking.student.fullName,
+        hasHealthCaution,
+      },
+      studio: {
+        name: booking.organization.name,
+        slug: booking.organization.slug,
+        timezone: booking.organization.timezone,
+      },
+      session: {
+        id: booking.session.id,
+        className: booking.session.classType.name,
+        branchName: booking.session.branch.name,
+        roomName: booking.session.room.name,
+        instructorName: booking.session.instructor.fullName,
+        sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
+        startTimestamp: booking.session.startTimestamp.toISOString(),
+        endTimestamp: booking.session.endTimestamp.toISOString(),
+        status: booking.session.status,
+        meetingUrl: booking.session.meetingUrl ?? null,
+      },
+      conductor,
+    };
+  }
+
+  async resolveBookingForPublicCheckIn(joinToken: string): Promise<{
+    tenantId: string;
+    bookingId: string;
+    checkedInByUserId: string;
+    alreadyAttended: boolean;
+  }> {
+    const cleanToken = joinToken?.trim();
+    if (!cleanToken) {
+      throw new NotFoundException('Invalid join token');
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: { joinToken: cleanToken },
+      include: {
+        session: { select: { status: true, instructorId: true } },
+      },
+    });
+
+    if (!booking) {
+      throw new NotFoundException('Class pass or magic join link was not found');
+    }
+
+    if (
+      booking.status === BookingStatus.CANCELLED ||
+      booking.status === BookingStatus.LATE_CANCEL
+    ) {
+      throw new BadRequestException('This booking has been cancelled.');
+    }
+
+    if (booking.session.status === 'CANCELLED') {
+      throw new BadRequestException('This class session has been cancelled.');
+    }
+
+    return {
+      tenantId: booking.tenantId,
+      bookingId: booking.id,
+      checkedInByUserId: booking.session.instructorId,
+      alreadyAttended: booking.status === BookingStatus.ATTENDED,
+    };
   }
 }

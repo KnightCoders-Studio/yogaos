@@ -52,3 +52,43 @@ export const UpdateMemberStatusRequestSchema = z.object({
   role: UserRoleSchema.optional(),
 });
 export type UpdateMemberStatusRequest = z.infer<typeof UpdateMemberStatusRequestSchema>;
+
+export const PublicTrialInquiryRequestSchema = z.object({
+  fullName: z.string().min(2, 'Full name is required').max(150),
+  phone: z.string().min(6, 'Valid phone number is required').max(32),
+  email: z.string().email().optional().nullable(),
+  branchId: z.string().uuid().optional().nullable(),
+  sessionInstanceId: z.string().uuid().optional().nullable(),
+  notes: z.string().max(1000).optional().nullable(),
+});
+export type PublicTrialInquiryRequest = z.input<typeof PublicTrialInquiryRequestSchema>;
+
+export const PublicStudioInfoSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
+  timezone: z.string(),
+  branches: z.array(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      city: z.string(),
+      state: z.string(),
+      streetAddress: z.string(),
+    })
+  ),
+  upcomingSessions: z.array(
+    z.object({
+      id: z.string().uuid(),
+      classTypeName: z.string(),
+      branchId: z.string().uuid(),
+      branchName: z.string(),
+      roomName: z.string(),
+      instructorName: z.string(),
+      startTimestamp: z.string(),
+      endTimestamp: z.string(),
+      capacity: z.number(),
+    })
+  ),
+});
+export type PublicStudioInfo = z.infer<typeof PublicStudioInfoSchema>;

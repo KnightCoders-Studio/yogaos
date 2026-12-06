@@ -13,6 +13,7 @@
     "typecheck": "turbo run typecheck",
     "clean": "turbo run clean",
     "db:generate": "pnpm --filter @yogaos/database db:generate",
+    "db:seed": "pnpm --filter @yogaos/api db:seed",
     "docker:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d",
     "docker:down": "docker compose -f infrastructure/docker/docker-compose.yml down"
   },

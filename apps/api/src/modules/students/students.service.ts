@@ -16,7 +16,9 @@ import {
   StudentConsentInput,
   StudentActivityDetails,
   CreateStudentNoteRequest,
+  StudentTrackingResponse,
 } from '@yogaos/contracts';
+import { computeStudentTracking } from './student-tracking.util.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 
@@ -614,6 +616,46 @@ export class StudentsService {
       performedByName: activity.performedByUser?.fullName || null,
       metadata: null,
       createdAt: activity.createdAt.toISOString(),
+    };
+  }
+
+  async getStudentTracking(
+    tenantId: string,
+    studentId: string
+  ): Promise<StudentTrackingResponse> {
+    const student = await prisma.student.findUnique({
+      where: { id: studentId },
+      select: { id: true, tenantId: true, fullName: true, deletedAt: true },
+    });
+
+    if (!student || student.tenantId !== tenantId || student.deletedAt) {
+      throw new NotFoundException('Student not found');
+    }
+
+    const bookings = await prisma.booking.findMany({
+      where: { tenantId, studentId },
+      include: {
+        attendance: {
+          select: { checkedInAt: true, checkInMethod: true },
+        },
+        session: {
+          include: {
+            classType: { select: { name: true } },
+            branch: { select: { name: true } },
+            room: { select: { name: true } },
+            instructor: { select: { fullName: true } },
+          },
+        },
+      },
+    });
+
+    const { tracking, records } = computeStudentTracking(bookings, new Date());
+
+    return {
+      studentId: student.id,
+      studentName: student.fullName,
+      tracking,
+      records,
     };
   }
 }

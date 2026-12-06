@@ -8,13 +8,17 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant = 'primary', size = 'md', ...props }, ref) => {
-    const baseStyles = 'inline-flex items-center justify-center font-medium transition-colors rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none';
+    const baseStyles =
+      'inline-flex items-center justify-center font-medium transition-colors rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2 dark:focus:ring-offset-stone-950 disabled:opacity-50 disabled:pointer-events-none';
 
     const variants = {
       primary: 'bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-500',
-      secondary: 'bg-stone-100 text-stone-900 hover:bg-stone-200 focus:ring-stone-500',
-      outline: 'border border-stone-300 bg-transparent hover:bg-stone-50 text-stone-700 focus:ring-stone-400',
-      ghost: 'bg-transparent hover:bg-stone-100 text-stone-700 focus:ring-stone-400',
+      secondary:
+        'bg-stone-100 text-stone-900 hover:bg-stone-200 focus:ring-stone-500 dark:bg-stone-800 dark:text-stone-100 dark:hover:bg-stone-700',
+      outline:
+        'border border-stone-300 bg-transparent hover:bg-stone-50 text-stone-700 focus:ring-stone-400 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800',
+      ghost:
+        'bg-transparent hover:bg-stone-100 text-stone-700 focus:ring-stone-400 dark:text-stone-300 dark:hover:bg-stone-800',
       danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500',
     };
 

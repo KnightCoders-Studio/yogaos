@@ -110,6 +110,7 @@ model User {
   createdAsanas            Asana[]                   @relation("AsanasCreatedByUser")
   createdSequences         Sequence[]                @relation("SequencesCreatedByUser")
   conductorSessionsConducted ConductorSession[]      @relation("ConductorSessionsConducted")
+  teacherPayouts           TeacherPayout[]           @relation("InstructorPayouts")
 
   @@index([email])
   @@index([phone])
@@ -207,6 +208,8 @@ model Organization {
   sequenceSteps           SequenceStep[]
   conductorSessions       ConductorSession[]
   conductorExecutionEvents ConductorExecutionEvent[]
+  studentPortalSessions   StudentPortalSession[]
+  teacherPayouts          TeacherPayout[]
 
   @@index([slug])
 }
@@ -363,12 +366,41 @@ model Student {
   payments            PaymentTransaction[]
   refunds             RefundRecord[]
   billingReminders    BillingReminder[]
+  portalSessions      StudentPortalSession[]
 
   @@index([tenantId, mobilePhone])
   @@index([tenantId, email])
   @@index([tenantId, fullName])
   @@index([tenantId, status])
   @@index([tenantId, homeBranchId])
+}
+
+model StudentOtpChallenge {
+  id          String    @id @default(uuid())
+  mobilePhone String
+  tenantId    String?
+  otpHash     String
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([mobilePhone, expiresAt])
+}
+
+model StudentPortalSession {
+  id          String    @id @default(uuid())
+  studentId   String
+  tenantId    String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([studentId])
+  @@index([expiresAt])
 }
 
 model StudentHealthDisclaimer {
@@ -474,24 +506,72 @@ model ClassType {
   @@index([tenantId, category])
 }
 
+enum InstructorPayModel {
+  PER_SESSION
+  HOURLY
+  FIXED_MONTHLY
+}
+
+enum PayrollStatus {
+  DRAFT
+  APPROVED
+  PAID
+  CANCELLED
+}
+
 model InstructorProfile {
-  id             String   @id @default(uuid())
-  tenantId       String
-  userId         String
-  displayName    String
-  bio            String?
-  certifications String[] @default([])
-  teachingStyles String[] @default([])
-  hourlyRate     Decimal? @db.Decimal(10, 2)
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id              String             @id @default(uuid())
+  tenantId        String
+  userId          String
+  displayName     String
+  bio             String?
+  certifications  String[]           @default([])
+  teachingStyles  String[]           @default([])
+  payModel        InstructorPayModel @default(PER_SESSION)
+  hourlyRate      Decimal?           @db.Decimal(10, 2)
+  perSessionRate  Decimal?           @db.Decimal(10, 2)
+  monthlySalary   Decimal?           @db.Decimal(10, 2)
+  bankAccountHint String?
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, userId])
   @@index([tenantId, userId])
+}
+
+model TeacherPayout {
+  id               String             @id @default(uuid())
+  tenantId         String
+  instructorId     String
+  periodStart      DateTime
+  periodEnd        DateTime
+  payModelSnapshot InstructorPayModel
+  rateSnapshot     Decimal            @db.Decimal(10, 2)
+  sessionsCount    Int                @default(0)
+  totalHours       Decimal            @default(0.00) @db.Decimal(8, 2)
+  baseAmount       Decimal            @db.Decimal(10, 2)
+  bonusAmount      Decimal            @default(0.00) @db.Decimal(10, 2)
+  deductionAmount  Decimal            @default(0.00) @db.Decimal(10, 2)
+  netAmount        Decimal            @db.Decimal(10, 2)
+  status           PayrollStatus      @default(DRAFT)
+  paymentMode      PaymentMode?
+  payoutReference  String?
+  paidAt           DateTime?
+  notes            String?
+  createdByUserId  String
+  paidByUserId     String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  instructor   User         @relation("InstructorPayouts", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, periodStart, periodEnd])
+  @@index([tenantId, instructorId, status])
 }
 
 model ClassBatch {
@@ -543,6 +623,7 @@ model ClassSessionInstance {
   capacity                  Int
   status                    SessionStatus @default(SCHEDULED)
   attachedSequenceVersionId String?
+  meetingUrl                String?
   cancellationReason        String?
   notes                     String?
   createdAt                 DateTime      @default(now())
@@ -595,6 +676,7 @@ enum WaitlistStatus {
 enum CheckInMethod {
   FRONT_DESK_ROSTER
   KIOSK
+  ONLINE_TOKEN
   MANUAL_OVERRIDE
 }
 
@@ -603,6 +685,7 @@ model Booking {
   tenantId             String
   sessionInstanceId    String
   studentId            String
+  joinToken            String        @unique @default(uuid())
   status               BookingStatus @default(BOOKED)
   source               BookingSource @default(FRONT_DESK)
   bookedAt             DateTime      @default(now())

@@ -15,6 +15,7 @@ import type {
   CreditLedgerEntryDetails,
   TaxInvoiceDetails,
   PaymentTransactionDetails,
+  StudentTrackingResponse,
 } from '@yogaos/contracts';
 
 export default function StudentDetailPage() {
@@ -26,6 +27,8 @@ export default function StudentDetailPage() {
   const [student, setStudent] = useState<StudentDetails | null>(null);
   const [timeline, setTimeline] = useState<StudentActivityDetails[]>([]);
   const [bookings, setBookings] = useState<BookingDetails[]>([]);
+  const [trackingData, setTrackingData] = useState<StudentTrackingResponse | null>(null);
+  const [trackingFilter, setTrackingFilter] = useState<'ALL' | 'ATTEMPTED' | 'MISSED' | 'UPCOMING'>('ALL');
   const [memberships, setMemberships] = useState<StudentMembershipDetails[]>([]);
   const [availablePlans, setAvailablePlans] = useState<MembershipPlanDetails[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<CreditLedgerEntryDetails[]>([]);
@@ -87,10 +90,11 @@ export default function StudentDetailPage() {
     try {
       setLoading(true);
       setError(null);
-      const [studentData, timelineData, bookingsData, membershipsData, plansData, invoicesRes, paymentsRes] = await Promise.all([
+      const [studentData, timelineData, bookingsData, trackingRes, membershipsData, plansData, invoicesRes, paymentsRes] = await Promise.all([
         client.getStudent(studentId),
         client.getStudentTimeline(studentId),
         client.getStudentBookings(studentId).catch(() => []),
+        client.getStudentTracking(studentId).catch(() => null),
         client.getStudentMemberships({ studentId }).catch(() => []),
         client.getMembershipPlans({ isActive: true }).catch(() => []),
         client.getInvoices({ studentId }).catch(() => []),
@@ -100,6 +104,7 @@ export default function StudentDetailPage() {
       setStudent(studentData);
       setTimeline(timelineData);
       setBookings(bookingsData);
+      setTrackingData(trackingRes);
       setMemberships(membershipsData);
       setAvailablePlans(plansData);
       if (invoicesRes) {
@@ -385,6 +390,56 @@ export default function StudentDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Attendance Streak & Attempted vs Missed Tracking Summary */}
+      {trackingData && (
+        <div className="mb-8 grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-[11px] font-semibold uppercase text-stone-500">Current Streak</div>
+              <div className="mt-1 text-2xl font-extrabold text-amber-600">
+                🔥 {trackingData.tracking.currentStreak}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-0.5">
+                Best streak: {trackingData.tracking.bestStreak} classes
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-[11px] font-semibold uppercase text-stone-500">Attempted / Attended</div>
+              <div className="mt-1 text-2xl font-extrabold text-emerald-700">
+                {trackingData.tracking.attendedCount}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-0.5">
+                {trackingData.tracking.attendanceRate}% consistency
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-[11px] font-semibold uppercase text-stone-500">Missed Classes</div>
+              <div className="mt-1 text-2xl font-extrabold text-rose-700">
+                {trackingData.tracking.missedCount}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-0.5">
+                No-shows or unchecked past sessions
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-[11px] font-semibold uppercase text-stone-500">Upcoming Scheduled</div>
+              <div className="mt-1 text-2xl font-extrabold text-stone-900">
+                {trackingData.tracking.upcomingCount}
+              </div>
+              <div className="text-[11px] text-stone-500 mt-0.5">
+                {trackingData.tracking.totalScheduledCount} total scheduled
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
         {/* Left Column: Personal Info & Emergency Contact */}
@@ -749,67 +804,126 @@ export default function StudentDetailPage() {
 
           {/* Class Bookings & Attendance History */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <CardTitle>Class Bookings & Attendance History</CardTitle>
-                <CardDescription>Reservations, attendances, no-shows, and cancellations.</CardDescription>
+                <CardTitle>Class Tracking: Attempted vs Missed</CardTitle>
+                <CardDescription>
+                  Scheduled sessions, check-ins, missed classes &amp; magic join links.
+                </CardDescription>
               </div>
-              <span className="text-xs text-stone-500 font-semibold">{bookings.length} records</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['ALL', 'ATTEMPTED', 'MISSED', 'UPCOMING'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setTrackingFilter(tab)}
+                    className={`rounded px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                      trackingFilter === tab
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    {tab === 'ALL'
+                      ? `All (${trackingData?.records.length ?? bookings.length})`
+                      : tab === 'ATTEMPTED'
+                      ? `Attempted (${trackingData?.tracking.attendedCount ?? 0})`
+                      : tab === 'MISSED'
+                      ? `Missed (${trackingData?.tracking.missedCount ?? 0})`
+                      : `Upcoming (${trackingData?.tracking.upcomingCount ?? 0})`}
+                  </button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent>
-              {bookings.length === 0 ? (
-                <div className="py-6 text-center text-xs text-stone-500">
-                  No class bookings on record for this student.
-                </div>
-              ) : (
-                <div className="divide-y divide-stone-100">
-                  {bookings.map((b) => (
-                    <div key={b.id} className="py-3 flex items-center justify-between text-xs">
-                      <div>
-                        <div className="font-semibold text-stone-900">{b.className}</div>
-                        <div className="text-stone-500 text-[11px]">
-                          {b.sessionStart
-                            ? new Date(b.sessionStart).toLocaleString([], {
-                                weekday: 'short',
-                                month: 'short',
-                                day: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })
-                            : b.sessionDate}{' '}
-                          • {b.roomName} • {b.instructorName}
-                        </div>
-                        {b.checkedInAt && (
-                          <div className="text-emerald-700 text-[10px] mt-0.5">
-                            Checked in: {new Date(b.checkedInAt).toLocaleTimeString()}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <Badge
-                          variant={
-                            b.status === 'ATTENDED'
-                              ? 'success'
-                              : b.status === 'CANCELLED'
-                              ? 'outline'
-                              : b.status === 'NO_SHOW' || b.status === 'LATE_CANCEL'
-                              ? 'destructive'
-                              : 'default'
-                          }
-                        >
-                          {b.status}
-                        </Badge>
-                        <Link
-                          href={`/bookings/roster/${b.sessionInstanceId}`}
-                          className="text-stone-400 hover:text-emerald-700 font-medium"
-                        >
-                          Roster →
-                        </Link>
-                      </div>
+              {(() => {
+                const records = trackingData?.records ?? [];
+                const filteredRecords =
+                  trackingFilter === 'ALL'
+                    ? records
+                    : records.filter((r) => r.trackingOutcome === trackingFilter);
+
+                if (records.length === 0 && bookings.length === 0) {
+                  return (
+                    <div className="py-6 text-center text-xs text-stone-500">
+                      No class bookings on record for this student.
                     </div>
-                  ))}
-                </div>
-              )}
+                  );
+                }
+
+                if (filteredRecords.length === 0) {
+                  return (
+                    <div className="py-6 text-center text-xs text-stone-500">
+                      No classes match the selected filter ({trackingFilter.toLowerCase()}).
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="divide-y divide-stone-100">
+                    {filteredRecords.map((r) => (
+                      <div key={r.bookingId} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-semibold text-stone-900">{r.className}</div>
+                          <div className="text-stone-500 text-[11px]">
+                            {new Date(r.startTimestamp).toLocaleString([], {
+                              weekday: 'short',
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}{' '}
+                            • {r.roomName} • {r.instructorName}
+                          </div>
+                          {r.missReason && (
+                            <div className="text-rose-700 text-[11px] mt-0.5 font-medium">
+                              Missed: {r.missReason}
+                            </div>
+                          )}
+                          {r.checkedInAt && (
+                            <div className="text-emerald-700 text-[10px] mt-0.5">
+                              Attempted / Checked in: {new Date(r.checkedInAt).toLocaleTimeString()} ({r.checkInMethod})
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Badge
+                            variant={
+                              r.trackingOutcome === 'ATTEMPTED'
+                                ? 'success'
+                                : r.trackingOutcome === 'CANCELLED'
+                                ? 'outline'
+                                : r.trackingOutcome === 'MISSED'
+                                ? 'destructive'
+                                : 'default'
+                            }
+                          >
+                            {r.trackingOutcome === 'ATTEMPTED'
+                              ? 'ATTEMPTED ✓'
+                              : r.trackingOutcome === 'MISSED'
+                              ? 'MISSED ✗'
+                              : r.trackingOutcome}
+                          </Badge>
+                          {r.trackingOutcome !== 'CANCELLED' && (
+                            <Link
+                              href={`/join/${r.joinToken}`}
+                              target="_blank"
+                              className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                            >
+                              Join Pass ↗
+                            </Link>
+                          )}
+                          <Link
+                            href={`/bookings/roster/${r.sessionInstanceId}`}
+                            className="text-stone-400 hover:text-emerald-700 font-medium"
+                          >
+                            Roster →
+                          </Link>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
 

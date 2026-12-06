@@ -140,3 +140,11 @@ export const MediaListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
 });
 export type MediaListQuery = z.infer<typeof MediaListQuerySchema>;
+
+export const UploadMediaFileSchema = z.object({
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().min(3).max(100),
+  mediaType: MediaTypeEnum,
+  contentBase64: z.string().min(1),
+});
+export type UploadMediaFileInput = z.infer<typeof UploadMediaFileSchema>;

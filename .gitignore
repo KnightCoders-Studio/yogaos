@@ -53,3 +53,4 @@ coverage/
 
 # Prisma generated artifacts
 generated/
+uploads/

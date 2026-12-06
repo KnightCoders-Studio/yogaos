@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { prisma } from '@yogaos/database';
 import {
@@ -12,6 +13,8 @@ import {
   AuthResponse,
   UserProfile,
   MembershipSummary,
+  ForgotPasswordRequest,
+  ResetPasswordRequest,
 } from '@yogaos/contracts';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
@@ -263,6 +266,91 @@ export class AuthService {
       activeTenantId: membership.tenantId,
       role: membership.role,
     };
+  }
+
+  async forgotPassword(
+    data: ForgotPasswordRequest,
+    meta: { ip?: string; userAgent?: string } = {}
+  ): Promise<{ message: string; resetToken?: string }> {
+    const email = data.email.toLowerCase();
+    const user = await prisma.user.findUnique({ where: { email } });
+
+    if (!user || user.deletedAt) {
+      // Do not leak email existence in response
+      return { message: 'If an account exists for that email, a password reset link has been generated.' };
+    }
+
+    const rawToken = this.crypto.generateRandomToken();
+    const tokenHash = this.crypto.hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+    await prisma.passwordResetToken.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    await this.audit.log({
+      userId: user.id,
+      action: 'AUTH_PASSWORD_RESET_REQUESTED',
+      resourceType: 'PasswordResetToken',
+      ipAddress: meta.ip,
+      userAgent: meta.userAgent,
+    });
+
+    const isDev = process.env.NODE_ENV !== 'production';
+    return {
+      message: 'If an account exists for that email, a password reset link has been generated.',
+      ...(isDev ? { resetToken: rawToken } : {}),
+    };
+  }
+
+  async resetPassword(
+    data: ResetPasswordRequest,
+    meta: { ip?: string; userAgent?: string } = {}
+  ): Promise<{ message: string }> {
+    const tokenHash = this.crypto.hashToken(data.token);
+    const resetRecord = await prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt < new Date()) {
+      throw new BadRequestException('Password reset token is invalid or has expired');
+    }
+
+    const secretHash = await this.crypto.hashPassword(data.newPassword);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.userCredential.updateMany({
+        where: { userId: resetRecord.userId, type: 'PASSWORD' },
+        data: { secretHash },
+      });
+
+      await tx.passwordResetToken.update({
+        where: { id: resetRecord.id },
+        data: { usedAt: new Date() },
+      });
+
+      // Revoke active sessions on password change
+      await tx.session.updateMany({
+        where: { userId: resetRecord.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+
+    await this.audit.log({
+      userId: resetRecord.userId,
+      action: 'AUTH_PASSWORD_RESET_COMPLETED',
+      resourceType: 'User',
+      resourceId: resetRecord.userId,
+      ipAddress: meta.ip,
+      userAgent: meta.userAgent,
+    });
+
+    return { message: 'Password has been reset successfully. Please sign in with your new password.' };
   }
 
   private mapUserProfile(user: {

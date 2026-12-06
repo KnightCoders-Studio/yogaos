@@ -53,3 +53,14 @@ export const SwitchTenantRequestSchema = z.object({
   tenantId: z.string().uuid(),
 });
 export type SwitchTenantRequest = z.infer<typeof SwitchTenantRequestSchema>;
+
+export const ForgotPasswordRequestSchema = z.object({
+  email: z.string().email(),
+});
+export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
+
+export const ResetPasswordRequestSchema = z.object({
+  token: z.string().min(16, 'Invalid reset token'),
+  newPassword: z.string().min(8, 'Password must be at least 8 characters long'),
+});
+export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;

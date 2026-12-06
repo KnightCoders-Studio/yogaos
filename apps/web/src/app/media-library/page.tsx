@@ -31,6 +31,8 @@ export default function MediaLibraryPage() {
   const [previewMedia, setPreviewMedia] = useState<any | null>(null);
 
   // Upload Form State
+  const [uploadSource, setUploadSource] = useState<'file' | 'url'>('file');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [mediaType, setMediaType] = useState<MediaType>('IMAGE');
@@ -91,6 +93,29 @@ export default function MediaLibraryPage() {
     }
   };
 
+  const handleFilePick = (file: File | null) => {
+    setSelectedFile(file);
+    if (!file) return;
+    setFileName(file.name);
+    setFileSize(file.size);
+    setMimeType(file.type || 'application/octet-stream');
+    if (!title) {
+      setTitle(file.name.replace(/\.[^/.]+$/, ''));
+    }
+    if (file.type.startsWith('image/')) setMediaType('IMAGE');
+    else if (file.type.startsWith('video/')) setMediaType('VIDEO');
+    else if (file.type.startsWith('audio/')) setMediaType('AUDIO');
+    else if (file.type === 'application/pdf') setMediaType('DOCUMENT');
+  };
+
+  const readFileAsBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read selected file'));
+      reader.readAsDataURL(file);
+    });
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
@@ -102,25 +127,52 @@ export default function MediaLibraryPage() {
       const client = getApiClient();
       client.setAuthToken(token);
       if (activeTenantId) client.setTenantId(activeTenantId);
-      const storageKey = `studios/${activeTenantId || 'shared'}/${mediaType.toLowerCase()}s/${Date.now()}-${fileName}`;
+
+      let finalFileName = fileName;
+      let finalFileSize = Number(fileSize);
+      let finalMimeType = mimeType;
+      let finalStorageKey = `studios/${activeTenantId || 'shared'}/${mediaType.toLowerCase()}s/${Date.now()}-${fileName}`;
+      let finalUrl = url;
+      let finalSha256: string | undefined;
+
+      if (uploadSource === 'file') {
+        if (!selectedFile) {
+          throw new Error('Please choose a file from your device or switch to External URL.');
+        }
+        const contentBase64 = await readFileAsBase64(selectedFile);
+        const uploaded = await client.uploadMediaFile({
+          fileName: selectedFile.name,
+          mimeType: selectedFile.type || mimeType,
+          mediaType,
+          contentBase64,
+        });
+        finalFileName = uploaded.fileName;
+        finalFileSize = uploaded.fileSize;
+        finalMimeType = uploaded.mimeType;
+        finalStorageKey = uploaded.storageKey;
+        finalUrl = uploaded.url;
+        finalSha256 = uploaded.sha256Hash;
+      }
 
       await client.createMediaAsset({
         title,
         description: description || undefined,
         mediaType,
-        fileName,
-        fileSize: Number(fileSize),
-        mimeType,
-        storageKey,
-        url,
+        fileName: finalFileName,
+        fileSize: finalFileSize,
+        mimeType: finalMimeType,
+        storageKey: finalStorageKey,
+        url: finalUrl,
+        sha256Hash: finalSha256,
         thumbnailUrl: thumbnailUrl || undefined,
         durationSeconds: durationSeconds ? Number(durationSeconds) : undefined,
         isSharedReference,
       });
 
-      setActionSuccess(`Media asset "${title}" registered successfully!`);
+      setActionSuccess(`Media asset "${title}" uploaded & registered successfully!`);
       setShowUploadModal(false);
       // Reset form
+      setSelectedFile(null);
       setTitle('');
       setDescription('');
       setUrl('');
@@ -406,6 +458,46 @@ export default function MediaLibraryPage() {
             </div>
 
             <form onSubmit={handleUpload} className="mt-4 space-y-4">
+              <div className="grid grid-cols-2 gap-2 rounded-lg bg-stone-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setUploadSource('file')}
+                  className={`rounded-md py-1.5 text-xs font-semibold ${
+                    uploadSource === 'file' ? 'bg-white text-emerald-800 shadow-xs' : 'text-stone-600'
+                  }`}
+                >
+                  Upload Local File
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadSource('url')}
+                  className={`rounded-md py-1.5 text-xs font-semibold ${
+                    uploadSource === 'url' ? 'bg-white text-emerald-800 shadow-xs' : 'text-stone-600'
+                  }`}
+                >
+                  External URL
+                </button>
+              </div>
+
+              {uploadSource === 'file' && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">
+                    Choose File (Image / Audio / Video / PDF) *
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*,audio/*,video/*,application/pdf"
+                    onChange={(e) => handleFilePick(e.target.files?.[0] || null)}
+                    className="w-full rounded border border-dashed border-emerald-400 bg-emerald-50/40 p-3 text-xs"
+                  />
+                  {selectedFile && (
+                    <p className="mt-1 text-[11px] text-emerald-800 font-medium">
+                      Selected: {selectedFile.name} ({formatFileSize(selectedFile.size)})
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">
                   Media Type *
@@ -482,19 +574,21 @@ export default function MediaLibraryPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">
-                  Asset Storage URL *
-                </label>
-                <input
-                  type="url"
-                  required
-                  placeholder="https://storage.yogaos.app/... or S3 URL"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  className="w-full rounded border border-stone-300 p-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
+              {uploadSource === 'url' && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">
+                    Asset Storage URL *
+                  </label>
+                  <input
+                    type="url"
+                    required={uploadSource === 'url'}
+                    placeholder="https://storage.yogaos.app/... or S3 URL"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    className="w-full rounded border border-stone-300 p-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>

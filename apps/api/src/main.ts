@@ -18,6 +18,7 @@ async function bootstrap() {
     AppModule,
     new FastifyAdapter({
       logger: false, // We use structured @yogaos/logger
+      bodyLimit: 30 * 1024 * 1024, // 30MB for local media uploads
     })
   );
 

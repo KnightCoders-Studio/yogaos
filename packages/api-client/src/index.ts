@@ -5,10 +5,16 @@ import {
   LoginRequest,
   AuthResponse,
   AuthResponseSchema,
+  ForgotPasswordRequest,
+  ResetPasswordRequest,
   CreateOrganizationRequest,
   OrganizationDetails,
   MembershipSummary,
   OrganizationMemberDetails,
+  InviteMemberRequest,
+  UpdateMemberStatusRequest,
+  PublicStudioInfo,
+  PublicTrialInquiryRequest,
   CreateBranchRequest,
   UpdateBranchRequest,
   BranchDetails,
@@ -25,6 +31,11 @@ import {
   StudentConsentInput,
   StudentActivityDetails,
   CreateStudentNoteRequest,
+  StudentTrackingResponse,
+  StudentRequestOtpInput,
+  StudentVerifyOtpInput,
+  StudentTokenLoginInput,
+  StudentPortalDashboard,
   CreateLeadRequest,
   UpdateLeadRequest,
   LeadDetails,
@@ -43,6 +54,9 @@ import {
   CancelSessionInstanceRequest,
   SessionCalendarQuery,
   InstructorSummary,
+  InstructorHubResponse,
+  UpdateInstructorProfileRequest,
+  InstructorProfileDetails,
   CreateBookingRequest,
   CancelBookingRequest,
   BookingDetails,
@@ -52,6 +66,7 @@ import {
   MarkAttendanceRequest,
   AttendanceRecordDetails,
   SessionRoster,
+  PublicJoinInfo,
   CreateMembershipPlanRequest,
   UpdateMembershipPlanRequest,
   MembershipPlanDetails,
@@ -95,6 +110,7 @@ import {
   AsanaListQuery,
   AssociateAsanaMediaInput,
   CreateMediaAssetInput,
+  UploadMediaFileInput,
   UpdateMediaAssetInput,
   ReplaceMediaAssetInput,
   MediaListQuery,
@@ -153,11 +169,13 @@ export class ApiClient {
     const url = `${this.baseUrl}${endpoint}`;
     const headers = new Headers(options.headers);
 
-    headers.set('Content-Type', 'application/json');
-    if (this.tenantId) {
+    if (options.body !== undefined && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (this.tenantId && !headers.has('X-Tenant-ID')) {
       headers.set('X-Tenant-ID', this.tenantId);
     }
-    if (this.authToken) {
+    if (this.authToken && !headers.has('Authorization')) {
       headers.set('Authorization', `Bearer ${this.authToken}`);
     }
 
@@ -179,6 +197,17 @@ export class ApiClient {
   async getHealth(): Promise<HealthCheckResponse> {
     const data = await this.request<unknown>('/health');
     return HealthCheckResponseSchema.parse(data);
+  }
+
+  async getInstructorHub(): Promise<InstructorHubResponse> {
+    return this.request<InstructorHubResponse>('/classes/sessions/my-hub');
+  }
+
+  async updateInstructorProfile(data: UpdateInstructorProfileRequest): Promise<InstructorProfileDetails> {
+    return this.request<InstructorProfileDetails>('/classes/sessions/my-profile', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
   }
 
   async register(data: RegisterRequest): Promise<AuthResponse> {
@@ -221,6 +250,20 @@ export class ApiClient {
     return res;
   }
 
+  async forgotPassword(data: ForgotPasswordRequest): Promise<{ message: string; resetToken?: string }> {
+    return this.request<{ message: string; resetToken?: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async resetPassword(data: ResetPasswordRequest): Promise<{ message: string }> {
+    return this.request<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async createOrganization(data: CreateOrganizationRequest): Promise<OrganizationDetails> {
     return this.request<OrganizationDetails>('/organizations', {
       method: 'POST',
@@ -234,6 +277,59 @@ export class ApiClient {
 
   async getMembers(): Promise<OrganizationMemberDetails[]> {
     return this.request<OrganizationMemberDetails[]>('/organizations/members');
+  }
+
+  async inviteMember(
+    data: InviteMemberRequest
+  ): Promise<{ invitationId: string; inviteToken: string; status: string }> {
+    return this.request('/organizations/members/invite', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async acceptInvite(token: string): Promise<{ tenantId: string; role: string }> {
+    return this.request('/organizations/members/accept-invite', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  async updateMemberStatus(memberId: string, data: UpdateMemberStatusRequest): Promise<void> {
+    return this.request(`/organizations/members/${memberId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async removeMember(memberId: string): Promise<void> {
+    return this.request(`/organizations/members/${memberId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getPublicStudio(slug: string): Promise<PublicStudioInfo> {
+    return this.request<PublicStudioInfo>(`/public/studios/${encodeURIComponent(slug)}`);
+  }
+
+  async getPublicJoinInfo(token: string): Promise<PublicJoinInfo> {
+    return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}`);
+  }
+
+  async checkInPublicJoin(token: string): Promise<PublicJoinInfo> {
+    return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/checkin`, {
+      method: 'POST',
+    });
+  }
+
+  async submitPublicTrial(
+    slug: string,
+    data: PublicTrialInquiryRequest
+  ): Promise<{ leadId: string; status: string; message: string }> {
+    return this.request(`/public/studios/${encodeURIComponent(slug)}/trial-inquiry`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -359,6 +455,73 @@ export class ApiClient {
     return this.request<StudentActivityDetails>(`/students/${id}/notes`, {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async getStudentTracking(id: string): Promise<StudentTrackingResponse> {
+    return this.request<StudentTrackingResponse>(`/students/${id}/tracking`);
+  }
+
+  // Student Portal Auth & Dashboard (Phone OTP or Magic Token — No Email Required)
+  async requestStudentOtp(data: StudentRequestOtpInput): Promise<{
+    sent: boolean;
+    requiresStudioSelection: boolean;
+    studios?: Array<{ slug: string; name: string; studentName: string }>;
+    studioName?: string;
+    studioSlug?: string;
+    studentName?: string;
+    expiresInMinutes?: number;
+    devOtp?: string;
+  }> {
+    return this.request('/public/student-auth/request-otp', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async verifyStudentOtp(data: StudentVerifyOtpInput): Promise<{
+    token: string;
+    student: { id: string; fullName: string; mobilePhone: string; email: string | null };
+    studio: { id: string; name: string; slug: string; timezone: string };
+  }> {
+    return this.request('/public/student-auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async loginStudentWithToken(data: StudentTokenLoginInput): Promise<{
+    token: string;
+    student: { id: string; fullName: string; mobilePhone: string; email: string | null };
+    studio: { id: string; name: string; slug: string; timezone: string };
+  }> {
+    return this.request('/public/student-auth/token-login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getStudentPortalDashboard(studentToken: string): Promise<StudentPortalDashboard> {
+    return this.request<StudentPortalDashboard>('/public/student-portal/dashboard', {
+      headers: { Authorization: `Bearer ${studentToken}` },
+    });
+  }
+
+  async bookSessionAsStudent(
+    studentToken: string,
+    sessionInstanceId: string
+  ): Promise<StudentPortalDashboard> {
+    return this.request<StudentPortalDashboard>('/public/student-portal/book', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
+      body: JSON.stringify({ sessionInstanceId }),
+    });
+  }
+
+  async logoutStudentPortal(studentToken: string): Promise<void> {
+    return this.request<void>('/public/student-portal/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
     });
   }
 
@@ -588,6 +751,12 @@ export class ApiClient {
 
   async getStudentBookings(studentId: string): Promise<BookingDetails[]> {
     return this.request<BookingDetails[]>(`/bookings/student/${studentId}`);
+  }
+
+  async finalizeMissedAttendance(sessionId: string): Promise<{ markedCount: number }> {
+    return this.request<{ markedCount: number }>(`/bookings/roster/${sessionId}/mark-missed`, {
+      method: 'POST',
+    });
   }
 
   // Memberships & Plans
@@ -954,6 +1123,20 @@ export class ApiClient {
 
   async getMediaAsset(id: string): Promise<any> {
     return this.request<any>(`/media/${id}`);
+  }
+
+  async uploadMediaFile(data: UploadMediaFileInput): Promise<{
+    fileName: string;
+    fileSize: number;
+    mimeType: string;
+    storageKey: string;
+    url: string;
+    sha256Hash: string;
+  }> {
+    return this.request('/media/upload', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 
   async createMediaAsset(data: CreateMediaAssetInput): Promise<any> {

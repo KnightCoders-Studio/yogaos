@@ -17,6 +17,10 @@ import {
   LoginRequestSchema,
   SwitchTenantRequest,
   SwitchTenantRequestSchema,
+  ForgotPasswordRequest,
+  ForgotPasswordRequestSchema,
+  ResetPasswordRequest,
+  ResetPasswordRequestSchema,
 } from '@yogaos/contracts';
 import { AuthService } from './auth.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
@@ -142,6 +146,44 @@ export class AuthController {
         userAgent: req.headers['user-agent'],
       }
     );
+
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  async forgotPassword(
+    @Body() body: ForgotPasswordRequest,
+    @Req() req: FastifyRequest
+  ) {
+    const validated = ForgotPasswordRequestSchema.parse(body);
+    const result = await this.authService.forgotPassword(validated, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  async resetPassword(
+    @Body() body: ResetPasswordRequest,
+    @Req() req: FastifyRequest
+  ) {
+    const validated = ResetPasswordRequestSchema.parse(body);
+    const result = await this.authService.resetPassword(validated, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
 
     return {
       success: true,

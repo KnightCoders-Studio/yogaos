@@ -653,6 +653,19 @@ export default function ClassesAndBatchesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
             <h2 className="mb-4 text-xl font-bold text-stone-900">Create New Class Batch</h2>
+            {(branches.length === 0 || rooms.length === 0) && (
+              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>
+                  {branches.length === 0
+                    ? 'No branches exist yet for this studio.'
+                    : 'No practice rooms (shalas) exist yet.'}{' '}
+                  Create Branches and Rooms in Studio Settings first.
+                </span>
+                <Link href="/settings" className="font-semibold text-emerald-700 hover:underline shrink-0">
+                  Open Studio Settings →
+                </Link>
+              </div>
+            )}
             <form onSubmit={handleCreateBatch} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-stone-700">Batch Name *</label>
@@ -684,7 +697,12 @@ export default function ClassesAndBatchesPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Branch *</label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-medium text-stone-700">Branch *</label>
+                    <Link href="/settings" className="text-[11px] text-emerald-700 hover:underline">
+                      + Add Branch
+                    </Link>
+                  </div>
                   <select
                     required
                     value={newBatchBranchId}
@@ -703,7 +721,12 @@ export default function ClassesAndBatchesPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Room *</label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-medium text-stone-700">Room *</label>
+                    <Link href="/settings" className="text-[11px] text-emerald-700 hover:underline">
+                      + Add Room
+                    </Link>
+                  </div>
                   <select
                     required
                     value={newBatchRoomId}
@@ -711,11 +734,13 @@ export default function ClassesAndBatchesPage() {
                     className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   >
                     <option value="">Select Room</option>
-                    {rooms.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} (Max: {r.maxMatCapacity})
-                      </option>
-                    ))}
+                    {rooms
+                      .filter((r) => !newBatchBranchId || r.branchId === newBatchBranchId)
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name} (Max: {r.maxMatCapacity})
+                        </option>
+                      ))}
                   </select>
                 </div>
                 <div>

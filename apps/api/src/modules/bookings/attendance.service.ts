@@ -13,6 +13,7 @@ import {
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
+import { classifyBookingOutcome } from '../students/student-tracking.util.js';
 
 @Injectable()
 export class AttendanceService {
@@ -219,10 +220,81 @@ export class AttendanceService {
       (b) => b.status === BookingStatus.ATTENDED
     ).length;
 
+    const now = new Date();
+    const studentIds = Array.from(new Set(session.bookings.map((b) => b.studentId)));
+    const studentHistories =
+      studentIds.length > 0
+        ? await prisma.booking.findMany({
+            where: {
+              tenantId,
+              studentId: { in: studentIds },
+              status: { not: BookingStatus.CANCELLED },
+            },
+            include: {
+              session: {
+                select: {
+                  status: true,
+                  startTimestamp: true,
+                  endTimestamp: true,
+                },
+              },
+            },
+            orderBy: { session: { startTimestamp: 'asc' } },
+          })
+        : [];
+
+    const streakByStudent = new Map<string, number>();
+    for (const sid of studentIds) {
+      const list = studentHistories.filter((h) => h.studentId === sid);
+      const settled: Array<'ATTEMPTED' | 'MISSED'> = [];
+      for (const h of list) {
+        const { outcome } = classifyBookingOutcome(
+          {
+            status: h.status,
+            session: {
+              status: h.session.status,
+              startTimestamp: h.session.startTimestamp,
+              endTimestamp: h.session.endTimestamp,
+            },
+          },
+          now
+        );
+        if (outcome === 'ATTEMPTED' || outcome === 'MISSED') {
+          settled.push(outcome);
+        }
+      }
+      let s = 0;
+      for (let i = settled.length - 1; i >= 0; i -= 1) {
+        if (settled[i] === 'ATTEMPTED') s += 1;
+        else break;
+      }
+      streakByStudent.set(sid, s);
+    }
+
+    let summaryAttempted = 0;
+    let summaryPending = 0;
+    let summaryMissed = 0;
+
     const mappedBookings: BookingDetails[] = session.bookings.map((b) => {
       const hasCaution =
         !!b.student.healthDisclaimer?.injurySummary ||
         !!b.student.healthDisclaimer?.hasPregnancyAlert;
+
+      const { outcome, missReason } = classifyBookingOutcome(
+        {
+          status: b.status,
+          session: {
+            status: session.status,
+            startTimestamp: session.startTimestamp,
+            endTimestamp: session.endTimestamp,
+          },
+        },
+        now
+      );
+
+      if (outcome === 'ATTEMPTED') summaryAttempted += 1;
+      else if (outcome === 'MISSED') summaryMissed += 1;
+      else if (outcome === 'UPCOMING') summaryPending += 1;
 
       return {
         id: b.id,
@@ -242,6 +314,11 @@ export class AttendanceService {
         checkedInAt: b.attendance?.checkedInAt?.toISOString() || null,
         checkedInByUserName: b.attendance?.checkedInByUser?.fullName || null,
         checkInMethod: b.attendance?.checkInMethod || null,
+        joinToken: b.joinToken,
+        meetingUrl: session.meetingUrl ?? null,
+        trackingOutcome: outcome,
+        missReason,
+        studentCurrentStreak: streakByStudent.get(b.studentId) ?? 0,
         className: session.classType.name,
         sessionDate: session.sessionDate.toISOString().slice(0, 10),
         sessionStart: session.startTimestamp.toISOString(),
@@ -284,8 +361,41 @@ export class AttendanceService {
       attendedCount,
       waitlistCount: mappedWaitlist.length,
       status: session.status,
+      meetingUrl: session.meetingUrl ?? null,
+      trackingSummary: {
+        totalBooked: activeBookings.length + summaryMissed,
+        attemptedCount: summaryAttempted,
+        pendingCount: summaryPending,
+        missedCount: summaryMissed,
+      },
       bookings: mappedBookings,
       waitlist: mappedWaitlist,
     };
+  }
+
+  async finalizeMissedAttendance(
+    tenantId: string,
+    sessionId: string,
+    userId: string
+  ): Promise<{ markedCount: number }> {
+    const unchecked = await prisma.booking.findMany({
+      where: {
+        tenantId,
+        sessionInstanceId: sessionId,
+        status: BookingStatus.BOOKED,
+      },
+      select: { id: true },
+    });
+
+    for (const b of unchecked) {
+      await this.markAttendance(
+        tenantId,
+        b.id,
+        { status: 'NO_SHOW', checkInMethod: 'FRONT_DESK_ROSTER', notes: 'Marked missed / no-show' },
+        userId
+      );
+    }
+
+    return { markedCount: unchecked.length };
   }
 }

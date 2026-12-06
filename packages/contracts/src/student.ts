@@ -149,3 +149,163 @@ export const StudentListQuerySchema = z.object({
 });
 
 export type StudentListQuery = z.input<typeof StudentListQuerySchema>;
+
+// ----------------------------------------------------------------------------
+// Student Portal Auth & Attendance/Streak Tracking Schemas
+// ----------------------------------------------------------------------------
+export const StudentTrackingOutcomeEnum = z.enum([
+  'ATTEMPTED',
+  'MISSED',
+  'UPCOMING',
+  'CANCELLED',
+]);
+export type StudentTrackingOutcome = z.infer<typeof StudentTrackingOutcomeEnum>;
+
+export const StudentTrackingSummarySchema = z.object({
+  currentStreak: z.number().int(),
+  bestStreak: z.number().int(),
+  attendedCount: z.number().int(),
+  missedCount: z.number().int(),
+  upcomingCount: z.number().int(),
+  cancelledCount: z.number().int(),
+  totalScheduledCount: z.number().int(),
+  attendanceRate: z.number().int(),
+});
+
+export type StudentTrackingSummary = z.infer<typeof StudentTrackingSummarySchema>;
+
+export const StudentTrackedBookingSchema = z.object({
+  bookingId: z.string().uuid(),
+  sessionInstanceId: z.string().uuid(),
+  joinToken: z.string(),
+  className: z.string(),
+  branchName: z.string(),
+  roomName: z.string(),
+  instructorName: z.string(),
+  sessionDate: z.string(),
+  startTimestamp: z.string(),
+  endTimestamp: z.string(),
+  sessionStatus: z.string(),
+  bookingStatus: z.string(),
+  trackingOutcome: StudentTrackingOutcomeEnum,
+  missReason: z.string().nullable(),
+  isLiveNow: z.boolean(),
+  checkedInAt: z.string().nullable(),
+  checkInMethod: z.string().nullable(),
+  meetingUrl: z.string().nullable(),
+});
+
+export type StudentTrackedBooking = z.infer<typeof StudentTrackedBookingSchema>;
+
+export const StudentTrackingResponseSchema = z.object({
+  studentId: z.string().uuid(),
+  studentName: z.string(),
+  tracking: StudentTrackingSummarySchema,
+  records: z.array(StudentTrackedBookingSchema),
+});
+
+export type StudentTrackingResponse = z.infer<typeof StudentTrackingResponseSchema>;
+
+export const StudentRequestOtpSchema = z.object({
+  mobilePhone: z.string().min(6, 'Valid mobile phone number is required').max(32),
+  studioSlug: z.string().optional(),
+});
+export type StudentRequestOtpInput = z.input<typeof StudentRequestOtpSchema>;
+
+export const StudentVerifyOtpSchema = z.object({
+  mobilePhone: z.string().min(6, 'Valid mobile phone number is required').max(32),
+  otp: z.string().min(4, 'OTP code is required').max(10),
+  studioSlug: z.string().optional(),
+});
+export type StudentVerifyOtpInput = z.input<typeof StudentVerifyOtpSchema>;
+
+export const StudentTokenLoginSchema = z.object({
+  joinToken: z.string().min(4, 'Join token is required'),
+});
+export type StudentTokenLoginInput = z.input<typeof StudentTokenLoginSchema>;
+
+export const StudentPortalBookSchema = z.object({
+  sessionInstanceId: z.string().uuid('Valid session ID is required'),
+});
+export type StudentPortalBookInput = z.input<typeof StudentPortalBookSchema>;
+
+export const StudentPortalDashboardSchema = z.object({
+  student: z.object({
+    id: z.string().uuid(),
+    fullName: z.string(),
+    mobilePhone: z.string(),
+    email: z.string().nullable(),
+    status: z.string(),
+    homeBranchName: z.string(),
+    hasHealthAlert: z.boolean(),
+  }),
+  studio: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    slug: z.string(),
+    timezone: z.string(),
+  }),
+  tracking: StudentTrackingSummarySchema,
+  upcomingBookings: z.array(StudentTrackedBookingSchema),
+  attemptedBookings: z.array(StudentTrackedBookingSchema),
+  missedBookings: z.array(StudentTrackedBookingSchema),
+  allBookings: z.array(StudentTrackedBookingSchema),
+  availableSessions: z.array(
+    z.object({
+      id: z.string().uuid(),
+      className: z.string(),
+      branchName: z.string(),
+      roomName: z.string(),
+      instructorName: z.string(),
+      startTimestamp: z.string(),
+      endTimestamp: z.string(),
+      capacity: z.number().int(),
+      bookedCount: z.number().int(),
+      alreadyBooked: z.boolean(),
+      meetingUrl: z.string().nullable(),
+    })
+  ),
+  memberships: z.array(
+    z.object({
+      id: z.string().uuid(),
+      planName: z.string(),
+      planType: z.string(),
+      status: z.string(),
+      startDate: z.string(),
+      expiryDate: z.string(),
+      remainingCredits: z.number().int().nullable(),
+      totalCredits: z.number().int().nullable(),
+    })
+  ),
+  feesSummary: z
+    .object({
+      totalBilled: z.number(),
+      totalPaid: z.number(),
+      pendingDue: z.number(),
+      invoices: z.array(
+        z.object({
+          id: z.string().uuid(),
+          invoiceNumber: z.string(),
+          issueDate: z.string(),
+          dueDate: z.string().nullable(),
+          totalAmount: z.number(),
+          amountPaid: z.number(),
+          balanceDue: z.number(),
+          status: z.string(),
+        })
+      ),
+      payments: z.array(
+        z.object({
+          id: z.string().uuid(),
+          receiptNumber: z.string(),
+          amount: z.number(),
+          paymentMode: z.string(),
+          paidAt: z.string(),
+          utrReference: z.string().nullable(),
+        })
+      ),
+    })
+    .optional(),
+});
+
+export type StudentPortalDashboard = z.infer<typeof StudentPortalDashboardSchema>;

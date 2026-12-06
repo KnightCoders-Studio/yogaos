@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BookingsController } from './bookings.controller.js';
+import { PublicJoinController } from './public-join.controller.js';
 import { BookingsService } from './bookings.service.js';
 import { WaitlistService } from './waitlist.service.js';
 import { AttendanceService } from './attendance.service.js';
@@ -10,7 +11,7 @@ import { StudentPlansModule } from '../student-plans/student-plans.module.js';
 
 @Module({
   imports: [StudentPlansModule],
-  controllers: [BookingsController],
+  controllers: [BookingsController, PublicJoinController],
   providers: [
     BookingsService,
     WaitlistService,

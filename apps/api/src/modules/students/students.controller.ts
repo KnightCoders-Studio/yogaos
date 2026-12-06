@@ -198,6 +198,22 @@ export class StudentsController {
     };
   }
 
+  @Get(':id/tracking')
+  async getTracking(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const tracking = await this.studentsService.getStudentTracking(user.activeTenantId, id);
+    return {
+      success: true,
+      data: tracking,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   @Post(':id/notes')
   @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'RECEPTIONIST')
   async addNote(

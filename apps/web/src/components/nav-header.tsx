@@ -1,290 +1,406 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../context/auth-context';
+import { useTheme } from '../context/theme-context';
+import { getApiClient } from '@yogaos/api-client';
 import { Badge, Button } from '@yogaos/ui';
 import {
   Menu,
   X,
   ChevronDown,
   Building2,
+  LayoutDashboard,
   Calendar,
-  Layers,
+  BookOpen,
+  ClipboardCheck,
+  Tablet,
   Users,
-  CreditCard,
+  UserCheck,
+  Award,
   Sparkles,
+  Layers,
+  Film,
   Settings,
   LogOut,
-  Film,
-  UserCheck,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 export function NavHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, memberships, activeTenantId, activeRole, logout, switchTenant } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [studentSession, setStudentSession] = useState<{
+    token: string;
+    fullName: string;
+    studioName: string;
+  } | null>(null);
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [studioDropdownOpen, setStudioDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  // Close dropdown when clicking outside
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setStudioDropdownOpen(false);
+    let cancelled = false;
+    const syncStudentSession = async () => {
+      if (typeof window === 'undefined') return;
+      const tok = localStorage.getItem('yogaos_student_token');
+      if (!tok) {
+        if (!cancelled) setStudentSession(null);
+        return;
       }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+      const rawProfile = localStorage.getItem('yogaos_student_profile');
+      if (rawProfile) {
+        try {
+          const parsed = JSON.parse(rawProfile);
+          if (parsed?.fullName && !cancelled) {
+            setStudentSession({
+              token: tok,
+              fullName: parsed.fullName,
+              studioName: parsed.studioName || 'Studio',
+            });
+            return;
+          }
+        } catch {
+          // fallback to API fetch
+        }
+      }
+      try {
+        const dash = await getApiClient().getStudentPortalDashboard(tok);
+        if (cancelled) return;
+        const prof = {
+          fullName: dash.student.fullName,
+          studioName: dash.studio.name,
+        };
+        localStorage.setItem('yogaos_student_profile', JSON.stringify(prof));
+        setStudentSession({ token: tok, ...prof });
+      } catch {
+        if (!cancelled) setStudentSession(null);
+      }
+    };
 
-  // Close mobile menu on route change
-  useEffect(() => {
-    setMobileMenuOpen(false);
-    setStudioDropdownOpen(false);
+    syncStudentSession();
+    window.addEventListener('storage', syncStudentSession);
+    window.addEventListener('yogaos-student-auth-changed', syncStudentSession);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('storage', syncStudentSession);
+      window.removeEventListener('yogaos-student-auth-changed', syncStudentSession);
+    };
   }, [pathname]);
 
+  const handleStudentSignOut = async () => {
+    const tok = localStorage.getItem('yogaos_student_token');
+    if (tok) {
+      try {
+        await getApiClient().logoutStudentPortal(tok);
+      } catch {
+        // ignore
+      }
+    }
+    localStorage.removeItem('yogaos_student_token');
+    localStorage.removeItem('yogaos_student_profile');
+    setStudentSession(null);
+    window.dispatchEvent(new Event('yogaos-student-auth-changed'));
+    router.push('/login');
+  };
+
+  const isStudentView =
+    !!studentSession && (!user || pathname?.startsWith('/portal') || pathname?.startsWith('/join/'));
+
   const activeOrg = memberships.find((m) => m.tenantId === activeTenantId);
-
-  // Primary navigation links visible directly on the desktop bar
-  const primaryNav = [
-    { label: 'Dashboard', href: '/dashboard' },
-    { label: 'Schedule', href: '/classes/schedule' },
-    { label: 'Classes', href: '/classes' },
-    { label: 'Bookings', href: '/bookings' },
-    { label: 'Memberships', href: '/memberships/plans' },
-    { label: 'Billing', href: '/billing' },
-  ];
-
-  // Secondary/studio navigation links grouped in the "Studio" dropdown
-  const studioMenu = [
-    { label: 'Students', href: '/students', icon: Users, desc: 'Student directory & health records' },
-    { label: 'Leads & Enquiries', href: '/leads', icon: UserCheck, desc: 'Lead pipeline and conversions' },
-    { label: 'Asana Library', href: '/asana-library', icon: Sparkles, desc: 'Poses, alignment & categories' },
-    { label: 'Sequences', href: '/sequences', icon: Layers, desc: 'Class sequence builder' },
-    { label: 'Media Library', href: '/media-library', icon: Film, desc: 'Audio cues & demo videos' },
-  ];
-
-  const isStudioRouteActive = [
-    '/students',
-    '/leads',
-    '/asana-library',
-    '/sequences',
-    '/media-library',
-    '/settings',
-  ].some((path) => pathname.startsWith(path));
-
   const isOwnerOrManager = activeRole === 'OWNER' || activeRole === 'MANAGER';
 
+  const navSections = useMemo(() => {
+    const sections = [
+      {
+        id: 'operations',
+        title: 'Operations',
+        icon: LayoutDashboard,
+        items: [
+          { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+          { label: 'Schedule', href: '/classes/schedule', icon: Calendar },
+          { label: 'Classes & Batches', href: '/classes', icon: BookOpen },
+          { label: 'Bookings & Walk-Ins', href: '/bookings', icon: ClipboardCheck },
+          { label: 'Self Check-In Kiosk', href: '/kiosk', icon: Tablet },
+        ],
+      },
+      {
+        id: 'people',
+        title: 'People & CRM',
+        icon: Users,
+        items: [
+          { label: 'Students', href: '/students', icon: Users },
+          { label: 'Leads & Enquiries', href: '/leads', icon: UserCheck },
+          { label: 'Instructor Hub', href: '/instructor', icon: Award },
+        ],
+      },
+      {
+        id: 'practice',
+        title: 'Practice & Conductor',
+        icon: Sparkles,
+        items: [
+          { label: 'Asana Library', href: '/asana-library', icon: Sparkles },
+          { label: 'Sequences', href: '/sequences', icon: Layers },
+          { label: 'Media Library', href: '/media-library', icon: Film },
+        ],
+      },
+    ];
+
+    if (isOwnerOrManager) {
+      sections.push({
+        id: 'admin',
+        title: 'Administration',
+        icon: Settings,
+        items: [{ label: 'Studio Settings', href: '/settings', icon: Settings }],
+      });
+    }
+
+    return sections;
+  }, [isOwnerOrManager]);
+
+  const isRouteActive = (href: string) => {
+    if (href === '/dashboard') return pathname === '/dashboard';
+    if (href === '/classes') return pathname === '/classes' || pathname.startsWith('/classes/batches');
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  // Track which submenu dropdowns are open; auto-open the active route's section
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    operations: true,
+    people: false,
+    practice: false,
+    admin: false,
+  });
+
+  useEffect(() => {
+    setDrawerOpen(false);
+    const activeSec = navSections.find((sec) => sec.items.some((item) => isRouteActive(item.href)));
+    if (activeSec) {
+      setOpenSections((prev) => ({ ...prev, [activeSec.id]: true }));
+    }
+  }, [pathname, navSections]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const toggleSection = (id: string) => {
+    setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-stone-200/80 bg-white/95 backdrop-blur-md transition-all">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-3 sm:px-5 lg:px-6 xl:px-8">
-        {/* Left side: Brand Logo + Desktop Nav */}
-        <div className="flex items-center gap-2.5 sm:gap-3 lg:gap-4 xl:gap-6">
-          <Link href="/" className="flex items-center gap-2 transition-opacity hover:opacity-90 shrink-0">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-sm shadow-emerald-600/30">
-              <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-            </span>
-            <span className="text-base font-bold tracking-tight text-stone-900">
-              Yoga<span className="text-emerald-700">OS</span>
-            </span>
-            <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 border border-emerald-200/60">
-              V1
-            </span>
-          </Link>
+    <>
+      {/* Clean Minimal Top Header */}
+      <header className="sticky top-0 z-40 w-full border-b border-stone-200 bg-white/95 backdrop-blur-md transition-colors duration-200 dark:border-stone-800 dark:bg-stone-900/95">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-3 sm:px-6">
+          {/* Left: Menu Button + Brand */}
+          <div className="flex items-center gap-3">
+            {user && !isStudentView && (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label="Open Navigation Menu"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 transition-all hover:bg-stone-100 hover:text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700 cursor-pointer"
+              >
+                <Menu className="h-4 w-4" />
+              </button>
+            )}
 
-          {/* Desktop Navigation (>= 1024px) */}
-          {user && (
-            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1.5" aria-label="Main Navigation">
-              {primaryNav.map((item) => {
-                const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`inline-flex items-center whitespace-nowrap rounded-md px-2 xl:px-2.5 py-1.5 text-xs xl:text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-emerald-50/80 text-emerald-800 font-semibold shadow-xs'
-                        : 'text-stone-600 hover:bg-stone-100/80 hover:text-stone-900'
-                    }`}
-                  >
-                    {item.label}
-                  </Link>
-                );
-              })}
+            <Link
+              href={isStudentView ? '/portal' : user ? '/dashboard' : '/'}
+              className="flex items-center gap-2 transition-opacity hover:opacity-90 shrink-0"
+            >
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-sm shadow-emerald-600/30">
+                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+              </span>
+              <span className="text-base font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                Yoga<span className="text-emerald-600 dark:text-emerald-400">OS</span>
+              </span>
+            </Link>
+          </div>
 
-              {/* Studio & Tools Dropdown */}
-              <div className="relative" ref={dropdownRef}>
-                <button
-                  type="button"
-                  onClick={() => setStudioDropdownOpen(!studioDropdownOpen)}
-                  aria-expanded={studioDropdownOpen}
-                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 xl:px-2.5 py-1.5 text-xs xl:text-sm font-medium transition-colors cursor-pointer ${
-                    isStudioRouteActive || studioDropdownOpen
-                      ? 'bg-emerald-50/80 text-emerald-800 font-semibold'
-                      : 'text-stone-600 hover:bg-stone-100/80 hover:text-stone-900'
-                  }`}
+          {/* Right: Studio Switcher + Theme Toggle + User/Auth */}
+          <div className="flex items-center gap-2">
+            {user && !isStudentView && memberships.length > 0 && (
+              <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-xs dark:border-stone-700 dark:bg-stone-800">
+                <Building2 className="h-3.5 w-3.5 text-stone-400 shrink-0" />
+                <select
+                  value={activeTenantId || ''}
+                  onChange={(e) => switchTenant(e.target.value)}
+                  aria-label="Select Studio Organization"
+                  className="max-w-[140px] truncate bg-transparent font-medium text-stone-800 dark:text-stone-100 focus:outline-none cursor-pointer text-xs border-0"
                 >
-                  <span>Studio</span>
-                  <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${studioDropdownOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {studioDropdownOpen && (
-                  <div className="absolute left-0 mt-2 w-64 xl:w-72 rounded-xl border border-stone-200 bg-white p-2 shadow-xl ring-1 ring-black/5 animate-in fade-in-0 zoom-in-95 z-50">
-                    <div className="px-2 py-1.5 text-[10px] xl:text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      Studio Practice & Content
-                    </div>
-                    <div className="space-y-0.5">
-                      {studioMenu.map((item) => {
-                        const Icon = item.icon;
-                        const isActive = pathname.startsWith(item.href);
-                        return (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            onClick={() => setStudioDropdownOpen(false)}
-                            className={`flex items-start gap-2.5 rounded-lg p-2 text-xs transition-colors ${
-                              isActive ? 'bg-emerald-50 text-emerald-900' : 'text-stone-700 hover:bg-stone-50'
-                            }`}
-                          >
-                            <div className="mt-0.5 rounded-md p-1 bg-stone-100 text-stone-600 shrink-0">
-                              <Icon className="h-3.5 w-3.5" />
-                            </div>
-                            <div>
-                              <div className="font-semibold text-stone-900">{item.label}</div>
-                              <div className="text-[11px] text-stone-500 line-clamp-1">{item.desc}</div>
-                            </div>
-                          </Link>
-                        );
-                      })}
-                    </div>
-
-                    {isOwnerOrManager && (
-                      <>
-                        <div className="my-1.5 border-t border-stone-100" />
-                        <Link
-                          href="/settings"
-                          onClick={() => setStudioDropdownOpen(false)}
-                          className={`flex items-center gap-2.5 rounded-lg p-2 text-xs transition-colors ${
-                            pathname.startsWith('/settings')
-                              ? 'bg-emerald-50 text-emerald-900'
-                              : 'text-stone-700 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="rounded-md p-1 bg-stone-100 text-stone-600 shrink-0">
-                            <Settings className="h-3.5 w-3.5" />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-stone-900">Studio Settings</div>
-                            <div className="text-[11px] text-stone-500">Branches, rooms & integrations</div>
-                          </div>
-                        </Link>
-                      </>
-                    )}
-                  </div>
+                  {memberships.map((m) => (
+                    <option key={m.tenantId} value={m.tenantId}>
+                      {m.organizationName}
+                    </option>
+                  ))}
+                </select>
+                {activeRole && (
+                  <Badge variant={activeRole === 'OWNER' ? 'default' : 'success'} className="text-[10px] px-1.5 py-0">
+                    {activeRole}
+                  </Badge>
                 )}
               </div>
-            </nav>
-          )}
-        </div>
+            )}
 
-        {/* Right side: Studio Context, User Info & Auth */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5">
-          {user ? (
-            <>
-              {/* Active Studio Selector */}
-              {memberships.length > 0 && (
-                <div className="hidden sm:flex items-center gap-1 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2 py-1 text-xs">
-                  <Building2 className="h-3.5 w-3.5 text-stone-400 shrink-0" />
-                  <select
-                    value={activeTenantId || ''}
-                    onChange={(e) => switchTenant(e.target.value)}
-                    aria-label="Select Studio Organization"
-                    className="max-w-[95px] md:max-w-[125px] xl:max-w-[160px] truncate bg-transparent font-medium text-stone-800 focus:outline-none cursor-pointer text-xs"
+            {/* Theme Toggle Button */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 transition-all hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-800 dark:text-amber-300 dark:hover:bg-stone-700 cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            {isStudentView && studentSession ? (
+              <div className="flex items-center gap-2">
+                <Link href="/portal">
+                  <Button
+                    variant={pathname === '/portal' ? 'primary' : 'outline'}
+                    size="sm"
+                    className="h-9 px-3 text-xs"
                   >
-                    {memberships.map((m) => (
-                      <option key={m.tenantId} value={m.tenantId}>
-                        {m.organizationName}
-                      </option>
-                    ))}
-                  </select>
-                  {activeRole && (
-                    <Badge
-                      variant={activeRole === 'OWNER' ? 'default' : activeRole === 'MANAGER' ? 'success' : 'outline'}
-                      className="text-[10px] uppercase tracking-wide font-bold px-1.5 py-0 shrink-0"
-                    >
-                      {activeRole}
+                    My Dashboard
+                  </Button>
+                </Link>
+                {user && (
+                  <Link href="/dashboard" className="hidden sm:inline-block">
+                    <Button variant="outline" size="sm" className="h-9 px-2.5 text-xs">
+                      Studio View
+                    </Button>
+                  </Link>
+                )}
+                <div className="hidden md:flex items-center gap-1.5 pl-1">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-xs font-bold shrink-0">
+                    {studentSession.fullName.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="max-w-[120px] truncate text-xs font-medium text-stone-700 dark:text-stone-200">
+                      {studentSession.fullName}
+                    </span>
+                    <Badge variant="success" className="text-[10px] px-1.5 py-0">
+                      STUDENT
                     </Badge>
-                  )}
+                  </div>
                 </div>
-              )}
-
-              {/* User Identity & Sign Out */}
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <div className="hidden md:flex items-center gap-1.5 pl-0.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-stone-100 border border-stone-200 text-stone-700 text-xs font-semibold shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleStudentSignOut}
+                  className="h-9 px-2.5 text-xs"
+                  title="Student Sign Out"
+                >
+                  <LogOut className="h-3.5 w-3.5 sm:mr-1.5" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </Button>
+              </div>
+            ) : user ? (
+              <div className="flex items-center gap-2">
+                <div className="hidden md:flex items-center gap-1.5 pl-1">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-xs font-bold shrink-0">
                     {user.fullName ? user.fullName.charAt(0).toUpperCase() : 'U'}
                   </div>
-                  <span className="hidden xl:inline max-w-[110px] truncate text-xs font-medium text-stone-700">
+                  <span className="max-w-[110px] truncate text-xs font-medium text-stone-700 dark:text-stone-200">
                     {user.fullName}
                   </span>
                 </div>
-
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => logout()}
-                  className="h-8 px-2 sm:px-2.5 text-xs text-stone-600 hover:text-red-700 hover:border-red-200 shrink-0"
-                  title="Sign out of YogaOS"
+                  className="h-9 px-2.5 text-xs"
+                  title="Sign out"
                 >
-                  <LogOut className="h-3.5 w-3.5 sm:mr-1" />
+                  <LogOut className="h-3.5 w-3.5 sm:mr-1.5" />
                   <span className="hidden sm:inline">Sign Out</span>
                 </Button>
               </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Link href="/portal">
+                  <Button variant="outline" size="sm" className="h-9 px-3 text-xs">
+                    Student Portal
+                  </Button>
+                </Link>
+                <Link href="/login">
+                  <Button variant="outline" size="sm" className="h-9 px-3 text-xs">
+                    Sign In
+                  </Button>
+                </Link>
+                <Link href="/register">
+                  <Button variant="primary" size="sm" className="h-9 px-3 text-xs">
+                    Register
+                  </Button>
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
 
-              {/* Mobile Menu Toggle Button (< 1024px) */}
+      {/* Left Slide-Over Navigation Drawer with Collapsible Submenus */}
+      {user && (
+        <div
+          className={`fixed inset-0 z-50 ${drawerOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
+          aria-hidden={!drawerOpen}
+        >
+          {/* Backdrop */}
+          <div
+            onClick={() => setDrawerOpen(false)}
+            className={`fixed inset-0 bg-black/45 backdrop-blur-[1px] transition-opacity duration-300 ease-out ${
+              drawerOpen ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+
+          {/* Sliding Panel from Left */}
+          <aside
+            className={`fixed inset-y-0 left-0 flex w-72 sm:w-80 flex-col border-r border-stone-200 bg-white shadow-2xl transform transition-transform duration-300 ease-out dark:border-stone-800 dark:bg-stone-900 ${
+              drawerOpen ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
+            {/* Drawer Header */}
+            <div className="flex h-14 items-center justify-between border-b border-stone-200 px-4 dark:border-stone-800 shrink-0">
+              <Link
+                href="/dashboard"
+                onClick={() => setDrawerOpen(false)}
+                className="flex items-center gap-2"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                  <span className="h-2 w-2 rounded-full bg-white" />
+                </span>
+                <span className="text-base font-bold text-stone-900 dark:text-stone-100">
+                  Yoga<span className="text-emerald-600 dark:text-emerald-400">OS</span>
+                </span>
+              </Link>
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="inline-flex lg:hidden items-center justify-center rounded-md p-1.5 text-stone-600 hover:bg-stone-100 hover:text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                aria-label="Toggle Navigation Menu"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Close Navigation Menu"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100 cursor-pointer"
               >
-                {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                <X className="h-4 w-4" />
               </button>
-            </>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Link href="/login">
-                <Button variant="outline" size="sm" className="h-8 px-3 text-xs">
-                  Sign In
-                </Button>
-              </Link>
-              <Link href="/register">
-                <Button variant="primary" size="sm" className="h-8 px-3 text-xs shadow-xs">
-                  Register
-                </Button>
-              </Link>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Mobile & Tablet Slide-Down Navigation Menu (< 1024px) */}
-      {user && mobileMenuOpen && (
-        <div className="lg:hidden border-b border-stone-200 bg-white px-4 pt-3 pb-6 shadow-xl animate-in slide-in-from-top-2">
-          {/* Mobile Studio Context */}
-          {memberships.length > 0 && (
-            <div className="mb-4 rounded-lg border border-stone-200 bg-stone-50 p-3">
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                Active Studio
-              </div>
-              <div className="flex items-center justify-between gap-2">
+            {/* Active Studio Switcher Inside Drawer */}
+            {memberships.length > 0 && (
+              <div className="border-b border-stone-200 p-3 dark:border-stone-800 shrink-0">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 mb-1.5">
+                  Active Studio
+                </div>
                 <select
                   value={activeTenantId || ''}
                   onChange={(e) => switchTenant(e.target.value)}
-                  className="w-full rounded border border-stone-300 bg-white px-2 py-1.5 text-xs font-medium text-stone-800 focus:border-emerald-500 focus:outline-none"
+                  className="w-full rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-medium text-stone-800 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100"
                 >
                   {memberships.map((m) => (
                     <option key={m.tenantId} value={m.tenantId}>
@@ -292,99 +408,125 @@ export function NavHeader() {
                     </option>
                   ))}
                 </select>
-                {activeRole && (
-                  <Badge variant={activeRole === 'OWNER' ? 'default' : 'success'}>
-                    {activeRole}
-                  </Badge>
-                )}
               </div>
-            </div>
-          )}
-
-          {/* Primary Nav List */}
-          <div className="space-y-1">
-            <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-              Operations & Schedule
-            </div>
-            {primaryNav.map((item) => {
-              const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                    isActive ? 'bg-emerald-50 text-emerald-800 font-semibold' : 'text-stone-700 hover:bg-stone-50'
-                  }`}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </div>
-
-          {/* Practice & Content List */}
-          <div className="mt-4 pt-4 border-t border-stone-100 space-y-1">
-            <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-              Practice & Content
-            </div>
-            {studioMenu.map((item) => {
-              const Icon = item.icon;
-              const isActive = pathname.startsWith(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                    isActive ? 'bg-emerald-50 text-emerald-800 font-semibold' : 'text-stone-700 hover:bg-stone-50'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 text-stone-500 shrink-0" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-
-            {isOwnerOrManager && (
-              <Link
-                href="/settings"
-                onClick={() => setMobileMenuOpen(false)}
-                className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                  pathname.startsWith('/settings') ? 'bg-emerald-50 text-emerald-800 font-semibold' : 'text-stone-700 hover:bg-stone-50'
-                }`}
-              >
-                <Settings className="h-4 w-4 text-stone-500 shrink-0" />
-                <span>Studio Settings</span>
-              </Link>
             )}
-          </div>
 
-          {/* Mobile User Profile Footer */}
-          <div className="mt-5 pt-4 border-t border-stone-200 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold shrink-0">
-                {user.fullName ? user.fullName.charAt(0).toUpperCase() : 'U'}
-              </div>
-              <div>
-                <div className="text-xs font-semibold text-stone-900">{user.fullName}</div>
-                <div className="text-[11px] text-stone-500">{user.email}</div>
+            {/* Collapsible Submenu Dropdown Sections */}
+            <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1.5" aria-label="Sidebar Navigation">
+              {navSections.map((section) => {
+                const SectionIcon = section.icon;
+                const isOpen = !!openSections[section.id];
+                const hasActiveChild = section.items.some((item) => isRouteActive(item.href));
+
+                return (
+                  <div key={section.id} className="rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => toggleSection(section.id)}
+                      aria-expanded={isOpen}
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer ${
+                        hasActiveChild
+                          ? 'text-emerald-700 bg-emerald-50/60 dark:text-emerald-300 dark:bg-emerald-950/40'
+                          : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800/80'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <SectionIcon className="h-4 w-4 shrink-0" />
+                        <span>{section.title}</span>
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {/* Animated Collapsible Submenu */}
+                    <div
+                      className={`grid transition-all duration-200 ease-out ${
+                        isOpen ? 'grid-rows-[1fr] opacity-100 mt-1' : 'grid-rows-[0fr] opacity-0'
+                      }`}
+                    >
+                      <div className="overflow-hidden">
+                        <div className="ml-3 border-l border-stone-200 pl-2.5 space-y-0.5 dark:border-stone-700">
+                          {section.items.map((item) => {
+                            const Icon = item.icon;
+                            const active = isRouteActive(item.href);
+                            return (
+                              <Link
+                                key={item.href}
+                                href={item.href}
+                                onClick={() => setDrawerOpen(false)}
+                                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                                  active
+                                    ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/70 dark:text-emerald-300'
+                                    : 'text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800/80'
+                                }`}
+                              >
+                                <Icon
+                                  className={`h-4 w-4 shrink-0 ${
+                                    active
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-stone-400 dark:text-stone-500'
+                                  }`}
+                                />
+                                <span>{item.label}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </nav>
+
+            {/* Drawer Footer */}
+            <div className="border-t border-stone-200 p-3 pb-4 space-y-2.5 dark:border-stone-800 shrink-0">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="flex w-full items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700 cursor-pointer transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  {theme === 'dark' ? (
+                    <Moon className="h-3.5 w-3.5 text-amber-300" />
+                  ) : (
+                    <Sun className="h-3.5 w-3.5 text-amber-500" />
+                  )}
+                  <span>Theme Mode</span>
+                </span>
+                <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-stone-700 border border-stone-200 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-200">
+                  {theme === 'dark' ? 'Dark' : 'Light'}
+                </span>
+              </button>
+
+              <div className="flex items-center justify-between gap-2 pl-8 pr-1">
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-semibold text-stone-900 dark:text-stone-100">
+                    {user.fullName}
+                  </div>
+                  <div className="truncate text-[11px] text-stone-500 dark:text-stone-400">
+                    {activeOrg ? activeOrg.organizationName : user.email}
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    logout();
+                  }}
+                  className="text-xs text-red-600 dark:text-red-400 shrink-0"
+                >
+                  Sign Out
+                </Button>
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                logout();
-              }}
-              className="text-xs text-red-600 hover:bg-red-50"
-            >
-              Sign Out
-            </Button>
-          </div>
+          </aside>
         </div>
       )}
-    </header>
+    </>
   );
 }

@@ -30,6 +30,7 @@ export type WaitlistStatusType = z.infer<typeof WaitlistStatusEnum>;
 export const CheckInMethodEnum = z.enum([
   'FRONT_DESK_ROSTER',
   'KIOSK',
+  'ONLINE_TOKEN',
   'MANUAL_OVERRIDE',
 ]);
 export type CheckInMethodType = z.infer<typeof CheckInMethodEnum>;
@@ -52,6 +53,9 @@ export const CancelBookingSchema = z.object({
 
 export type CancelBookingRequest = z.input<typeof CancelBookingSchema>;
 
+export const TrackingOutcomeEnum = z.enum(['ATTEMPTED', 'MISSED', 'UPCOMING', 'CANCELLED']);
+export type TrackingOutcome = z.infer<typeof TrackingOutcomeEnum>;
+
 export const BookingDetailsSchema = z.object({
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
@@ -70,6 +74,11 @@ export const BookingDetailsSchema = z.object({
   checkedInAt: z.string().nullable().optional(),
   checkedInByUserName: z.string().nullable().optional(),
   checkInMethod: CheckInMethodEnum.nullable().optional(),
+  joinToken: z.string().optional(),
+  meetingUrl: z.string().nullable().optional(),
+  trackingOutcome: TrackingOutcomeEnum.optional(),
+  missReason: z.string().nullable().optional(),
+  studentCurrentStreak: z.number().int().optional(),
   className: z.string().optional(),
   sessionDate: z.string().optional(),
   sessionStart: z.string().optional(),
@@ -166,8 +175,91 @@ export const SessionRosterSchema = z.object({
   attendedCount: z.number().int(),
   waitlistCount: z.number().int(),
   status: z.string(),
+  meetingUrl: z.string().nullable().optional(),
+  trackingSummary: z
+    .object({
+      totalBooked: z.number().int(),
+      attemptedCount: z.number().int(),
+      pendingCount: z.number().int(),
+      missedCount: z.number().int(),
+    })
+    .optional(),
   bookings: z.array(BookingDetailsSchema),
   waitlist: z.array(WaitlistEntryDetailsSchema),
 });
 
 export type SessionRoster = z.infer<typeof SessionRosterSchema>;
+
+// ----------------------------------------------------------------------------
+// Public Student Magic Join Token Schemas
+// ----------------------------------------------------------------------------
+export const PublicJoinConductorStepSchema = z.object({
+  stepOrder: z.number().int(),
+  asanaName: z.string().nullable(),
+  sanskritName: z.string().nullable(),
+  durationSeconds: z.number().int(),
+  restIntervalSeconds: z.number().int(),
+  isBilateral: z.boolean(),
+  cues: z.string().nullable(),
+  teacherNotes: z.string().nullable(),
+  transitionNotes: z.string().nullable(),
+  contentMode: z.string(),
+  referenceImageUrl: z.string().nullable(),
+  demoVideoUrl: z.string().nullable(),
+  voiceAudioUrl: z.string().nullable(),
+});
+
+export type PublicJoinConductorStep = z.infer<typeof PublicJoinConductorStepSchema>;
+
+export const PublicJoinInfoSchema = z.object({
+  bookingId: z.string().uuid(),
+  joinToken: z.string(),
+  bookingStatus: BookingStatusEnum,
+  checkedInAt: z.string().nullable(),
+  checkInMethod: CheckInMethodEnum.nullable(),
+  student: z.object({
+    fullName: z.string(),
+    hasHealthCaution: z.boolean(),
+  }),
+  studio: z.object({
+    name: z.string(),
+    slug: z.string(),
+    timezone: z.string(),
+  }),
+  session: z.object({
+    id: z.string().uuid(),
+    className: z.string(),
+    branchName: z.string(),
+    roomName: z.string(),
+    instructorName: z.string(),
+    sessionDate: z.string(),
+    startTimestamp: z.string(),
+    endTimestamp: z.string(),
+    status: z.string(),
+    meetingUrl: z.string().nullable(),
+  }),
+  conductor: z
+    .object({
+      status: z.string(),
+      sequenceTitle: z.string(),
+      currentStepIndex: z.number().int(),
+      currentPhase: z.string(),
+      totalSteps: z.number().int(),
+      completedStepsCount: z.number().int(),
+      addedTimeSeconds: z.number().int(),
+      actualStartedAt: z.string().nullable(),
+      lastHeartbeatAt: z.string().nullable(),
+      currentStep: PublicJoinConductorStepSchema.nullable(),
+      steps: z.array(
+        z.object({
+          stepOrder: z.number().int(),
+          asanaName: z.string().nullable(),
+          durationSeconds: z.number().int(),
+          isBilateral: z.boolean(),
+        })
+      ),
+    })
+    .nullable(),
+});
+
+export type PublicJoinInfo = z.infer<typeof PublicJoinInfoSchema>;

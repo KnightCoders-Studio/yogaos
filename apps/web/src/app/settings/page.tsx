@@ -4,16 +4,23 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
-import type { BranchDetails, RoomDetails } from '@yogaos/contracts';
+import type { BranchDetails, RoomDetails, OrganizationMemberDetails, UserRole } from '@yogaos/contracts';
 
 export default function StudioSettingsPage() {
   const { user, activeTenantId, activeRole, token } = useAuth();
   const [studio, setStudio] = useState<any>(null);
   const [branches, setBranches] = useState<BranchDetails[]>([]);
   const [rooms, setRooms] = useState<RoomDetails[]>([]);
+  const [members, setMembers] = useState<OrganizationMemberDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Team Invite modal state
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<UserRole>('INSTRUCTOR');
+  const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
 
   // Studio Settings form state
   const [name, setName] = useState('');
@@ -50,10 +57,11 @@ export default function StudioSettingsPage() {
     if (!activeTenantId) return;
     try {
       setLoading(true);
-      const [studioData, branchList, roomList] = await Promise.all([
+      const [studioData, branchList, roomList, memberList] = await Promise.all([
         client.getOrganizationSettings(),
         client.getBranches(),
         client.getRooms(),
+        client.getMembers().catch(() => []),
       ]);
 
       setStudio(studioData);
@@ -66,6 +74,7 @@ export default function StudioSettingsPage() {
 
       setBranches(branchList);
       setRooms(roomList);
+      setMembers(memberList || []);
       if (branchList.length > 0 && !roomBranchId) {
         setRoomBranchId(branchList[0].id);
       }
@@ -155,6 +164,59 @@ export default function StudioSettingsPage() {
       loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to create room');
+    }
+  };
+
+  const handleInviteStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setError(null);
+      setGeneratedInviteLink(null);
+      const res = await client.inviteMember({
+        email: inviteEmail.trim(),
+        role: inviteRole,
+      });
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+      setGeneratedInviteLink(`${origin}/accept-invite?token=${res.inviteToken}`);
+      setInviteEmail('');
+      setMessage(`Invitation created for ${inviteEmail.trim()} (${inviteRole}). Share the invite link below.`);
+    } catch (err: any) {
+      setError(err.message || 'Failed to send invitation');
+    }
+  };
+
+  const handleToggleMemberStatus = async (member: OrganizationMemberDetails) => {
+    try {
+      setError(null);
+      const nextStatus = member.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+      await client.updateMemberStatus(member.id, { status: nextStatus, role: member.role });
+      setMessage(`Updated ${member.user.fullName} status to ${nextStatus}`);
+      loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to update member status');
+    }
+  };
+
+  const handleChangeMemberRole = async (member: OrganizationMemberDetails, role: UserRole) => {
+    try {
+      setError(null);
+      await client.updateMemberStatus(member.id, { status: member.status, role });
+      setMessage(`Updated ${member.user.fullName} role to ${role}`);
+      loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to update member role');
+    }
+  };
+
+  const handleRemoveMember = async (member: OrganizationMemberDetails) => {
+    if (!confirm(`Remove ${member.user.fullName} from this studio?`)) return;
+    try {
+      setError(null);
+      await client.removeMember(member.id);
+      setMessage(`Removed ${member.user.fullName} from studio.`);
+      loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to remove member');
     }
   };
 
@@ -367,8 +429,140 @@ export default function StudioSettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Team & Staff Management */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>Team &amp; Staff Members</CardTitle>
+                <CardDescription>Invite instructors, studio managers, and front-desk receptionists.</CardDescription>
+              </div>
+              <Button variant="primary" size="sm" onClick={() => { setGeneratedInviteLink(null); setShowInviteModal(true); }}>
+                + Invite Staff
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {members.length === 0 ? (
+                <div className="py-8 text-center text-sm text-stone-500">
+                  No team members found yet. Invite your instructors or reception staff.
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-200">
+                  {members.map((m) => (
+                    <div key={m.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-stone-900 text-sm">{m.user.fullName}</span>
+                          <Badge variant={m.status === 'ACTIVE' ? 'success' : 'warning'}>
+                            {m.status}
+                          </Badge>
+                          {m.userId === user?.id && (
+                            <Badge variant="outline">You</Badge>
+                          )}
+                        </div>
+                        <p className="text-xs text-stone-500 mt-0.5">{m.user.email}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={m.role}
+                          disabled={m.userId === user?.id && m.role === 'OWNER'}
+                          onChange={(e) => handleChangeMemberRole(m, e.target.value as UserRole)}
+                          className="rounded border border-stone-300 bg-white px-2 py-1 text-xs font-medium"
+                        >
+                          <option value="OWNER">OWNER</option>
+                          <option value="MANAGER">MANAGER</option>
+                          <option value="INSTRUCTOR">INSTRUCTOR</option>
+                          <option value="RECEPTIONIST">RECEPTIONIST</option>
+                        </select>
+                        {m.userId !== user?.id && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleToggleMemberStatus(m)}
+                              className="h-7 px-2 text-xs"
+                            >
+                              {m.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                            </Button>
+                            {activeRole === 'OWNER' && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleRemoveMember(m)}
+                                className="h-7 px-2 text-xs text-red-700 hover:bg-red-50"
+                              >
+                                Remove
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </div>
+
+      {/* Invite Staff Modal */}
+      {showInviteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-stone-900 mb-2">Invite Studio Staff</h2>
+            <p className="text-xs text-stone-500 mb-4">
+              Generate an invitation link for a teacher, manager, or front-desk member.
+            </p>
+            <form onSubmit={handleInviteStaff} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-stone-700">Staff Email</label>
+                <input
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="vikram@yoga.in"
+                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-700">Role</label>
+                <select
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as UserRole)}
+                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                >
+                  <option value="INSTRUCTOR">INSTRUCTOR</option>
+                  <option value="RECEPTIONIST">RECEPTIONIST</option>
+                  <option value="MANAGER">MANAGER</option>
+                  <option value="OWNER">OWNER</option>
+                </select>
+              </div>
+              {generatedInviteLink && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs space-y-1.5">
+                  <p className="font-semibold text-emerald-900">Invite Link Ready (Share with staff):</p>
+                  <input
+                    type="text"
+                    readOnly
+                    value={generatedInviteLink}
+                    onClick={(e) => (e.target as HTMLInputElement).select()}
+                    className="w-full rounded border border-emerald-300 bg-white px-2 py-1 font-mono text-[11px]"
+                  />
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-3">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowInviteModal(false)}>
+                  Close
+                </Button>
+                <Button type="submit" variant="primary" size="sm">
+                  Create Invite
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* New Branch Modal */}
       {showBranchModal && (

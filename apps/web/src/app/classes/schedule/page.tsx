@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from '@yogaos/ui';
+import { MapPin, Users, User, Play, Clock, Calendar } from 'lucide-react';
 import type {
   SessionDetails,
   BranchDetails,
@@ -52,6 +53,7 @@ export default function ScheduleCalendarPage() {
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleStartTime, setRescheduleStartTime] = useState('');
   const [rescheduleEndTime, setRescheduleEndTime] = useState('');
+  const [rescheduleMeetingUrl, setRescheduleMeetingUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const client = getApiClient();
@@ -173,6 +175,7 @@ export default function ScheduleCalendarPage() {
     setRescheduleEndTime(
       endObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
     );
+    setRescheduleMeetingUrl(session.meetingUrl || '');
   };
 
   // Submit Reschedule / Substitute
@@ -192,6 +195,7 @@ export default function ScheduleCalendarPage() {
         instructorId: rescheduleInstructorId,
         startTimestamp: startDateTime,
         endTimestamp: endDateTime,
+        meetingUrl: rescheduleMeetingUrl.trim() || null,
       });
 
       setRescheduleSession(null);
@@ -249,23 +253,23 @@ export default function ScheduleCalendarPage() {
           <Link href="/classes">
             <Button variant="outline">Manage Batches</Button>
           </Link>
-          <div className="inline-flex rounded-md shadow-sm">
+          <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 shadow-xs dark:border-stone-700 dark:bg-stone-900">
             <button
               onClick={() => setViewMode('week')}
-              className={`rounded-l-md px-3 py-1.5 text-xs font-semibold border ${
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                 viewMode === 'week'
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white'
               }`}
             >
               Week View
             </button>
             <button
               onClick={() => setViewMode('day')}
-              className={`rounded-r-md px-3 py-1.5 text-xs font-semibold border-t border-b border-r ${
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
                 viewMode === 'day'
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white'
               }`}
             >
               Day View
@@ -390,13 +394,13 @@ export default function ScheduleCalendarPage() {
         <div className="py-16 text-center text-stone-500">Loading schedule...</div>
       ) : (
         <div
-          className={`grid gap-4 ${
+          className={`grid ${
             viewMode === 'week'
-              ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-7'
-              : 'grid-cols-1 max-w-3xl mx-auto'
+              ? 'gap-2.5 grid-cols-1 md:grid-cols-2 lg:grid-cols-7'
+              : 'gap-4 grid-cols-1 max-w-3xl mx-auto'
           }`}
         >
-          {(viewMode === 'week' ? weekDays : [weekDays[selectedDayOffset]]).map((day, idx) => {
+          {(viewMode === 'week' ? weekDays : [weekDays[selectedDayOffset]]).map((day) => {
             const dateKey = day.toISOString().slice(0, 10);
             const daySessions = sessionsByDate[dateKey] || [];
             const isToday = new Date().toISOString().slice(0, 10) === dateKey;
@@ -404,25 +408,29 @@ export default function ScheduleCalendarPage() {
             return (
               <div
                 key={dateKey}
-                className={`flex flex-col rounded-lg border bg-stone-50/50 p-3 min-h-[360px] ${
-                  isToday ? 'border-emerald-500 bg-emerald-50/20 shadow-sm' : 'border-stone-200'
+                className={`flex flex-col rounded-xl border p-2.5 min-h-[360px] transition-colors ${
+                  isToday
+                    ? 'border-emerald-500/80 bg-emerald-50/30 dark:border-emerald-500/70 dark:bg-emerald-950/20 shadow-sm'
+                    : 'border-stone-200 bg-stone-50/60 dark:border-stone-800 dark:bg-stone-900/60'
                 }`}
               >
                 {/* Day Header */}
-                <div className="mb-3 flex items-center justify-between border-b border-stone-200 pb-2">
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-stone-600">
+                <div className="mb-3 flex items-center justify-between border-b border-stone-200 pb-2 dark:border-stone-800">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
                       {day.toLocaleDateString(undefined, { weekday: 'short' })}
                     </span>
                     <span
-                      className={`ml-1.5 inline-block text-sm font-extrabold ${
-                        isToday ? 'text-emerald-700' : 'text-stone-900'
+                      className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-extrabold ${
+                        isToday
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-stone-900 dark:text-stone-100'
                       }`}
                     >
                       {day.getDate()}
                     </span>
                   </div>
-                  <span className="text-xs text-stone-400 font-medium">
+                  <span className="text-[11px] text-stone-400 font-medium">
                     {daySessions.length} {daySessions.length === 1 ? 'class' : 'classes'}
                   </span>
                 </div>
@@ -430,8 +438,9 @@ export default function ScheduleCalendarPage() {
                 {/* Sessions in this day */}
                 <div className="flex flex-col gap-2.5 flex-1">
                   {daySessions.length === 0 ? (
-                    <div className="flex flex-1 items-center justify-center text-xs text-stone-400 italic">
-                      No classes scheduled
+                    <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center text-[11px] text-stone-400">
+                      <Calendar className="h-4 w-4 opacity-40" />
+                      <span>No classes</span>
                     </div>
                   ) : (
                     daySessions.map((session) => {
@@ -448,14 +457,16 @@ export default function ScheduleCalendarPage() {
                       return (
                         <div
                           key={session.id}
-                          className={`rounded-md border p-2.5 text-xs transition-shadow shadow-xs hover:shadow-md ${
+                          className={`overflow-hidden rounded-lg border p-2.5 text-xs transition-all shadow-xs hover:shadow-md ${
                             isCancelled
-                              ? 'border-red-200 bg-red-50/40 text-stone-500 opacity-75'
-                              : 'border-stone-200 bg-white text-stone-800'
+                              ? 'border-red-200 bg-red-50/40 text-stone-500 opacity-75 dark:border-red-900/50 dark:bg-red-950/20'
+                              : 'border-stone-200 bg-white text-stone-800 hover:border-emerald-300 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-100 dark:hover:border-emerald-700'
                           }`}
                         >
-                          <div className="flex items-center justify-between font-semibold">
-                            <span className="text-emerald-800">
+                          {/* Top Row: Status + Time (stacked cleanly in narrow week cols) */}
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                              <Clock className="h-3 w-3 shrink-0" />
                               {startTime} – {endTime}
                             </span>
                             <Badge
@@ -468,62 +479,76 @@ export default function ScheduleCalendarPage() {
                                   ? 'outline'
                                   : 'destructive'
                               }
+                              className="text-[9px] px-1.5 py-0 uppercase tracking-wide"
                             >
                               {session.status}
                             </Badge>
                           </div>
 
-                          <div className="mt-1 font-bold text-stone-900 line-clamp-1">
+                          {/* Title & Batch */}
+                          <div className="mt-2 font-bold text-sm text-stone-900 dark:text-stone-100 truncate">
                             {session.classTypeName}
                           </div>
-
                           {session.batchName && (
-                            <div className="text-[11px] text-stone-500 line-clamp-1">
+                            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
                               {session.batchName}
                             </div>
                           )}
 
-                          <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-600">
-                            <span>📍 {session.roomName}</span>
-                            <span>👥 {session.capacity} mats</span>
-                          </div>
-
-                          <div className="mt-1 text-[11px] font-medium text-stone-700">
-                            🧘 {session.instructorName}
+                          {/* Metadata */}
+                          <div className="mt-2 space-y-1 text-[11px] text-stone-600 dark:text-stone-300 border-t border-stone-100 dark:border-stone-800 pt-2">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <MapPin className="h-3 w-3 text-stone-400 shrink-0" />
+                                <span className="truncate">{session.roomName}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 shrink-0 text-stone-500 dark:text-stone-400">
+                                <Users className="h-3 w-3 shrink-0" />
+                                {session.capacity}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 font-medium text-stone-700 dark:text-stone-200 truncate">
+                              <User className="h-3 w-3 text-stone-400 shrink-0" />
+                              <span className="truncate">{session.instructorName}</span>
+                            </div>
                           </div>
 
                           {isCancelled && session.cancellationReason && (
-                            <div className="mt-1 rounded bg-red-100/60 p-1 text-[10px] text-red-800">
+                            <div className="mt-2 rounded bg-red-100/60 p-1.5 text-[10px] text-red-800 dark:bg-red-950/50 dark:text-red-300">
                               Reason: {session.cancellationReason}
                             </div>
                           )}
 
+                          {/* Clean 2-Row Action Footer (Zero Horizontal Overflow) */}
                           {canManage && !isCancelled && (
-                            <div className="mt-2.5 flex items-center justify-between border-t border-stone-100 pt-1.5">
-                              <div className="flex items-center gap-2">
+                            <div className="mt-2.5 space-y-1.5 border-t border-stone-100 pt-2 dark:border-stone-800">
+                              <div className="grid grid-cols-2 gap-1.5">
                                 <Link
                                   href={`/bookings/roster/${session.id}`}
-                                  className="text-[11px] font-bold text-emerald-700 hover:underline"
+                                  className="inline-flex items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
                                 >
                                   Roster
                                 </Link>
                                 <Link
                                   href={`/conductor/${session.id}`}
-                                  className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-200"
+                                  className="inline-flex items-center justify-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60"
                                 >
-                                  ⏱️ Conduct
+                                  <Play className="h-2.5 w-2.5 fill-current" />
+                                  Conduct
                                 </Link>
                               </div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center justify-between px-0.5 text-[11px]">
                                 <button
+                                  type="button"
                                   onClick={() => openRescheduleModal(session)}
-                                  className="text-[11px] font-medium text-stone-500 hover:text-stone-800"
+                                  className="font-medium text-stone-500 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100 cursor-pointer"
                                 >
                                   Reschedule
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => setCancelModalSession(session)}
-                                  className="text-[11px] font-medium text-stone-400 hover:text-red-700"
+                                  className="font-medium text-stone-400 hover:text-red-600 dark:text-stone-500 dark:hover:text-red-400 cursor-pointer"
                                 >
                                   Cancel
                                 </button>
@@ -619,6 +644,19 @@ export default function ScheduleCalendarPage() {
                     className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-stone-700">
+                  Online Meeting URL (Optional — Google Meet / Zoom)
+                </label>
+                <input
+                  type="url"
+                  value={rescheduleMeetingUrl}
+                  onChange={(e) => setRescheduleMeetingUrl(e.target.value)}
+                  placeholder="https://meet.google.com/... or https://zoom.us/j/..."
+                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                />
               </div>
 
               <div className="mt-6 flex justify-end gap-3">

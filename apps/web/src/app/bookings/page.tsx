@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
+import { WalkInModal } from '../../components/walkin-modal';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type { BookingDetails, BookingStatusType } from '@yogaos/contracts';
@@ -15,6 +16,9 @@ export default function BookingsOverviewPage() {
   const [selectedStatus, setSelectedStatus] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [walkInOpen, setWalkInOpen] = useState(false);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -39,6 +43,19 @@ export default function BookingsOverviewPage() {
     }
   };
 
+  const handleCopyJoinLink = async (b: BookingDetails) => {
+    if (!b.joinToken) return;
+    const url = `${window.location.origin}/join/${b.joinToken}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(b.id);
+      setSuccessMsg(`Copied magic join link for ${b.studentName}`);
+      setTimeout(() => setCopiedId((prev) => (prev === b.id ? null : prev)), 2000);
+    } catch {
+      setSuccessMsg(`Student Join Link: ${url}`);
+    }
+  };
+
   useEffect(() => {
     loadBookings();
   }, [activeTenantId, selectedStatus, page]);
@@ -56,11 +73,26 @@ export default function BookingsOverviewPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <Button variant="primary" onClick={() => setWalkInOpen(true)}>
+            + 60s Walk-In Check-In
+          </Button>
+          <Link href="/kiosk">
+            <Button variant="outline">Kiosk Mode</Button>
+          </Link>
           <Link href="/classes/schedule">
             <Button variant="outline">View Class Schedule</Button>
           </Link>
         </div>
       </div>
+
+      {successMsg && (
+        <div className="mb-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800 border border-emerald-200 flex justify-between items-center">
+          <span>{successMsg}</span>
+          <button onClick={() => setSuccessMsg(null)} className="text-emerald-700 font-bold">
+            ×
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-800 border border-red-200 flex justify-between items-center">
@@ -195,11 +227,29 @@ export default function BookingsOverviewPage() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Link href={`/bookings/roster/${b.sessionInstanceId}`}>
-                          <Button size="sm" variant="outline">
-                            Roster
-                          </Button>
-                        </Link>
+                        <div className="inline-flex items-center gap-1.5">
+                          {b.joinToken && b.status !== 'CANCELLED' && b.status !== 'LATE_CANCEL' && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleCopyJoinLink(b)}
+                              >
+                                {copiedId === b.id ? 'Copied ✓' : 'Join Link'}
+                              </Button>
+                              <Link href={`/join/${b.joinToken}`} target="_blank">
+                                <Button size="sm" variant="outline" title="Open student magic pass">
+                                  ↗
+                                </Button>
+                              </Link>
+                            </>
+                          )}
+                          <Link href={`/bookings/roster/${b.sessionInstanceId}`}>
+                            <Button size="sm" variant="outline">
+                              Roster
+                            </Button>
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -209,6 +259,14 @@ export default function BookingsOverviewPage() {
           </div>
         </CardContent>
       </Card>
+      <WalkInModal
+        open={walkInOpen}
+        onClose={() => setWalkInOpen(false)}
+        onSuccess={(msg) => {
+          setSuccessMsg(msg);
+          loadBookings();
+        }}
+      />
     </div>
   );
 }

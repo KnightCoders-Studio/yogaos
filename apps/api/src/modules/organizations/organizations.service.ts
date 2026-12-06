@@ -18,7 +18,7 @@ export class OrganizationsService {
   async createOrganization(
     userId: string,
     data: CreateOrganizationRequest,
-    meta: { ip?: string; userAgent?: string } = {}
+    meta: { ip?: string; userAgent?: string; sessionId?: string } = {}
   ): Promise<OrganizationDetails & { membership: MembershipSummary }> {
     const existing = await prisma.organization.findUnique({
       where: { slug: data.slug.toLowerCase() },
@@ -50,6 +50,13 @@ export class OrganizationsService {
           organization: true,
         },
       });
+
+      if (meta.sessionId) {
+        await tx.session.update({
+          where: { id: meta.sessionId },
+          data: { activeTenantId: org.id },
+        });
+      }
 
       return { organization: org, member: membership };
     });
