@@ -27,8 +27,14 @@ export default function SelfCheckInKioskPage() {
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      const res = await client.getBookings({ status: 'BOOKED', limit: 100 });
-      setBookings(res.bookings || []);
+      const [bookedRes, attendedRes] = await Promise.all([
+        client.getBookings({ status: 'BOOKED', limit: 100 }),
+        client.getBookings({ status: 'ATTENDED', limit: 100 }),
+      ]);
+      const inProgress = (attendedRes.bookings || []).filter(
+        (b) => b.completionStatus === 'IN_PROGRESS'
+      );
+      setBookings([...(bookedRes.bookings || []), ...inProgress]);
     } catch (err: any) {
       setError(err?.message || 'Unable to load today bookings');
     } finally {
@@ -52,12 +58,34 @@ export default function SelfCheckInKioskPage() {
         status: 'ATTENDED',
         checkInMethod: 'KIOSK',
       });
-      setCheckedInSuccess(`Namaste, ${booking.studentName}! You are checked in for ${booking.className || 'class'}.`);
+      setCheckedInSuccess(`Namaste, ${booking.studentName}! You are checked in for ${booking.className || 'class'}. Remember to Check Out at the end of class.`);
       setQuery('');
       await loadBooked();
       setTimeout(() => setCheckedInSuccess(null), 5000);
     } catch (err: any) {
       setError(err?.message || 'Check-in failed. Please contact the front desk.');
+    } finally {
+      setCheckingInId(null);
+    }
+  };
+
+  const handleCheckOut = async (booking: BookingDetails) => {
+    if (!activeTenantId || !token) return;
+    setCheckingInId(booking.id);
+    setError(null);
+    try {
+      const client = getApiClient();
+      client.setAuthToken(token);
+      client.setTenantId(activeTenantId);
+      const res = await client.checkOutAttendance(booking.id, 'Offline Kiosk check-out');
+      setCheckedInSuccess(
+        `${booking.studentName} checked out (${res.attendedMinutes} min, status: ${res.completionStatus === 'COMPLETED' ? 'Class Completed' : 'Left Early'}).`
+      );
+      setQuery('');
+      await loadBooked();
+      setTimeout(() => setCheckedInSuccess(null), 5000);
+    } catch (err: any) {
+      setError(err?.message || 'Check-out failed. Please contact the front desk.');
     } finally {
       setCheckingInId(null);
     }
@@ -139,21 +167,28 @@ export default function SelfCheckInKioskPage() {
             <p className="text-xs text-stone-500 text-center py-4">Refreshing bookings...</p>
           ) : trimmed.length < 2 ? (
             <p className="text-xs text-stone-400 text-center py-6">
-              {bookings.length} upcoming reservation(s) ready for check-in.
+              {bookings.filter((b) => b.status === 'BOOKED').length} ready to check in • {bookings.filter((b) => b.status === 'ATTENDED').length} currently in class for check-out.
             </p>
           ) : matching.length === 0 ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-center text-sm text-amber-900">
-              No booked class found for &ldquo;{query}&rdquo;. Please check with the front desk.
+              No active reservation or in-progress check-in found for &ldquo;{query}&rdquo;.
             </div>
           ) : (
             <div className="space-y-3">
-              {matching.map((b) => (
+              {matching.map((b) => {
+                const isInProgress = b.status === 'ATTENDED' && b.completionStatus === 'IN_PROGRESS';
+                return (
                 <div
                   key={b.id}
                   className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-4"
                 >
                   <div>
-                    <p className="font-bold text-base text-stone-900">{b.studentName}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="font-bold text-base text-stone-900">{b.studentName}</p>
+                      <Badge variant={isInProgress ? 'warning' : 'outline'}>
+                        {isInProgress ? 'In Class • Check Out Due' : b.attendanceMode || 'OFFLINE'}
+                      </Badge>
+                    </div>
                     <p className="text-xs text-stone-600 mt-0.5">
                       {b.className || 'Yoga Session'} • {b.roomName || 'Main Hall'}
                     </p>
@@ -163,16 +198,29 @@ export default function SelfCheckInKioskPage() {
                       </p>
                     )}
                   </div>
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    disabled={checkingInId === b.id}
-                    onClick={() => handleCheckIn(b)}
-                  >
-                    {checkingInId === b.id ? 'Checking In...' : 'Tap to Check In'}
-                  </Button>
+                  {isInProgress ? (
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      className="border-amber-500 text-amber-900 hover:bg-amber-50"
+                      disabled={checkingInId === b.id}
+                      onClick={() => handleCheckOut(b)}
+                    >
+                      {checkingInId === b.id ? 'Checking Out...' : 'Tap to Check Out'}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      disabled={checkingInId === b.id}
+                      onClick={() => handleCheckIn(b)}
+                    >
+                      {checkingInId === b.id ? 'Checking In...' : 'Tap to Check In'}
+                    </Button>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>

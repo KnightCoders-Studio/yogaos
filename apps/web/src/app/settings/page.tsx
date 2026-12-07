@@ -22,6 +22,15 @@ export default function StudioSettingsPage() {
   const [inviteRole, setInviteRole] = useState<UserRole>('INSTRUCTOR');
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
 
+  // Direct Teacher/Staff Provisioning modal state
+  const [showProvisionModal, setShowProvisionModal] = useState(false);
+  const [provFullName, setProvFullName] = useState('');
+  const [provEmail, setProvEmail] = useState('');
+  const [provPhone, setProvPhone] = useState('');
+  const [provPassword, setProvPassword] = useState('');
+  const [provRole, setProvRole] = useState<UserRole>('INSTRUCTOR');
+  const [provSubmitting, setProvSubmitting] = useState(false);
+
   // Studio Settings form state
   const [name, setName] = useState('');
   const [legalEntityName, setLegalEntityName] = useState('');
@@ -185,6 +194,35 @@ export default function StudioSettingsPage() {
     }
   };
 
+  const handleProvisionStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setProvSubmitting(true);
+      setError(null);
+      await client.provisionMember({
+        fullName: provFullName.trim(),
+        email: provEmail.trim(),
+        phone: provPhone.trim() || undefined,
+        password: provPassword,
+        role: provRole,
+      });
+      setMessage(
+        `${provRole} account created for ${provFullName.trim()} (${provEmail.trim()}). They can now log in immediately at /login.`
+      );
+      setShowProvisionModal(false);
+      setProvFullName('');
+      setProvEmail('');
+      setProvPhone('');
+      setProvPassword('');
+      setProvRole('INSTRUCTOR');
+      loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to create teacher/staff account');
+    } finally {
+      setProvSubmitting(false);
+    }
+  };
+
   const handleToggleMemberStatus = async (member: OrganizationMemberDetails) => {
     try {
       setError(null);
@@ -230,7 +268,7 @@ export default function StudioSettingsPage() {
   }
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8">
+    <div className="w-full py-2 sm:py-4">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-stone-900">Studio & Infrastructure Settings</h1>
         <p className="text-sm text-stone-500">Configure studio legal profile, physical branches, and practice rooms.</p>
@@ -432,14 +470,19 @@ export default function StudioSettingsPage() {
 
           {/* Team & Staff Management */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
                 <CardTitle>Team &amp; Staff Members</CardTitle>
-                <CardDescription>Invite instructors, studio managers, and front-desk receptionists.</CardDescription>
+                <CardDescription>Add teachers directly with login credentials or generate an invite link.</CardDescription>
               </div>
-              <Button variant="primary" size="sm" onClick={() => { setGeneratedInviteLink(null); setShowInviteModal(true); }}>
-                + Invite Staff
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="primary" size="sm" onClick={() => setShowProvisionModal(true)}>
+                  + Add Teacher / Staff
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => { setGeneratedInviteLink(null); setShowInviteModal(true); }}>
+                  Invite Link
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
               {members.length === 0 ? (
@@ -505,6 +548,89 @@ export default function StudioSettingsPage() {
           </Card>
         </div>
       </div>
+
+      {/* Direct Teacher / Staff Provisioning Modal */}
+      {showProvisionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-stone-900 mb-1">Add Teacher / Staff Account</h2>
+            <p className="text-xs text-stone-500 mb-4">
+              Create an active studio login immediately (no email invite flow needed). Instructors redirect straight to their Teacher Hub &amp; Payroll on sign-in.
+            </p>
+            <form onSubmit={handleProvisionStaff} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-stone-700">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={provFullName}
+                  onChange={(e) => setProvFullName(e.target.value)}
+                  placeholder="e.g. Acharya Vikram"
+                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Login Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={provEmail}
+                    onChange={(e) => setProvEmail(e.target.value)}
+                    placeholder="teacher@studio.in"
+                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Phone (Optional)</label>
+                  <input
+                    type="tel"
+                    value={provPhone}
+                    onChange={(e) => setProvPhone(e.target.value)}
+                    placeholder="+91 98..."
+                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Role *</label>
+                  <select
+                    value={provRole}
+                    onChange={(e) => setProvRole(e.target.value as UserRole)}
+                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  >
+                    <option value="INSTRUCTOR">INSTRUCTOR (Teacher)</option>
+                    <option value="RECEPTIONIST">RECEPTIONIST</option>
+                    <option value="MANAGER">MANAGER</option>
+                    <option value="OWNER">OWNER</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Password *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={provPassword}
+                    onChange={(e) => setProvPassword(e.target.value)}
+                    placeholder="Min 8 chars"
+                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowProvisionModal(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm" disabled={provSubmitting}>
+                  {provSubmitting ? 'Creating...' : 'Create Active Account'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Invite Staff Modal */}
       {showInviteModal && (

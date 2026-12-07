@@ -27,6 +27,10 @@ import {
   LogOut,
   Sun,
   Moon,
+  Wallet,
+  CreditCard,
+  Flame,
+  PlusCircle,
 } from 'lucide-react';
 
 export function NavHeader() {
@@ -35,11 +39,53 @@ export function NavHeader() {
   const { user, memberships, activeTenantId, activeRole, logout, switchTenant } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [portalSection, setPortalSection] = useState<string>('overview');
   const [studentSession, setStudentSession] = useState<{
     token: string;
     fullName: string;
     studioName: string;
+    walletCredits: number;
+    hasUnlimitedPass: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    const syncSection = () => {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      const sec = params.get('section') || 'overview';
+      setPortalSection(sec);
+    };
+    const onCustomSection = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail) setPortalSection(detail);
+    };
+    syncSection();
+    window.addEventListener('popstate', syncSection);
+    window.addEventListener('yogaos-portal-section', onCustomSection);
+    return () => {
+      window.removeEventListener('popstate', syncSection);
+      window.removeEventListener('yogaos-portal-section', onCustomSection);
+    };
+  }, [pathname]);
+
+  const studentNavItems = useMemo(
+    () => [
+      { id: 'overview', label: 'Overview', href: '/portal', icon: LayoutDashboard },
+      { id: 'classes', label: 'My Classes', href: '/portal?section=classes', icon: Calendar },
+      { id: 'book', label: 'Book Class', href: '/portal?section=book', icon: PlusCircle },
+      { id: 'history', label: 'History & Streak', href: '/portal?section=history', icon: Flame },
+      { id: 'pricing', label: 'Plans & Pricing', href: '/portal?section=pricing', icon: CreditCard },
+      { id: 'fees', label: 'Fees & Receipts', href: '/portal?section=fees', icon: Wallet },
+    ],
+    []
+  );
+
+  const navigateStudentSection = (id: string, href: string) => {
+    setPortalSection(id);
+    setDrawerOpen(false);
+    window.dispatchEvent(new CustomEvent('yogaos-portal-section', { detail: id }));
+    router.push(href);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -54,11 +100,13 @@ export function NavHeader() {
       if (rawProfile) {
         try {
           const parsed = JSON.parse(rawProfile);
-          if (parsed?.fullName && !cancelled) {
+          if (parsed?.fullName && typeof parsed.walletCredits === 'number' && !cancelled) {
             setStudentSession({
               token: tok,
               fullName: parsed.fullName,
               studioName: parsed.studioName || 'Studio',
+              walletCredits: parsed.walletCredits,
+              hasUnlimitedPass: !!parsed.hasUnlimitedPass,
             });
             return;
           }
@@ -72,6 +120,8 @@ export function NavHeader() {
         const prof = {
           fullName: dash.student.fullName,
           studioName: dash.studio.name,
+          walletCredits: dash.wallet?.totalAvailableCredits ?? 0,
+          hasUnlimitedPass: !!dash.wallet?.hasUnlimitedPass,
         };
         localStorage.setItem('yogaos_student_profile', JSON.stringify(prof));
         setStudentSession({ token: tok, ...prof });
@@ -119,11 +169,21 @@ export function NavHeader() {
         title: 'Operations',
         icon: LayoutDashboard,
         items: [
-          { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+          ...(activeRole !== 'INSTRUCTOR'
+            ? [{ label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }]
+            : []),
           { label: 'Schedule', href: '/classes/schedule', icon: Calendar },
           { label: 'Classes & Batches', href: '/classes', icon: BookOpen },
           { label: 'Bookings & Walk-Ins', href: '/bookings', icon: ClipboardCheck },
-          { label: 'Self Check-In Kiosk', href: '/kiosk', icon: Tablet },
+          ...(activeRole !== 'INSTRUCTOR'
+            ? [{ label: 'Self Check-In Kiosk', href: '/kiosk', icon: Tablet }]
+            : []),
+          ...(activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'RECEPTIONIST'
+            ? [
+                { label: 'Payroll & Fees', href: '/payroll', icon: Wallet },
+                { label: 'Plans & Pricing', href: '/memberships/plans', icon: CreditCard },
+              ]
+            : []),
         ],
       },
       {
@@ -158,7 +218,7 @@ export function NavHeader() {
     }
 
     return sections;
-  }, [isOwnerOrManager]);
+  }, [isOwnerOrManager, activeRole]);
 
   const isRouteActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard';
@@ -198,15 +258,15 @@ export function NavHeader() {
     <>
       {/* Clean Minimal Top Header */}
       <header className="sticky top-0 z-40 w-full border-b border-stone-200 bg-white/95 backdrop-blur-md transition-colors duration-200 dark:border-stone-800 dark:bg-stone-900/95">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-3 sm:px-6">
+        <div className="flex h-14 w-full items-center justify-between px-3 sm:px-6 lg:px-8">
           {/* Left: Menu Button + Brand */}
-          <div className="flex items-center gap-3">
-            {user && !isStudentView && (
+          <div className="flex items-center gap-3 min-w-0">
+            {(user || isStudentView) && (
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
                 aria-label="Open Navigation Menu"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 transition-all hover:bg-stone-100 hover:text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700 cursor-pointer"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-700 transition-all hover:bg-stone-100 hover:text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700 cursor-pointer shrink-0"
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -214,6 +274,12 @@ export function NavHeader() {
 
             <Link
               href={isStudentView ? '/portal' : user ? '/dashboard' : '/'}
+              onClick={() => {
+                if (isStudentView) {
+                  setPortalSection('overview');
+                  window.dispatchEvent(new CustomEvent('yogaos-portal-section', { detail: 'overview' }));
+                }
+              }}
               className="flex items-center gap-2 transition-opacity hover:opacity-90 shrink-0"
             >
               <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-sm shadow-emerald-600/30">
@@ -263,15 +329,23 @@ export function NavHeader() {
 
             {isStudentView && studentSession ? (
               <div className="flex items-center gap-2">
-                <Link href="/portal">
-                  <Button
-                    variant={pathname === '/portal' ? 'primary' : 'outline'}
-                    size="sm"
-                    className="h-9 px-3 text-xs"
-                  >
-                    My Dashboard
-                  </Button>
-                </Link>
+                <button
+                  type="button"
+                  onClick={() => navigateStudentSection('wallet', '/portal?section=wallet')}
+                  title="Open Credits Wallet"
+                  aria-label="Open Credits Wallet"
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                    pathname === '/portal' && portalSection === 'wallet'
+                      ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60'
+                  }`}
+                >
+                  <Wallet className="h-4 w-4 shrink-0" />
+                  <span>
+                    {studentSession.hasUnlimitedPass ? '∞' : studentSession.walletCredits}
+                  </span>
+                  <span className="hidden sm:inline font-medium opacity-80">Credits</span>
+                </button>
                 {user && (
                   <Link href="/dashboard" className="hidden sm:inline-block">
                     <Button variant="outline" size="sm" className="h-9 px-2.5 text-xs">
@@ -292,16 +366,6 @@ export function NavHeader() {
                     </Badge>
                   </div>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleStudentSignOut}
-                  className="h-9 px-2.5 text-xs"
-                  title="Student Sign Out"
-                >
-                  <LogOut className="h-3.5 w-3.5 sm:mr-1.5" />
-                  <span className="hidden sm:inline">Sign Out</span>
-                </Button>
               </div>
             ) : user ? (
               <div className="flex items-center gap-2">
@@ -313,16 +377,6 @@ export function NavHeader() {
                     {user.fullName}
                   </span>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => logout()}
-                  className="h-9 px-2.5 text-xs"
-                  title="Sign out"
-                >
-                  <LogOut className="h-3.5 w-3.5 sm:mr-1.5" />
-                  <span className="hidden sm:inline">Sign Out</span>
-                </Button>
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -347,8 +401,8 @@ export function NavHeader() {
         </div>
       </header>
 
-      {/* Left Slide-Over Navigation Drawer with Collapsible Submenus */}
-      {user && (
+      {/* Left Slide-Over Navigation Drawer (Staff Collapsible Submenus OR Student Menu) */}
+      {(user || isStudentView) && (
         <div
           className={`fixed inset-0 z-50 ${drawerOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
           aria-hidden={!drawerOpen}
@@ -370,7 +424,7 @@ export function NavHeader() {
             {/* Drawer Header */}
             <div className="flex h-14 items-center justify-between border-b border-stone-200 px-4 dark:border-stone-800 shrink-0">
               <Link
-                href="/dashboard"
+                href={isStudentView ? '/portal' : '/dashboard'}
                 onClick={() => setDrawerOpen(false)}
                 className="flex items-center gap-2"
               >
@@ -391,6 +445,79 @@ export function NavHeader() {
               </button>
             </div>
 
+            {isStudentView && studentSession ? (
+              <>
+                <div className="border-b border-stone-200 p-3 dark:border-stone-800 shrink-0">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                    Student Portal
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-stone-900 dark:text-stone-100">
+                    {studentSession.fullName}
+                  </div>
+                  <div className="text-xs text-stone-500 dark:text-stone-400">
+                    {studentSession.studioName}
+                  </div>
+                </div>
+
+                <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1" aria-label="Student Drawer Navigation">
+                  {studentNavItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = pathname === '/portal' && portalSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => navigateStudentSection(item.id, item.href)}
+                        className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-50 text-emerald-800 font-semibold dark:bg-emerald-950/70 dark:text-emerald-300'
+                            : 'text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800/80'
+                        }`}
+                      >
+                        <Icon
+                          className={`h-4 w-4 shrink-0 ${
+                            active ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400 dark:text-stone-500'
+                          }`}
+                        />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="border-t border-stone-200 p-3 pb-4 space-y-2.5 dark:border-stone-800 shrink-0">
+                  <button
+                    type="button"
+                    onClick={toggleTheme}
+                    className="flex w-full items-center justify-between rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700 cursor-pointer transition-colors"
+                  >
+                    <span className="flex items-center gap-2">
+                      {theme === 'dark' ? (
+                        <Moon className="h-3.5 w-3.5 text-amber-300" />
+                      ) : (
+                        <Sun className="h-3.5 w-3.5 text-amber-500" />
+                      )}
+                      <span>Theme Mode</span>
+                    </span>
+                    <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-stone-700 border border-stone-200 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-200">
+                      {theme === 'dark' ? 'Dark' : 'Light'}
+                    </span>
+                  </button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      handleStudentSignOut();
+                    }}
+                    className="w-full text-xs text-red-600 dark:text-red-400"
+                  >
+                    Sign Out
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
             {/* Active Studio Switcher Inside Drawer */}
             {memberships.length > 0 && (
               <div className="border-b border-stone-200 p-3 dark:border-stone-800 shrink-0">
@@ -505,10 +632,10 @@ export function NavHeader() {
               <div className="flex items-center justify-between gap-2 pl-8 pr-1">
                 <div className="min-w-0">
                   <div className="truncate text-xs font-semibold text-stone-900 dark:text-stone-100">
-                    {user.fullName}
+                    {user?.fullName}
                   </div>
                   <div className="truncate text-[11px] text-stone-500 dark:text-stone-400">
-                    {activeOrg ? activeOrg.organizationName : user.email}
+                    {activeOrg ? activeOrg.organizationName : user?.email}
                   </div>
                 </div>
                 <Button
@@ -524,6 +651,8 @@ export function NavHeader() {
                 </Button>
               </div>
             </div>
+            </>
+            )}
           </aside>
         </div>
       )}

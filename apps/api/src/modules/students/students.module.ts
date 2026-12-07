@@ -7,9 +7,10 @@ import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { TenantContextService } from '../../common/context/tenant-context.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
+import { BillingModule } from '../billing/billing.module.js';
 
 @Module({
-  imports: [BookingsModule],
+  imports: [BookingsModule, BillingModule],
   controllers: [StudentsController, StudentAuthController, StudentPortalController],
   providers: [
     StudentsService,

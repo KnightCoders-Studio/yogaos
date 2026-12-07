@@ -14,6 +14,8 @@ import { FastifyRequest } from 'fastify';
 import {
   InviteMemberRequest,
   InviteMemberRequestSchema,
+  ProvisionMemberRequest,
+  ProvisionMemberRequestSchema,
   AcceptInviteRequest,
   AcceptInviteRequestSchema,
   UpdateMemberStatusRequest,
@@ -65,6 +67,33 @@ export class MembershipsController {
       }
     );
 
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('provision')
+  @RequireRoles(UserRole.OWNER, UserRole.MANAGER)
+  async provision(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ProvisionMemberRequest,
+    @Req() req: FastifyRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('Active organization context required');
+    }
+    const validated = ProvisionMemberRequestSchema.parse(body);
+    const result = await this.membershipsService.provisionMember(
+      user.activeTenantId,
+      user.id,
+      validated,
+      {
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+      }
+    );
     return {
       success: true,
       data: result,

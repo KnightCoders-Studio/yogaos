@@ -58,6 +58,8 @@ export default function ClassesAndBatchesPage() {
   const [newTypeLevel, setNewTypeLevel] = useState<ClassLevelType>('ALL_LEVELS');
   const [newTypeDuration, setNewTypeDuration] = useState(60);
   const [newTypeCapacity, setNewTypeCapacity] = useState(20);
+  const [newTypeDeliveryMode, setNewTypeDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
+  const [newTypeDropInPrice, setNewTypeDropInPrice] = useState('');
 
   // New Batch Form
   const [newBatchName, setNewBatchName] = useState('');
@@ -74,6 +76,9 @@ export default function ClassesAndBatchesPage() {
   );
   const [newBatchEndDate, setNewBatchEndDate] = useState('');
   const [newBatchCapacity, setNewBatchCapacity] = useState(15);
+  const [newBatchDeliveryMode, setNewBatchDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
+  const [newBatchDropInPrice, setNewBatchDropInPrice] = useState('');
+  const [newBatchMeetingUrl, setNewBatchMeetingUrl] = useState('');
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -182,10 +187,14 @@ export default function ClassesAndBatchesPage() {
         level: newTypeLevel,
         defaultDurationMins: Number(newTypeDuration),
         defaultCapacity: Number(newTypeCapacity),
+        deliveryMode: newTypeDeliveryMode,
+        dropInPrice: newTypeDropInPrice.trim() ? Number(newTypeDropInPrice) : null,
       });
       setShowTypeModal(false);
       setNewTypeName('');
       setNewTypeDescription('');
+      setNewTypeDropInPrice('');
+      setNewTypeDeliveryMode('OFFLINE');
       setActionSuccess('Class type created successfully');
       loadClassTypes();
     } catch (err: any) {
@@ -229,10 +238,15 @@ export default function ClassesAndBatchesPage() {
         startDate: new Date(newBatchStartDate).toISOString(),
         endDate: newBatchEndDate ? new Date(newBatchEndDate).toISOString() : undefined,
         capacity: Number(newBatchCapacity),
+        deliveryMode: newBatchDeliveryMode,
+        dropInPrice: newBatchDropInPrice.trim() ? Number(newBatchDropInPrice) : null,
+        meetingUrl: newBatchMeetingUrl.trim() || null,
       });
       setShowBatchModal(false);
       setNewBatchName('');
       setNewBatchDesc('');
+      setNewBatchDropInPrice('');
+      setNewBatchMeetingUrl('');
       setActionSuccess('Class batch created successfully and first 30 days generated!');
       loadBatches();
     } catch (err: any) {
@@ -252,7 +266,7 @@ export default function ClassesAndBatchesPage() {
   const selectedRoom = rooms.find((r) => r.id === newBatchRoomId);
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="w-full py-2 sm:py-4">
       {/* Header */}
       <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
@@ -362,6 +376,7 @@ export default function ClassesAndBatchesPage() {
                       <th className="px-4 py-3">Category</th>
                       <th className="px-4 py-3">Level</th>
                       <th className="px-4 py-3">Duration</th>
+                      <th className="px-4 py-3">Mode &amp; Price</th>
                       <th className="px-4 py-3">Default Capacity</th>
                       <th className="px-4 py-3">Status</th>
                       {canManage && <th className="px-4 py-3 text-right">Actions</th>}
@@ -396,6 +411,24 @@ export default function ClassesAndBatchesPage() {
                             <Badge variant="outline">{t.level}</Badge>
                           </td>
                           <td className="px-4 py-3">{t.defaultDurationMins} mins</td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant={
+                                  t.deliveryMode === 'ONLINE'
+                                    ? 'success'
+                                    : t.deliveryMode === 'HYBRID'
+                                    ? 'warning'
+                                    : 'outline'
+                                }
+                              >
+                                {t.deliveryMode || 'OFFLINE'}
+                              </Badge>
+                              {t.dropInPrice != null && t.dropInPrice > 0 && (
+                                <span className="text-xs font-semibold text-stone-700">₹{t.dropInPrice}</span>
+                              )}
+                            </div>
+                          </td>
                           <td className="px-4 py-3">{t.defaultCapacity} mats</td>
                           <td className="px-4 py-3">
                             <Badge variant={t.isActive ? 'success' : 'outline'}>
@@ -494,7 +527,25 @@ export default function ClassesAndBatchesPage() {
                               {b.sessionCount || 0} scheduled sessions
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-stone-600">{b.classTypeName}</td>
+                          <td className="px-4 py-3 text-stone-600">
+                            <div>{b.classTypeName}</div>
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <Badge
+                                variant={
+                                  b.deliveryMode === 'ONLINE'
+                                    ? 'success'
+                                    : b.deliveryMode === 'HYBRID'
+                                    ? 'warning'
+                                    : 'outline'
+                                }
+                              >
+                                {b.deliveryMode || 'OFFLINE'}
+                              </Badge>
+                              {b.dropInPrice != null && b.dropInPrice > 0 && (
+                                <span className="text-xs font-semibold text-stone-700">₹{b.dropInPrice}</span>
+                              )}
+                            </div>
+                          </td>
                           <td className="px-4 py-3">
                             <div className="font-medium text-stone-800">{b.branchName}</div>
                             <div className="text-xs text-stone-500">
@@ -633,6 +684,37 @@ export default function ClassesAndBatchesPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Class Delivery Mode *
+                  </label>
+                  <select
+                    value={newTypeDeliveryMode}
+                    onChange={(e) => setNewTypeDeliveryMode(e.target.value as 'OFFLINE' | 'ONLINE' | 'HYBRID')}
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="OFFLINE">Offline (Studio Check-In/Out)</option>
+                    <option value="ONLINE">Online (Live Video Classroom)</option>
+                    <option value="HYBRID">Hybrid (Student Chooses Online or Studio)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Drop-In Price (₹ Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={newTypeDropInPrice}
+                    onChange={(e) => setNewTypeDropInPrice(e.target.value)}
+                    placeholder="e.g. 500 (or blank for plan-only)"
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
               <div className="mt-6 flex justify-end gap-3">
                 <Button
                   type="button"
@@ -685,7 +767,15 @@ export default function ClassesAndBatchesPage() {
                   <select
                     required
                     value={newBatchClassTypeId}
-                    onChange={(e) => setNewBatchClassTypeId(e.target.value)}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setNewBatchClassTypeId(id);
+                      const matched = classTypes.find((ct) => ct.id === id);
+                      if (matched) {
+                        if (matched.deliveryMode) setNewBatchDeliveryMode(matched.deliveryMode);
+                        if (matched.dropInPrice != null) setNewBatchDropInPrice(String(matched.dropInPrice));
+                      }
+                    }}
                     className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   >
                     <option value="">Select Class Type</option>
@@ -848,6 +938,49 @@ export default function ClassesAndBatchesPage() {
                     required
                     value={newBatchCapacity}
                     onChange={(e) => setNewBatchCapacity(Number(e.target.value))}
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Delivery Mode *
+                  </label>
+                  <select
+                    value={newBatchDeliveryMode}
+                    onChange={(e) => setNewBatchDeliveryMode(e.target.value as 'OFFLINE' | 'ONLINE' | 'HYBRID')}
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="OFFLINE">Offline (Studio)</option>
+                    <option value="ONLINE">Online (Live Video)</option>
+                    <option value="HYBRID">Hybrid (Both)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Drop-In Price (₹ Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={newBatchDropInPrice}
+                    onChange={(e) => setNewBatchDropInPrice(e.target.value)}
+                    placeholder="e.g. 500"
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Custom Video URL (Optional)
+                  </label>
+                  <input
+                    type="url"
+                    value={newBatchMeetingUrl}
+                    onChange={(e) => setNewBatchMeetingUrl(e.target.value)}
+                    placeholder="Blank = built-in room"
                     className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>

@@ -4,7 +4,7 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import { prisma, SessionStatus } from '@yogaos/database';
+import { prisma, SessionStatus, DeliveryMode } from '@yogaos/database';
 import {
   SessionCalendarQuery,
   SessionDetails,
@@ -78,6 +78,8 @@ export class SessionsService {
       endTimestamp: s.endTimestamp.toISOString(),
       capacity: s.capacity,
       status: s.status,
+      deliveryMode: s.deliveryMode as any,
+      dropInPrice: s.dropInPrice !== null && s.dropInPrice !== undefined ? Number(s.dropInPrice) : null,
       meetingUrl: s.meetingUrl ?? null,
       cancellationReason: s.cancellationReason,
       notes: s.notes,
@@ -120,6 +122,11 @@ export class SessionsService {
       endTimestamp: session.endTimestamp.toISOString(),
       capacity: session.capacity,
       status: session.status,
+      deliveryMode: session.deliveryMode as any,
+      dropInPrice:
+        session.dropInPrice !== null && session.dropInPrice !== undefined
+          ? Number(session.dropInPrice)
+          : null,
       meetingUrl: session.meetingUrl ?? null,
       cancellationReason: session.cancellationReason,
       notes: session.notes,
@@ -201,6 +208,8 @@ export class SessionsService {
         sessionDate,
         capacity: newCapacity,
         status: data.status ? (data.status as SessionStatus) : undefined,
+        deliveryMode: data.deliveryMode ? (data.deliveryMode as DeliveryMode) : undefined,
+        dropInPrice: data.dropInPrice !== undefined ? data.dropInPrice : undefined,
         meetingUrl: sanitizedMeetingUrl,
         notes: data.notes !== undefined ? data.notes : undefined,
       },
@@ -247,6 +256,11 @@ export class SessionsService {
       endTimestamp: updated.endTimestamp.toISOString(),
       capacity: updated.capacity,
       status: updated.status,
+      deliveryMode: updated.deliveryMode as any,
+      dropInPrice:
+        updated.dropInPrice !== null && updated.dropInPrice !== undefined
+          ? Number(updated.dropInPrice)
+          : null,
       meetingUrl: updated.meetingUrl ?? null,
       cancellationReason: updated.cancellationReason,
       notes: updated.notes,
@@ -295,6 +309,12 @@ export class SessionsService {
         endTimestamp: session.endTimestamp.toISOString(),
         capacity: session.capacity,
         status: session.status,
+        deliveryMode: session.deliveryMode as any,
+        dropInPrice:
+          session.dropInPrice !== null && session.dropInPrice !== undefined
+            ? Number(session.dropInPrice)
+            : null,
+        meetingUrl: session.meetingUrl ?? null,
         cancellationReason: session.cancellationReason,
         notes: session.notes,
         createdAt: session.createdAt.toISOString(),
@@ -349,6 +369,11 @@ export class SessionsService {
       endTimestamp: updated.endTimestamp.toISOString(),
       capacity: updated.capacity,
       status: updated.status,
+      deliveryMode: updated.deliveryMode as any,
+      dropInPrice:
+        updated.dropInPrice !== null && updated.dropInPrice !== undefined
+          ? Number(updated.dropInPrice)
+          : null,
       meetingUrl: updated.meetingUrl ?? null,
       cancellationReason: updated.cancellationReason,
       notes: updated.notes,
@@ -437,6 +462,8 @@ export class SessionsService {
       endTimestamp: s.endTimestamp.toISOString(),
       capacity: s.capacity,
       status: s.status,
+      deliveryMode: s.deliveryMode as any,
+      dropInPrice: s.dropInPrice !== null && s.dropInPrice !== undefined ? Number(s.dropInPrice) : null,
       meetingUrl: s.meetingUrl ?? null,
       cancellationReason: s.cancellationReason,
       notes: s.notes,

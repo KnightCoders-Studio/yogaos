@@ -6,6 +6,9 @@ import { z } from 'zod';
 export const ClassLevelEnum = z.enum(['ALL_LEVELS', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED']);
 export type ClassLevelType = z.infer<typeof ClassLevelEnum>;
 
+export const DeliveryModeEnum = z.enum(['OFFLINE', 'ONLINE', 'HYBRID']);
+export type DeliveryModeType = z.infer<typeof DeliveryModeEnum>;
+
 export const CreateClassTypeSchema = z.object({
   name: z.string().min(2, 'Class name must be at least 2 characters').max(150),
   description: z.string().max(2000).optional().nullable(),
@@ -13,6 +16,8 @@ export const CreateClassTypeSchema = z.object({
   level: ClassLevelEnum.default('ALL_LEVELS'),
   defaultDurationMins: z.number().int().min(15).max(360).default(60),
   defaultCapacity: z.number().int().min(1).max(500).default(20),
+  deliveryMode: DeliveryModeEnum.default('OFFLINE'),
+  dropInPrice: z.coerce.number().min(0).optional().nullable(),
   intensity: z.string().max(64).optional().nullable(),
   isActive: z.boolean().default(true),
 });
@@ -31,6 +36,8 @@ export const ClassTypeDetailsSchema = z.object({
   level: ClassLevelEnum,
   defaultDurationMins: z.number(),
   defaultCapacity: z.number(),
+  deliveryMode: DeliveryModeEnum.default('OFFLINE'),
+  dropInPrice: z.number().nullable().optional(),
   intensity: z.string().nullable(),
   isActive: z.boolean(),
   batchCount: z.number().optional(),
@@ -69,6 +76,9 @@ export const CreateBatchSchema = z.object({
   description: z.string().max(2000).optional().nullable(),
   scheduleType: BatchScheduleTypeEnum.default('RECURRING_WEEKLY'),
   status: BatchStatusEnum.default('ACTIVE'),
+  deliveryMode: DeliveryModeEnum.default('OFFLINE'),
+  dropInPrice: z.coerce.number().min(0).optional().nullable(),
+  meetingUrl: z.string().max(1000).optional().nullable(),
   startDate: z.string().datetime(), // ISO string
   endDate: z.string().datetime().optional().nullable(),
   capacity: z.number().int().min(1, 'Capacity must be at least 1'),
@@ -88,6 +98,9 @@ export const UpdateBatchSchema = z.object({
   roomId: z.string().uuid().optional(),
   instructorId: z.string().uuid().optional(),
   status: BatchStatusEnum.optional(),
+  deliveryMode: DeliveryModeEnum.optional(),
+  dropInPrice: z.coerce.number().min(0).optional().nullable(),
+  meetingUrl: z.string().max(1000).optional().nullable(),
   startDate: z.string().datetime().optional(),
   endDate: z.string().datetime().optional().nullable(),
   capacity: z.number().int().min(1).optional(),
@@ -115,6 +128,9 @@ export const BatchDetailsSchema = z.object({
   description: z.string().nullable(),
   scheduleType: BatchScheduleTypeEnum,
   status: BatchStatusEnum,
+  deliveryMode: DeliveryModeEnum.default('OFFLINE'),
+  dropInPrice: z.number().nullable().optional(),
+  meetingUrl: z.string().nullable().optional(),
   startDate: z.string(),
   endDate: z.string().nullable(),
   capacity: z.number(),
@@ -165,6 +181,8 @@ export const SessionDetailsSchema = z.object({
   endTimestamp: z.string(), // ISO UTC
   capacity: z.number(),
   status: SessionStatusEnum,
+  deliveryMode: DeliveryModeEnum.default('OFFLINE'),
+  dropInPrice: z.number().nullable().optional(),
   meetingUrl: z.string().nullable().optional(),
   cancellationReason: z.string().nullable(),
   notes: z.string().nullable(),
@@ -181,6 +199,8 @@ export const UpdateSessionInstanceSchema = z.object({
   endTimestamp: z.string().datetime().optional(),
   capacity: z.number().int().min(1).optional(),
   status: SessionStatusEnum.optional(),
+  deliveryMode: DeliveryModeEnum.optional(),
+  dropInPrice: z.coerce.number().min(0).optional().nullable(),
   meetingUrl: z.string().max(1000).optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
 });

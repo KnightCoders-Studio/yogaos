@@ -20,7 +20,7 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <NavHeader />
-            <main className="container mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
+            <main className="w-full px-3 py-4 sm:px-6 lg:px-8 sm:py-6">{children}</main>
           </AuthProvider>
         </ThemeProvider>
       </body>

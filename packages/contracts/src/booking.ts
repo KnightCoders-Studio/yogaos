@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import { DeliveryModeEnum } from './class.js';
+
+export const AttendanceCompletionStatusEnum = z.enum([
+  'IN_PROGRESS',
+  'COMPLETED',
+  'LEFT_EARLY',
+]);
+export type AttendanceCompletionStatusType = z.infer<typeof AttendanceCompletionStatusEnum>;
 
 // ----------------------------------------------------------------------------
 // Enums
@@ -41,6 +49,7 @@ export type CheckInMethodType = z.infer<typeof CheckInMethodEnum>;
 export const CreateBookingSchema = z.object({
   sessionInstanceId: z.string().uuid('Valid session ID is required'),
   studentId: z.string().uuid('Valid student ID is required'),
+  attendanceMode: z.enum(['OFFLINE', 'ONLINE']).optional(),
   source: BookingSourceEnum.default('FRONT_DESK'),
   notes: z.string().max(500).optional().nullable(),
 });
@@ -53,7 +62,14 @@ export const CancelBookingSchema = z.object({
 
 export type CancelBookingRequest = z.input<typeof CancelBookingSchema>;
 
-export const TrackingOutcomeEnum = z.enum(['ATTEMPTED', 'MISSED', 'UPCOMING', 'CANCELLED']);
+export const TrackingOutcomeEnum = z.enum([
+  'ATTEMPTED',
+  'IN_PROGRESS',
+  'LEFT_EARLY',
+  'MISSED',
+  'UPCOMING',
+  'CANCELLED',
+]);
 export type TrackingOutcome = z.infer<typeof TrackingOutcomeEnum>;
 
 export const BookingDetailsSchema = z.object({
@@ -72,8 +88,14 @@ export const BookingDetailsSchema = z.object({
   cancellationReason: z.string().nullable(),
   notes: z.string().nullable(),
   checkedInAt: z.string().nullable().optional(),
+  checkedOutAt: z.string().nullable().optional(),
+  attendedMinutes: z.number().int().optional(),
+  completionStatus: AttendanceCompletionStatusEnum.nullable().optional(),
   checkedInByUserName: z.string().nullable().optional(),
   checkInMethod: CheckInMethodEnum.nullable().optional(),
+  attendanceMode: DeliveryModeEnum.optional(),
+  deliveryMode: DeliveryModeEnum.optional(),
+  dropInPrice: z.number().nullable().optional(),
   joinToken: z.string().optional(),
   meetingUrl: z.string().nullable().optional(),
   trackingOutcome: TrackingOutcomeEnum.optional(),
@@ -135,17 +157,27 @@ export type WaitlistEntryDetails = z.infer<typeof WaitlistEntryDetailsSchema>;
 export const MarkAttendanceSchema = z.object({
   status: z.enum(['ATTENDED', 'NO_SHOW', 'LATE_CANCEL', 'BOOKED']),
   checkInMethod: CheckInMethodEnum.default('FRONT_DESK_ROSTER'),
+  attendanceMode: z.enum(['OFFLINE', 'ONLINE']).optional(),
   notes: z.string().max(500).optional().nullable(),
 });
 
 export type MarkAttendanceRequest = z.input<typeof MarkAttendanceSchema>;
+
+export const CheckOutAttendanceSchema = z.object({
+  notes: z.string().max(500).optional().nullable(),
+});
+export type CheckOutAttendanceRequest = z.input<typeof CheckOutAttendanceSchema>;
 
 export const AttendanceRecordDetailsSchema = z.object({
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
   bookingId: z.string().uuid(),
   status: BookingStatusEnum,
+  attendanceMode: DeliveryModeEnum.optional(),
   checkedInAt: z.string(),
+  checkedOutAt: z.string().nullable().optional(),
+  attendedMinutes: z.number().int().optional(),
+  completionStatus: AttendanceCompletionStatusEnum.optional(),
   checkedInByUserId: z.string().uuid(),
   checkedInByUserName: z.string(),
   checkInMethod: CheckInMethodEnum,
@@ -175,11 +207,16 @@ export const SessionRosterSchema = z.object({
   attendedCount: z.number().int(),
   waitlistCount: z.number().int(),
   status: z.string(),
+  deliveryMode: DeliveryModeEnum.optional(),
+  dropInPrice: z.number().nullable().optional(),
   meetingUrl: z.string().nullable().optional(),
+  liveRoomUrl: z.string().nullable().optional(),
   trackingSummary: z
     .object({
       totalBooked: z.number().int(),
       attemptedCount: z.number().int(),
+      inProgressCount: z.number().int().optional(),
+      leftEarlyCount: z.number().int().optional(),
       pendingCount: z.number().int(),
       missedCount: z.number().int(),
     })
@@ -215,8 +252,15 @@ export const PublicJoinInfoSchema = z.object({
   bookingId: z.string().uuid(),
   joinToken: z.string(),
   bookingStatus: BookingStatusEnum,
+  attendanceMode: DeliveryModeEnum,
   checkedInAt: z.string().nullable(),
+  checkedOutAt: z.string().nullable(),
+  attendedMinutes: z.number().int(),
+  completionStatus: AttendanceCompletionStatusEnum.nullable(),
   checkInMethod: CheckInMethodEnum.nullable(),
+  elapsedMinutes: z.number().int(),
+  totalSessionMinutes: z.number().int(),
+  sessionProgressPercent: z.number().int(),
   student: z.object({
     fullName: z.string(),
     hasHealthCaution: z.boolean(),
@@ -236,7 +280,10 @@ export const PublicJoinInfoSchema = z.object({
     startTimestamp: z.string(),
     endTimestamp: z.string(),
     status: z.string(),
+    deliveryMode: DeliveryModeEnum,
+    dropInPrice: z.number().nullable(),
     meetingUrl: z.string().nullable(),
+    liveRoomUrl: z.string().nullable(),
   }),
   conductor: z
     .object({

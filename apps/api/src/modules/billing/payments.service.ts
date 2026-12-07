@@ -8,6 +8,7 @@ import {
   PaymentMode,
   PaymentStatus,
   InvoiceStatus,
+  MembershipStatus,
 } from '@yogaos/database';
 import {
   RecordPaymentRequest,
@@ -27,7 +28,7 @@ export class PaymentsService {
   async recordPayment(
     tenantId: string,
     data: RecordPaymentRequest,
-    userId: string
+    userId: string | null = null
   ): Promise<PaymentTransactionDetails> {
     // 1. Idempotency Check
     if (data.idempotencyKey) {
@@ -118,10 +119,80 @@ export class PaymentsService {
         },
       });
 
+      let resolvedMembershipId: string | null =
+        data.studentMembershipId || invoice?.studentMembershipId || null;
+
       if (invoice) {
         const newPaid = Number(invoice.amountPaid) + data.amount;
         const newBalance = Math.max(0, Number(invoice.totalAmount) - newPaid);
         const newStatus = newBalance <= 0.001 ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID;
+
+        // Auto-activate StudentMembership & load Credits Wallet when a Plan Challan/Invoice is fully paid
+        if (
+          newStatus === InvoiceStatus.PAID &&
+          invoice.membershipPlanId &&
+          !resolvedMembershipId
+        ) {
+          const plan = await tx.membershipPlan.findFirst({
+            where: {
+              id: invoice.membershipPlanId,
+              tenantId,
+              deletedAt: null,
+            },
+          });
+
+          if (plan) {
+            const expiryDate = new Date(now.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
+            const totalCredits =
+              plan.planType === 'TIME_UNLIMITED'
+                ? null
+                : plan.planType === 'SINGLE_DROP_IN'
+                ? plan.creditCount || 1
+                : plan.creditCount;
+
+            const createdMembership = await tx.studentMembership.create({
+              data: {
+                tenantId,
+                studentId: student.id,
+                membershipPlanId: plan.id,
+                homeBranchId: plan.homeBranchId ?? student.homeBranchId ?? null,
+                planNameSnapshot: plan.name,
+                planTypeSnapshot: plan.planType,
+                priceSnapshot: plan.price,
+                isMultiBranchSnapshot: plan.isMultiBranchValid,
+                status: MembershipStatus.ACTIVE,
+                startDate: now,
+                expiryDate,
+                totalCredits,
+                remainingCredits: totalCredits,
+                freezesUsed: 0,
+                totalFrozenDays: 0,
+                notes: `Activated via receipt ${receiptNumber}`,
+              },
+            });
+
+            if (totalCredits !== null && totalCredits > 0) {
+              await tx.membershipCreditLedger.create({
+                data: {
+                  tenantId,
+                  studentMembershipId: createdMembership.id,
+                  studentId: student.id,
+                  entryType: 'INITIAL_ALLOCATION',
+                  creditsDelta: totalCredits,
+                  balanceAfter: totalCredits,
+                  reason: `Plan purchased (${plan.name}) • Receipt ${receiptNumber}`,
+                  performedByUserId: userId || null,
+                },
+              });
+            }
+
+            resolvedMembershipId = createdMembership.id;
+            await tx.paymentTransaction.update({
+              where: { id: payment.id },
+              data: { studentMembershipId: createdMembership.id },
+            });
+          }
+        }
 
         await tx.taxInvoice.update({
           where: { id: invoice.id },
@@ -129,6 +200,9 @@ export class PaymentsService {
             amountPaid: newPaid,
             balanceDue: newBalance,
             status: newStatus,
+            ...(resolvedMembershipId && !invoice.studentMembershipId
+              ? { studentMembershipId: resolvedMembershipId }
+              : {}),
           },
         });
       }
@@ -138,7 +212,7 @@ export class PaymentsService {
 
     await this.audit.log({
       tenantId,
-      userId,
+      userId: userId || undefined,
       action: 'PAYMENT_RECORDED',
       resourceType: 'PaymentTransaction',
       resourceId: transaction.id,

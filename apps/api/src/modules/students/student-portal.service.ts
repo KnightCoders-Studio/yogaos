@@ -4,16 +4,20 @@ import {
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
-import { prisma, BookingStatus } from '@yogaos/database';
+import { prisma, BookingStatus, MembershipStatus } from '@yogaos/database';
 import type {
   StudentRequestOtpInput,
   StudentVerifyOtpInput,
+  StudentPinLoginInput,
   StudentTokenLoginInput,
+  StudentBuyPlanInput,
   StudentPortalDashboard,
 } from '@yogaos/contracts';
 import * as crypto from 'crypto';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { BookingsService } from '../bookings/bookings.service.js';
+import { InvoicesService } from '../billing/invoices.service.js';
+import { PaymentsService } from '../billing/payments.service.js';
 import { computeStudentTracking } from './student-tracking.util.js';
 
 function normalizePhone(phone: string): string {
@@ -28,7 +32,9 @@ function phoneDigits(phone: string): string {
 export class StudentPortalService {
   constructor(
     private readonly cryptoService: CryptoService,
-    private readonly bookingsService: BookingsService
+    private readonly bookingsService: BookingsService,
+    private readonly invoicesService: InvoicesService,
+    private readonly paymentsService: PaymentsService
   ) {}
 
   private async findMatchingStudents(mobilePhone: string, studioSlug?: string) {
@@ -180,6 +186,47 @@ export class StudentPortalService {
     };
   }
 
+  async loginWithPin(input: StudentPinLoginInput) {
+    const matches = await this.findMatchingStudents(input.mobilePhone, input.studioSlug);
+    if (matches.length === 0) {
+      throw new NotFoundException('No active student found with this mobile number');
+    }
+    if (matches.length > 1 && !input.studioSlug) {
+      return {
+        requiresStudioSelection: true,
+        studios: matches.map((m) => ({
+          slug: m.organization.slug,
+          name: m.organization.name,
+          studentName: m.fullName,
+        })),
+      };
+    }
+
+    const student = matches[0];
+    if (!student.portalPinHash) {
+      throw new UnauthorizedException(
+        'No PIN/password set yet. Please sign in once using Mobile OTP and set a PIN in your dashboard.'
+      );
+    }
+    const ok = await this.cryptoService.comparePassword(input.pinOrPassword, student.portalPinHash);
+    if (!ok) {
+      throw new UnauthorizedException('Invalid mobile number or PIN/password');
+    }
+
+    const token = await this.issuePortalSession(student.id, student.tenantId);
+    return {
+      requiresStudioSelection: false,
+      token,
+      student: {
+        id: student.id,
+        fullName: student.fullName,
+        mobilePhone: student.mobilePhone,
+        email: student.email,
+      },
+      studio: student.organization,
+    };
+  }
+
   async loginWithBookingToken(input: StudentTokenLoginInput) {
     const cleanToken = input.joinToken.trim();
     const booking = await prisma.booking.findUnique({
@@ -245,60 +292,146 @@ export class StudentPortalService {
     const now = new Date();
     const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
-    const [bookings, memberships, upcomingStudioSessions] = await Promise.all([
-      prisma.booking.findMany({
-        where: { tenantId: student.tenantId, studentId: student.id },
-        include: {
-          attendance: {
-            select: { checkedInAt: true, checkInMethod: true },
-          },
-          session: {
-            include: {
-              classType: { select: { name: true } },
-              branch: { select: { name: true } },
-              room: { select: { name: true } },
-              instructor: { select: { fullName: true } },
+    const [
+      bookings,
+      memberships,
+      upcomingStudioSessions,
+      studentInvoices,
+      studentPayments,
+      availablePlans,
+      creditLedgerEntries,
+    ] =
+      await Promise.all([
+        prisma.booking.findMany({
+          where: { tenantId: student.tenantId, studentId: student.id },
+          include: {
+            attendance: {
+              select: {
+                checkedInAt: true,
+                checkedOutAt: true,
+                attendedMinutes: true,
+                completionStatus: true,
+                checkInMethod: true,
+              },
+            },
+            session: {
+              include: {
+                classType: { select: { name: true } },
+                branch: { select: { name: true } },
+                room: { select: { name: true } },
+                instructor: { select: { fullName: true } },
+              },
             },
           },
-        },
-      }),
-      prisma.studentMembership.findMany({
-        where: { tenantId: student.tenantId, studentId: student.id },
-        orderBy: { createdAt: 'desc' },
-        take: 10,
-      }),
-      prisma.classSessionInstance.findMany({
-        where: {
-          tenantId: student.tenantId,
-          status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
-          endTimestamp: { gte: now },
-          startTimestamp: { lte: sevenDaysLater },
-        },
-        include: {
-          classType: { select: { name: true } },
-          branch: { select: { name: true } },
-          room: { select: { name: true } },
-          instructor: { select: { fullName: true } },
-          bookings: {
-            where: {
-              status: { in: [BookingStatus.BOOKED, BookingStatus.ATTENDED] },
-            },
-            select: { studentId: true },
+        }),
+        prisma.studentMembership.findMany({
+          where: { tenantId: student.tenantId, studentId: student.id },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        }),
+        prisma.classSessionInstance.findMany({
+          where: {
+            tenantId: student.tenantId,
+            status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+            endTimestamp: { gte: now },
+            startTimestamp: { lte: sevenDaysLater },
           },
-        },
-        orderBy: { startTimestamp: 'asc' },
-        take: 25,
-      }),
-    ]);
+          include: {
+            classType: { select: { name: true } },
+            branch: { select: { name: true } },
+            room: { select: { name: true } },
+            instructor: { select: { fullName: true } },
+            bookings: {
+              where: {
+                status: { in: [BookingStatus.BOOKED, BookingStatus.ATTENDED] },
+              },
+              select: { studentId: true },
+            },
+          },
+          orderBy: { startTimestamp: 'asc' },
+          take: 25,
+        }),
+        prisma.taxInvoice.findMany({
+          where: {
+            tenantId: student.tenantId,
+            studentId: student.id,
+            status: { not: 'VOID' },
+          },
+          orderBy: { issueDate: 'desc' },
+          take: 20,
+        }),
+        prisma.paymentTransaction.findMany({
+          where: {
+            tenantId: student.tenantId,
+            studentId: student.id,
+            status: 'COMPLETED',
+          },
+          orderBy: { paidAt: 'desc' },
+          take: 20,
+        }),
+        prisma.membershipPlan.findMany({
+          where: {
+            tenantId: student.tenantId,
+            isActive: true,
+            deletedAt: null,
+          },
+          orderBy: { price: 'asc' },
+          take: 20,
+        }),
+        prisma.membershipCreditLedger.findMany({
+          where: {
+            tenantId: student.tenantId,
+            studentId: student.id,
+          },
+          include: {
+            membership: { select: { planNameSnapshot: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 40,
+        }),
+      ]);
+
+    const activeValidMemberships = memberships.filter(
+      (m) =>
+        m.status === MembershipStatus.ACTIVE &&
+        !m.deletedAt &&
+        m.expiryDate >= now
+    );
+    const hasUnlimitedPass = activeValidMemberships.some(
+      (m) => m.planTypeSnapshot === 'TIME_UNLIMITED'
+    );
+    const totalAvailableCredits = activeValidMemberships.reduce(
+      (sum, m) => sum + (m.remainingCredits ?? 0),
+      0
+    );
+    const totalAllocatedCredits = memberships.reduce(
+      (sum, m) => sum + (m.totalCredits ?? 0),
+      0
+    );
+    const totalUsedCredits = memberships.reduce((sum, m) => {
+      if (m.totalCredits === null || m.remainingCredits === null) return sum;
+      return sum + Math.max(0, m.totalCredits - m.remainingCredits);
+    }, 0);
+    const sortedExpiries = activeValidMemberships
+      .map((m) => m.expiryDate)
+      .sort((a, b) => a.getTime() - b.getTime());
+    const nextExpiryDate = sortedExpiries[0] ? sortedExpiries[0].toISOString() : null;
 
     const { tracking, records } = computeStudentTracking(bookings, now);
 
     const upcomingBookings = records
-      .filter((r) => r.trackingOutcome === 'UPCOMING' || (r.isLiveNow && r.trackingOutcome !== 'CANCELLED'))
+      .filter(
+        (r) =>
+          r.trackingOutcome === 'UPCOMING' ||
+          r.trackingOutcome === 'IN_PROGRESS' ||
+          (r.isLiveNow && r.trackingOutcome !== 'CANCELLED')
+      )
       .sort(
         (a, b) => new Date(a.startTimestamp).getTime() - new Date(b.startTimestamp).getTime()
       );
-    const attemptedBookings = records.filter((r) => r.trackingOutcome === 'ATTEMPTED');
+    const attemptedBookings = records.filter(
+      (r) => r.trackingOutcome === 'ATTEMPTED' || r.trackingOutcome === 'LEFT_EARLY'
+    );
     const missedBookings = records.filter((r) => r.trackingOutcome === 'MISSED');
 
     return {
@@ -310,6 +443,7 @@ export class StudentPortalService {
         status: student.status,
         homeBranchName: student.homeBranch.name,
         hasHealthAlert: student.hasHealthAlert,
+        hasPortalPin: !!student.portalPinHash,
       },
       studio: {
         id: organization.id,
@@ -333,7 +467,22 @@ export class StudentPortalService {
         capacity: s.capacity,
         bookedCount: s.bookings.length,
         alreadyBooked: s.bookings.some((b) => b.studentId === student.id),
+        deliveryMode: s.deliveryMode as any,
+        dropInPrice:
+          s.dropInPrice !== null && s.dropInPrice !== undefined
+            ? Number(s.dropInPrice)
+            : null,
         meetingUrl: s.meetingUrl ?? null,
+      })),
+      availablePlans: availablePlans.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        planType: p.planType,
+        price: Number(p.price),
+        taxRatePercent: Number(p.taxRatePercent),
+        validityDays: p.validityDays,
+        creditCount: p.creditCount,
       })),
       memberships: memberships.map((m) => ({
         id: m.id,
@@ -345,10 +494,60 @@ export class StudentPortalService {
         remainingCredits: m.remainingCredits,
         totalCredits: m.totalCredits,
       })),
+      wallet: {
+        totalAvailableCredits,
+        hasUnlimitedPass,
+        totalAllocatedCredits,
+        totalUsedCredits,
+        activePassCount: activeValidMemberships.length,
+        nextExpiryDate,
+        ledger: creditLedgerEntries.map((entry) => ({
+          id: entry.id,
+          entryType: entry.entryType,
+          creditsDelta: entry.creditsDelta,
+          balanceAfter: entry.balanceAfter,
+          reason: entry.reason ?? null,
+          planName: entry.membership?.planNameSnapshot || 'Studio Pass',
+          createdAt: entry.createdAt.toISOString(),
+        })),
+      },
+      feesSummary: {
+        totalBilled: Math.round(
+          studentInvoices.reduce((sum, i) => sum + Number(i.totalAmount), 0) * 100
+        ) / 100,
+        totalPaid: Math.round(
+          studentPayments.reduce((sum, p) => sum + Number(p.amount), 0) * 100
+        ) / 100,
+        pendingDue: Math.round(
+          studentInvoices.reduce((sum, i) => sum + Number(i.balanceDue), 0) * 100
+        ) / 100,
+        invoices: studentInvoices.map((i) => ({
+          id: i.id,
+          invoiceNumber: i.invoiceNumber,
+          issueDate: i.issueDate.toISOString(),
+          dueDate: i.dueDate ? i.dueDate.toISOString() : null,
+          totalAmount: Number(i.totalAmount),
+          amountPaid: Number(i.amountPaid),
+          balanceDue: Number(i.balanceDue),
+          status: i.status,
+        })),
+        payments: studentPayments.map((p) => ({
+          id: p.id,
+          receiptNumber: p.receiptNumber ?? p.id.slice(0, 8).toUpperCase(),
+          amount: Number(p.amount),
+          paymentMode: p.paymentMode,
+          paidAt: p.paidAt.toISOString(),
+          utrReference: p.utrReference ?? null,
+        })),
+      },
     };
   }
 
-  async bookSessionAsStudent(rawToken: string | undefined, sessionInstanceId: string) {
+  async bookSessionAsStudent(
+    rawToken: string | undefined,
+    sessionInstanceId: string,
+    attendanceMode?: 'OFFLINE' | 'ONLINE'
+  ) {
     const portalSession = await this.authenticatePortalToken(rawToken);
     const { student } = portalSession;
 
@@ -366,11 +565,99 @@ export class StudentPortalService {
       {
         sessionInstanceId,
         studentId: student.id,
+        attendanceMode,
         source: 'ONLINE',
-        notes: 'Self-booked from Student Portal',
+        notes: `Self-booked (${attendanceMode || 'AUTO'}) from Student Portal`,
       },
-      session.instructorId
+      session.instructorId,
+      { requireActivePass: true }
     );
+
+    return this.getDashboard(rawToken);
+  }
+
+  async setPortalPin(rawToken: string | undefined, pinOrPassword: string) {
+    const portalSession = await this.authenticatePortalToken(rawToken);
+    const hash = await this.cryptoService.hashPassword(pinOrPassword.trim());
+    await prisma.student.update({
+      where: { id: portalSession.student.id },
+      data: { portalPinHash: hash },
+    });
+    return { updated: true };
+  }
+
+  async requestMembershipPlan(rawToken: string | undefined, membershipPlanId: string) {
+    return this.buyPlanAsStudent(rawToken, {
+      membershipPlanId,
+      paymentMode: 'CASH',
+      payNow: false,
+    });
+  }
+
+  async buyPlanAsStudent(rawToken: string | undefined, input: StudentBuyPlanInput) {
+    const portalSession = await this.authenticatePortalToken(rawToken);
+    const { student } = portalSession;
+
+    const plan = await prisma.membershipPlan.findFirst({
+      where: {
+        id: input.membershipPlanId,
+        tenantId: student.tenantId,
+        isActive: true,
+        deletedAt: null,
+      },
+    });
+
+    if (!plan) {
+      throw new NotFoundException('Selected plan is no longer active');
+    }
+
+    const fallbackUser = await prisma.organizationMember.findFirst({
+      where: { tenantId: student.tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'MANAGER'] } },
+      select: { userId: true },
+    });
+    const actorUserId = fallbackUser?.userId || student.id;
+
+    const invoice = await this.invoicesService.createInvoice(
+      student.tenantId,
+      {
+        studentId: student.id,
+        membershipPlanId: plan.id,
+        discountAmount: 0,
+        notes:
+          input.payNow !== false
+            ? `Self-purchased plan (${input.paymentMode || 'UPI'}): ${plan.name}`
+            : `Requested plan from Student Portal (Pay at Studio): ${plan.name}`,
+        lineItems: [
+          {
+            description: `${plan.name} (${plan.validityDays} days${
+              plan.creditCount !== null ? ` · ${plan.creditCount} classes` : ' · Unlimited'
+            })`,
+            sacCode: plan.sacCode || '9992',
+            quantity: 1,
+            unitPrice: Number(plan.price),
+            discountAmount: 0,
+            taxRatePercent: Number(plan.taxRatePercent),
+          },
+        ],
+      },
+      actorUserId
+    );
+
+    if (input.payNow !== false) {
+      await this.paymentsService.recordPayment(
+        student.tenantId,
+        {
+          studentId: student.id,
+          invoiceId: invoice.id,
+          amount: Number(invoice.totalAmount),
+          paymentMode: (input.paymentMode || 'UPI') as any,
+          utrReference: input.utrReference?.trim() || undefined,
+          notes: `Online plan purchase: ${plan.name}`,
+          idempotencyKey: `portal-buy-${invoice.id}`,
+        },
+        fallbackUser?.userId || null
+      );
+    }
 
     return this.getDashboard(rawToken);
   }

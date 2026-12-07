@@ -16,6 +16,7 @@ import { AsanaModule } from './modules/asana/asana.module.js';
 import { SequencesModule } from './modules/sequences/sequences.module.js';
 import { ConductorModule } from './modules/conductor/conductor.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { PayrollModule } from './modules/payroll/payroll.module.js';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module.js';
     SequencesModule,
     ConductorModule,
     DashboardModule,
+    PayrollModule,
   ],
 })
 export class AppModule {}

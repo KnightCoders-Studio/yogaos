@@ -8,6 +8,7 @@ import {
 import { prisma, UserRole, MemberStatus, InvitationStatus } from '@yogaos/database';
 import {
   InviteMemberRequest,
+  ProvisionMemberRequest,
   UpdateMemberStatusRequest,
   OrganizationMemberDetails,
 } from '@yogaos/contracts';
@@ -103,6 +104,113 @@ export class MembershipsService {
       invitationId: invitation.id,
       inviteToken,
       status: invitation.status,
+    };
+  }
+
+  async provisionMember(
+    tenantId: string,
+    createdByUserId: string,
+    data: ProvisionMemberRequest,
+    meta: { ip?: string; userAgent?: string } = {}
+  ): Promise<OrganizationMemberDetails> {
+    const email = data.email.toLowerCase().trim();
+    const secretHash = await this.crypto.hashPassword(data.password);
+
+    const existingUser = await prisma.user.findUnique({
+      where: { email },
+      include: {
+        credentials: { where: { type: 'PASSWORD' } },
+        memberships: { where: { tenantId } },
+      },
+    });
+
+    if (existingUser && existingUser.memberships.length > 0) {
+      throw new ConflictException('A user with this email is already a member of this studio');
+    }
+
+    const member = await prisma.$transaction(async (tx) => {
+      let targetUserId: string;
+
+      if (existingUser) {
+        targetUserId = existingUser.id;
+        if (existingUser.credentials.length === 0) {
+          await tx.userCredential.create({
+            data: { userId: targetUserId, type: 'PASSWORD', secretHash },
+          });
+        }
+      } else {
+        const createdUser = await tx.user.create({
+          data: {
+            email,
+            fullName: data.fullName.trim(),
+            phone: data.phone?.trim() || null,
+            isEmailVerified: true,
+          },
+        });
+        await tx.userCredential.create({
+          data: {
+            userId: createdUser.id,
+            type: 'PASSWORD',
+            secretHash,
+          },
+        });
+        targetUserId = createdUser.id;
+      }
+
+      const orgMember = await tx.organizationMember.create({
+        data: {
+          tenantId,
+          userId: targetUserId,
+          role: data.role as UserRole,
+          status: MemberStatus.ACTIVE,
+        },
+        include: { user: true },
+      });
+
+      if (data.role === 'INSTRUCTOR') {
+        await tx.instructorProfile.upsert({
+          where: { tenantId_userId: { tenantId, userId: targetUserId } },
+          create: {
+            tenantId,
+            userId: targetUserId,
+            displayName: orgMember.user.fullName,
+            isActive: true,
+          },
+          update: { isActive: true },
+        });
+      }
+
+      return orgMember;
+    });
+
+    await this.audit.log({
+      tenantId,
+      userId: createdByUserId,
+      action: 'MEMBER_PROVISIONED',
+      resourceType: 'OrganizationMember',
+      resourceId: member.id,
+      ipAddress: meta.ip,
+      userAgent: meta.userAgent,
+      details: { email, role: data.role },
+    });
+
+    return {
+      id: member.id,
+      tenantId: member.tenantId,
+      userId: member.userId,
+      role: member.role as any,
+      status: member.status as any,
+      branchScope: member.branchScope,
+      user: {
+        id: member.user.id,
+        email: member.user.email,
+        fullName: member.user.fullName,
+        phone: member.user.phone,
+        avatarUrl: member.user.avatarUrl,
+        isEmailVerified: member.user.isEmailVerified,
+        isPhoneVerified: member.user.isPhoneVerified,
+      },
+      createdAt: member.createdAt.toISOString(),
     };
   }
 

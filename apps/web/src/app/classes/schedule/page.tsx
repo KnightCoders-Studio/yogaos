@@ -53,6 +53,8 @@ export default function ScheduleCalendarPage() {
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleStartTime, setRescheduleStartTime] = useState('');
   const [rescheduleEndTime, setRescheduleEndTime] = useState('');
+  const [rescheduleDeliveryMode, setRescheduleDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
+  const [rescheduleDropInPrice, setRescheduleDropInPrice] = useState('');
   const [rescheduleMeetingUrl, setRescheduleMeetingUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -175,6 +177,8 @@ export default function ScheduleCalendarPage() {
     setRescheduleEndTime(
       endObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
     );
+    setRescheduleDeliveryMode(session.deliveryMode || 'OFFLINE');
+    setRescheduleDropInPrice(session.dropInPrice != null ? String(session.dropInPrice) : '');
     setRescheduleMeetingUrl(session.meetingUrl || '');
   };
 
@@ -195,6 +199,8 @@ export default function ScheduleCalendarPage() {
         instructorId: rescheduleInstructorId,
         startTimestamp: startDateTime,
         endTimestamp: endDateTime,
+        deliveryMode: rescheduleDeliveryMode,
+        dropInPrice: rescheduleDropInPrice.trim() ? Number(rescheduleDropInPrice) : null,
         meetingUrl: rescheduleMeetingUrl.trim() || null,
       });
 
@@ -238,7 +244,7 @@ export default function ScheduleCalendarPage() {
   });
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="w-full py-2 sm:py-4">
       {/* Page Header */}
       <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
@@ -489,8 +495,26 @@ export default function ScheduleCalendarPage() {
                           <div className="mt-2 font-bold text-sm text-stone-900 dark:text-stone-100 truncate">
                             {session.classTypeName}
                           </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
+                                session.deliveryMode === 'ONLINE'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : session.deliveryMode === 'HYBRID'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-stone-100 text-stone-700'
+                              }`}
+                            >
+                              {session.deliveryMode || 'OFFLINE'}
+                            </span>
+                            {session.dropInPrice != null && session.dropInPrice > 0 && (
+                              <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[9px] font-semibold text-stone-700">
+                                ₹{session.dropInPrice}
+                              </span>
+                            )}
+                          </div>
                           {session.batchName && (
-                            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                            <div className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-1">
                               {session.batchName}
                             </div>
                           )}
@@ -537,6 +561,14 @@ export default function ScheduleCalendarPage() {
                                   Conduct
                                 </Link>
                               </div>
+                              {session.deliveryMode !== 'OFFLINE' && (
+                                <Link
+                                  href={`/live/${session.id}`}
+                                  className="block text-center rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                                >
+                                  🎥 Live Online Classroom
+                                </Link>
+                              )}
                               <div className="flex items-center justify-between px-0.5 text-[11px]">
                                 <button
                                   type="button"
@@ -641,6 +673,37 @@ export default function ScheduleCalendarPage() {
                     required
                     value={rescheduleEndTime}
                     onChange={(e) => setRescheduleEndTime(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Delivery Mode
+                  </label>
+                  <select
+                    value={rescheduleDeliveryMode}
+                    onChange={(e) => setRescheduleDeliveryMode(e.target.value as 'OFFLINE' | 'ONLINE' | 'HYBRID')}
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                  >
+                    <option value="OFFLINE">Offline (Studio)</option>
+                    <option value="ONLINE">Online (Live Video)</option>
+                    <option value="HYBRID">Hybrid (Both)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Drop-In Price (₹ Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="1"
+                    value={rescheduleDropInPrice}
+                    onChange={(e) => setRescheduleDropInPrice(e.target.value)}
+                    placeholder="Plan / Drop-In ₹"
                     className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>

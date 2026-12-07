@@ -11,7 +11,7 @@ interface AuthContextType {
   activeRole: string | null;
   token: string | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<{ activeRole: string | null; activeTenantId: string | null }>;
   logout: () => Promise<void>;
   switchTenant: (tenantId: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -72,13 +72,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setActiveTenantId(res.activeTenantId || null);
     setToken(res.token);
 
+    let resolvedRole: string | null = null;
     if (res.activeTenantId) {
       const activeMem = res.memberships.find((m) => m.tenantId === res.activeTenantId);
-      setActiveRole(activeMem?.role || null);
+      resolvedRole = activeMem?.role || null;
+      setActiveRole(resolvedRole);
       localStorage.setItem('yogaos_tenant_id', res.activeTenantId);
+    } else {
+      setActiveRole(null);
     }
 
     localStorage.setItem('yogaos_token', res.token);
+    return { activeRole: resolvedRole, activeTenantId: res.activeTenantId || null };
   };
 
   const logout = async () => {

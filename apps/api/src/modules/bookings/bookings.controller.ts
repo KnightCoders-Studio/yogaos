@@ -20,6 +20,8 @@ import {
   JoinWaitlistSchema,
   MarkAttendanceRequest,
   MarkAttendanceSchema,
+  CheckOutAttendanceRequest,
+  CheckOutAttendanceSchema,
 } from '@yogaos/contracts';
 import { BookingsService } from './bookings.service.js';
 import { WaitlistService } from './waitlist.service.js';
@@ -229,6 +231,53 @@ export class BookingsController {
       user.activeTenantId,
       id,
       validated,
+      user.id
+    );
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post(':id/checkout')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST', 'INSTRUCTOR')
+  async checkOutAttendance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: CheckOutAttendanceRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = CheckOutAttendanceSchema.parse(body || {});
+    const result = await this.attendanceService.checkOutAttendance(
+      user.activeTenantId,
+      id,
+      user.id,
+      validated
+    );
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('roster/:sessionId/complete-session')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  async completeSessionAttendance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('sessionId') sessionId: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const result = await this.attendanceService.completeSessionAttendance(
+      user.activeTenantId,
+      sessionId,
       user.id
     );
     return {

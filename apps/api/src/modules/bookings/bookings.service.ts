@@ -4,7 +4,14 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import { prisma, BookingStatus, BookingSource, WaitlistStatus } from '@yogaos/database';
+import {
+  prisma,
+  BookingStatus,
+  BookingSource,
+  WaitlistStatus,
+  DeliveryMode,
+  AttendanceCompletionStatus,
+} from '@yogaos/database';
 import {
   CreateBookingRequest,
   CancelBookingRequest,
@@ -15,6 +22,7 @@ import {
 import { AuditService } from '../../common/services/audit.service.js';
 import { EligibilityService } from '../student-plans/eligibility.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
+import { resolveLiveRoomUrl } from '../students/student-tracking.util.js';
 
 @Injectable()
 export class BookingsService {
@@ -30,10 +38,57 @@ export class BookingsService {
     this.creditLedger = creditLedgerService ?? new CreditLedgerService(audit);
   }
 
+  private mapBookingToDetails(booking: any): BookingDetails {
+    const hasCaution =
+      !!booking.student.healthDisclaimer?.injurySummary ||
+      !!booking.student.healthDisclaimer?.hasPregnancyAlert;
+
+    return {
+      id: booking.id,
+      tenantId: booking.tenantId,
+      sessionInstanceId: booking.sessionInstanceId,
+      studentId: booking.studentId,
+      studentName: booking.student.fullName,
+      studentPhone: booking.student.mobilePhone,
+      studentEmail: booking.student.email,
+      hasHealthCaution: hasCaution,
+      status: booking.status,
+      source: booking.source,
+      bookedAt: booking.bookedAt.toISOString(),
+      cancelledAt: booking.cancelledAt ? booking.cancelledAt.toISOString() : null,
+      cancellationReason: booking.cancellationReason,
+      notes: booking.notes,
+      checkedInAt: booking.attendance?.checkedInAt?.toISOString() || null,
+      checkedOutAt: booking.attendance?.checkedOutAt?.toISOString() || null,
+      attendedMinutes: booking.attendance?.attendedMinutes ?? 0,
+      completionStatus: booking.attendance?.completionStatus || null,
+      checkedInByUserName: booking.attendance?.checkedInByUser?.fullName || null,
+      checkInMethod: booking.attendance?.checkInMethod || null,
+      attendanceMode: booking.attendance?.attendanceMode ?? booking.attendanceMode,
+      deliveryMode: booking.session.deliveryMode,
+      dropInPrice: booking.session.dropInPrice != null ? Number(booking.session.dropInPrice) : null,
+      joinToken: booking.joinToken,
+      meetingUrl: resolveLiveRoomUrl(
+        booking.sessionInstanceId,
+        booking.session.deliveryMode,
+        booking.session.meetingUrl
+      ),
+      className: booking.session.classType.name,
+      sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
+      sessionStart: booking.session.startTimestamp.toISOString(),
+      sessionEnd: booking.session.endTimestamp.toISOString(),
+      roomName: booking.session.room.name,
+      instructorName: booking.session.instructor.fullName,
+      createdAt: booking.createdAt.toISOString(),
+      updatedAt: booking.updatedAt.toISOString(),
+    };
+  }
+
   async createBooking(
     tenantId: string,
     data: CreateBookingRequest,
-    userId: string
+    userId: string,
+    options?: { requireActivePass?: boolean }
   ): Promise<BookingDetails> {
     // 1. Validate student exists in tenant and is ACTIVE
     const student = await prisma.student.findFirst({
@@ -87,6 +142,13 @@ export class BookingsService {
       data.studentId,
       data.sessionInstanceId
     );
+    if (options?.requireActivePass && !eligibility.eligible) {
+      throw new BadRequestException(
+        eligibility.reason === 'Class pass has 0 remaining credits'
+          ? 'You have 0 credits left in your Credits Wallet. Buy a plan to book more classes.'
+          : 'You need an active Membership Plan or Class Credits in your Wallet to book this session. Go to Plans & Pricing to buy a plan.'
+      );
+    }
     const linkedMembershipId = eligibility.eligible ? eligibility.studentMembershipId : null;
 
     // 5. Enforce capacity transactionally
@@ -107,7 +169,14 @@ export class BookingsService {
       }
 
       // Upsert booking
-      const created = await tx.booking.upsert({
+      const resolvedAttendanceMode: DeliveryMode =
+        session.deliveryMode === DeliveryMode.ONLINE
+          ? DeliveryMode.ONLINE
+          : session.deliveryMode === DeliveryMode.HYBRID && data.attendanceMode === 'ONLINE'
+          ? DeliveryMode.ONLINE
+          : DeliveryMode.OFFLINE;
+
+      let created = await tx.booking.upsert({
         where: {
           tenantId_sessionInstanceId_studentId: {
             tenantId,
@@ -120,14 +189,18 @@ export class BookingsService {
           sessionInstanceId: data.sessionInstanceId,
           studentId: data.studentId,
           status: BookingStatus.BOOKED,
+          attendanceMode: resolvedAttendanceMode,
           source: (data.source as BookingSource) || BookingSource.FRONT_DESK,
           studentMembershipId: linkedMembershipId,
+          isPassCreditDeducted: false,
           notes: data.notes ?? null,
         },
         update: {
           status: BookingStatus.BOOKED,
+          attendanceMode: resolvedAttendanceMode,
           source: (data.source as BookingSource) || BookingSource.FRONT_DESK,
           studentMembershipId: linkedMembershipId,
+          isPassCreditDeducted: false,
           cancelledAt: null,
           cancellationReason: null,
           notes: data.notes !== undefined ? data.notes : undefined,
@@ -151,6 +224,8 @@ export class BookingsService {
               sessionDate: true,
               startTimestamp: true,
               endTimestamp: true,
+              deliveryMode: true,
+              dropInPrice: true,
               meetingUrl: true,
               classType: { select: { name: true } },
               room: { select: { name: true } },
@@ -164,6 +239,55 @@ export class BookingsService {
           },
         },
       });
+
+      // Reserve / deduct 1 credit immediately at booking time so credit pack limits are strictly enforced
+      if (linkedMembershipId) {
+        await this.creditLedger.redeemCredit(
+          tx,
+          tenantId,
+          linkedMembershipId,
+          created.id,
+          userId,
+          `Class booked: ${session.classType.name}`
+        );
+        created = await tx.booking.update({
+          where: { id: created.id },
+          data: { isPassCreditDeducted: true },
+          include: {
+            student: {
+              select: {
+                fullName: true,
+                mobilePhone: true,
+                email: true,
+                healthDisclaimer: {
+                  select: {
+                    injurySummary: true,
+                    hasPregnancyAlert: true,
+                  },
+                },
+              },
+            },
+            session: {
+              select: {
+                sessionDate: true,
+                startTimestamp: true,
+                endTimestamp: true,
+                deliveryMode: true,
+                dropInPrice: true,
+                meetingUrl: true,
+                classType: { select: { name: true } },
+                room: { select: { name: true } },
+                instructor: { select: { fullName: true } },
+              },
+            },
+            attendance: {
+              include: {
+                checkedInByUser: { select: { fullName: true } },
+              },
+            },
+          },
+        });
+      }
 
       // If student was on waitlist in WAITING status, mark waitlist entry as PROMOTED
       await tx.waitlistEntry.updateMany({
@@ -195,39 +319,7 @@ export class BookingsService {
       },
     });
 
-    const hasCaution =
-      !!booking.student.healthDisclaimer?.injurySummary ||
-      !!booking.student.healthDisclaimer?.hasPregnancyAlert;
-
-    return {
-      id: booking.id,
-      tenantId: booking.tenantId,
-      sessionInstanceId: booking.sessionInstanceId,
-      studentId: booking.studentId,
-      studentName: booking.student.fullName,
-      studentPhone: booking.student.mobilePhone,
-      studentEmail: booking.student.email,
-      hasHealthCaution: hasCaution,
-      status: booking.status,
-      source: booking.source,
-      bookedAt: booking.bookedAt.toISOString(),
-      cancelledAt: booking.cancelledAt ? booking.cancelledAt.toISOString() : null,
-      cancellationReason: booking.cancellationReason,
-      notes: booking.notes,
-      checkedInAt: booking.attendance?.checkedInAt?.toISOString() || null,
-      checkedInByUserName: booking.attendance?.checkedInByUser?.fullName || null,
-      checkInMethod: booking.attendance?.checkInMethod || null,
-      joinToken: booking.joinToken,
-      meetingUrl: booking.session.meetingUrl ?? null,
-      className: booking.session.classType.name,
-      sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
-      sessionStart: booking.session.startTimestamp.toISOString(),
-      sessionEnd: booking.session.endTimestamp.toISOString(),
-      roomName: booking.session.room.name,
-      instructorName: booking.session.instructor.fullName,
-      createdAt: booking.createdAt.toISOString(),
-      updatedAt: booking.updatedAt.toISOString(),
-    };
+    return this.mapBookingToDetails(booking);
   }
 
   async cancelBooking(
@@ -269,38 +361,7 @@ export class BookingsService {
     }
 
     if (existing.status === BookingStatus.CANCELLED) {
-      const hasCaution =
-        !!existing.student.healthDisclaimer?.injurySummary ||
-        !!existing.student.healthDisclaimer?.hasPregnancyAlert;
-      return {
-        id: existing.id,
-        tenantId: existing.tenantId,
-        sessionInstanceId: existing.sessionInstanceId,
-        studentId: existing.studentId,
-        studentName: existing.student.fullName,
-        studentPhone: existing.student.mobilePhone,
-        studentEmail: existing.student.email,
-        hasHealthCaution: hasCaution,
-        status: existing.status,
-        source: existing.source,
-        bookedAt: existing.bookedAt.toISOString(),
-        cancelledAt: existing.cancelledAt ? existing.cancelledAt.toISOString() : null,
-        cancellationReason: existing.cancellationReason,
-        notes: existing.notes,
-        checkedInAt: existing.attendance?.checkedInAt?.toISOString() || null,
-        checkedInByUserName: existing.attendance?.checkedInByUser?.fullName || null,
-        checkInMethod: existing.attendance?.checkInMethod || null,
-        joinToken: existing.joinToken,
-        meetingUrl: existing.session.meetingUrl ?? null,
-        className: existing.session.classType.name,
-        sessionDate: existing.session.sessionDate.toISOString().slice(0, 10),
-        sessionStart: existing.session.startTimestamp.toISOString(),
-        sessionEnd: existing.session.endTimestamp.toISOString(),
-        roomName: existing.session.room.name,
-        instructorName: existing.session.instructor.fullName,
-        createdAt: existing.createdAt.toISOString(),
-        updatedAt: existing.updatedAt.toISOString(),
-      };
+      return this.mapBookingToDetails(existing);
     }
 
     // Cancel booking and auto-promote waitlist entry if queue exists
@@ -413,39 +474,7 @@ export class BookingsService {
       },
     });
 
-    const hasCaution =
-      !!updated.student.healthDisclaimer?.injurySummary ||
-      !!updated.student.healthDisclaimer?.hasPregnancyAlert;
-
-    return {
-      id: updated.id,
-      tenantId: updated.tenantId,
-      sessionInstanceId: updated.sessionInstanceId,
-      studentId: updated.studentId,
-      studentName: updated.student.fullName,
-      studentPhone: updated.student.mobilePhone,
-      studentEmail: updated.student.email,
-      hasHealthCaution: hasCaution,
-      status: updated.status,
-      source: updated.source,
-      bookedAt: updated.bookedAt.toISOString(),
-      cancelledAt: updated.cancelledAt ? updated.cancelledAt.toISOString() : null,
-      cancellationReason: updated.cancellationReason,
-      notes: updated.notes,
-      checkedInAt: updated.attendance?.checkedInAt?.toISOString() || null,
-      checkedInByUserName: updated.attendance?.checkedInByUser?.fullName || null,
-      checkInMethod: updated.attendance?.checkInMethod || null,
-      joinToken: updated.joinToken,
-      meetingUrl: updated.session.meetingUrl ?? null,
-      className: updated.session.classType.name,
-      sessionDate: updated.session.sessionDate.toISOString().slice(0, 10),
-      sessionStart: updated.session.startTimestamp.toISOString(),
-      sessionEnd: updated.session.endTimestamp.toISOString(),
-      roomName: updated.session.room.name,
-      instructorName: updated.session.instructor.fullName,
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-    };
+    return this.mapBookingToDetails(updated);
   }
 
   async getBooking(tenantId: string, id: string): Promise<BookingDetails> {
@@ -481,39 +510,7 @@ export class BookingsService {
       throw new NotFoundException(`Booking with ID ${id} not found`);
     }
 
-    const hasCaution =
-      !!booking.student.healthDisclaimer?.injurySummary ||
-      !!booking.student.healthDisclaimer?.hasPregnancyAlert;
-
-    return {
-      id: booking.id,
-      tenantId: booking.tenantId,
-      sessionInstanceId: booking.sessionInstanceId,
-      studentId: booking.studentId,
-      studentName: booking.student.fullName,
-      studentPhone: booking.student.mobilePhone,
-      studentEmail: booking.student.email,
-      hasHealthCaution: hasCaution,
-      status: booking.status,
-      source: booking.source,
-      bookedAt: booking.bookedAt.toISOString(),
-      cancelledAt: booking.cancelledAt ? booking.cancelledAt.toISOString() : null,
-      cancellationReason: booking.cancellationReason,
-      notes: booking.notes,
-      checkedInAt: booking.attendance?.checkedInAt?.toISOString() || null,
-      checkedInByUserName: booking.attendance?.checkedInByUser?.fullName || null,
-      checkInMethod: booking.attendance?.checkInMethod || null,
-      joinToken: booking.joinToken,
-      meetingUrl: booking.session.meetingUrl ?? null,
-      className: booking.session.classType.name,
-      sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
-      sessionStart: booking.session.startTimestamp.toISOString(),
-      sessionEnd: booking.session.endTimestamp.toISOString(),
-      roomName: booking.session.room.name,
-      instructorName: booking.session.instructor.fullName,
-      createdAt: booking.createdAt.toISOString(),
-      updatedAt: booking.updatedAt.toISOString(),
-    };
+    return this.mapBookingToDetails(booking);
   }
 
   async getBookings(
@@ -563,41 +560,7 @@ export class BookingsService {
       }),
     ]);
 
-    const mapped: BookingDetails[] = bookings.map((b) => {
-      const hasCaution =
-        !!b.student.healthDisclaimer?.injurySummary ||
-        !!b.student.healthDisclaimer?.hasPregnancyAlert;
-
-      return {
-        id: b.id,
-        tenantId: b.tenantId,
-        sessionInstanceId: b.sessionInstanceId,
-        studentId: b.studentId,
-        studentName: b.student.fullName,
-        studentPhone: b.student.mobilePhone,
-        studentEmail: b.student.email,
-        hasHealthCaution: hasCaution,
-        status: b.status,
-        source: b.source,
-        bookedAt: b.bookedAt.toISOString(),
-        cancelledAt: b.cancelledAt ? b.cancelledAt.toISOString() : null,
-        cancellationReason: b.cancellationReason,
-        notes: b.notes,
-        checkedInAt: b.attendance?.checkedInAt?.toISOString() || null,
-        checkedInByUserName: b.attendance?.checkedInByUser?.fullName || null,
-        checkInMethod: b.attendance?.checkInMethod || null,
-        joinToken: b.joinToken,
-        meetingUrl: b.session.meetingUrl ?? null,
-        className: b.session.classType.name,
-        sessionDate: b.session.sessionDate.toISOString().slice(0, 10),
-        sessionStart: b.session.startTimestamp.toISOString(),
-        sessionEnd: b.session.endTimestamp.toISOString(),
-        roomName: b.session.room.name,
-        instructorName: b.session.instructor.fullName,
-        createdAt: b.createdAt.toISOString(),
-        updatedAt: b.updatedAt.toISOString(),
-      };
-    });
+    const mapped: BookingDetails[] = bookings.map((b) => this.mapBookingToDetails(b));
 
     return { bookings: mapped, total, page, limit };
   }
@@ -639,41 +602,7 @@ export class BookingsService {
       orderBy: { session: { startTimestamp: 'desc' } },
     });
 
-    return bookings.map((b) => {
-      const hasCaution =
-        !!b.student.healthDisclaimer?.injurySummary ||
-        !!b.student.healthDisclaimer?.hasPregnancyAlert;
-
-      return {
-        id: b.id,
-        tenantId: b.tenantId,
-        sessionInstanceId: b.sessionInstanceId,
-        studentId: b.studentId,
-        studentName: b.student.fullName,
-        studentPhone: b.student.mobilePhone,
-        studentEmail: b.student.email,
-        hasHealthCaution: hasCaution,
-        status: b.status,
-        source: b.source,
-        bookedAt: b.bookedAt.toISOString(),
-        cancelledAt: b.cancelledAt ? b.cancelledAt.toISOString() : null,
-        cancellationReason: b.cancellationReason,
-        notes: b.notes,
-        checkedInAt: b.attendance?.checkedInAt?.toISOString() || null,
-        checkedInByUserName: b.attendance?.checkedInByUser?.fullName || null,
-        checkInMethod: b.attendance?.checkInMethod || null,
-        joinToken: b.joinToken,
-        meetingUrl: b.session.meetingUrl ?? null,
-        className: b.session.classType.name,
-        sessionDate: b.session.sessionDate.toISOString().slice(0, 10),
-        sessionStart: b.session.startTimestamp.toISOString(),
-        sessionEnd: b.session.endTimestamp.toISOString(),
-        roomName: b.session.room.name,
-        instructorName: b.session.instructor.fullName,
-        createdAt: b.createdAt.toISOString(),
-        updatedAt: b.updatedAt.toISOString(),
-      };
-    });
+    return bookings.map((b) => this.mapBookingToDetails(b));
   }
 
   async getPublicJoinInfo(joinToken: string): Promise<PublicJoinInfo> {
@@ -697,7 +626,14 @@ export class BookingsService {
           },
         },
         attendance: {
-          select: { checkedInAt: true, checkInMethod: true },
+          select: {
+            checkedInAt: true,
+            checkedOutAt: true,
+            attendedMinutes: true,
+            completionStatus: true,
+            attendanceMode: true,
+            checkInMethod: true,
+          },
         },
         session: {
           include: {
@@ -793,12 +729,56 @@ export class BookingsService {
       };
     }
 
+    const now = new Date();
+    const totalSessionMinutes = Math.max(
+      1,
+      Math.round(
+        (booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()) / 60000
+      )
+    );
+    const sessionDurationMs = Math.max(
+      1,
+      booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()
+    );
+    const sessionProgressPercent = Math.min(
+      100,
+      Math.max(
+        0,
+        Math.round(
+          ((now.getTime() - booking.session.startTimestamp.getTime()) / sessionDurationMs) * 100
+        )
+      )
+    );
+
+    const checkedInAt = booking.attendance?.checkedInAt ?? null;
+    const checkedOutAt = booking.attendance?.checkedOutAt ?? null;
+    const elapsedMinutes = checkedInAt
+      ? checkedOutAt
+        ? booking.attendance?.attendedMinutes ?? 0
+        : Math.max(
+            0,
+            Math.round((Math.min(now.getTime(), booking.session.endTimestamp.getTime()) - checkedInAt.getTime()) / 60000)
+          )
+      : 0;
+
+    const effectiveAttendanceMode =
+      (booking.attendance?.attendanceMode as any) ||
+      (booking.attendanceMode as any) ||
+      (booking.session.deliveryMode === DeliveryMode.ONLINE ? DeliveryMode.ONLINE : DeliveryMode.OFFLINE);
+
     return {
       bookingId: booking.id,
       joinToken: booking.joinToken,
       bookingStatus: booking.status,
-      checkedInAt: booking.attendance?.checkedInAt?.toISOString() || null,
+      attendanceMode: effectiveAttendanceMode,
+      checkedInAt: checkedInAt ? checkedInAt.toISOString() : null,
+      checkedOutAt: checkedOutAt ? checkedOutAt.toISOString() : null,
+      attendedMinutes: booking.attendance?.attendedMinutes ?? elapsedMinutes,
+      completionStatus: (booking.attendance?.completionStatus as any) ?? null,
       checkInMethod: booking.attendance?.checkInMethod || null,
+      elapsedMinutes,
+      totalSessionMinutes,
+      sessionProgressPercent,
       student: {
         fullName: booking.student.fullName,
         hasHealthCaution,
@@ -818,16 +798,79 @@ export class BookingsService {
         startTimestamp: booking.session.startTimestamp.toISOString(),
         endTimestamp: booking.session.endTimestamp.toISOString(),
         status: booking.session.status,
+        deliveryMode: booking.session.deliveryMode as any,
+        dropInPrice:
+          booking.session.dropInPrice !== null && booking.session.dropInPrice !== undefined
+            ? Number(booking.session.dropInPrice)
+            : null,
         meetingUrl: booking.session.meetingUrl ?? null,
+        liveRoomUrl: resolveLiveRoomUrl(
+          booking.session.id,
+          booking.session.deliveryMode,
+          booking.session.meetingUrl
+        ),
       },
       conductor,
     };
+  }
+
+  async heartbeatPublicJoin(joinToken: string): Promise<PublicJoinInfo> {
+    const cleanToken = joinToken?.trim();
+    if (!cleanToken) {
+      throw new NotFoundException('Invalid join token');
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: { joinToken: cleanToken },
+      include: {
+        session: true,
+        attendance: true,
+      },
+    });
+
+    if (!booking) {
+      throw new NotFoundException('Class pass or magic join link was not found');
+    }
+
+    if (booking.attendance && booking.attendance.completionStatus === AttendanceCompletionStatus.IN_PROGRESS) {
+      const now = new Date();
+      const attendedMinutes = Math.max(
+        1,
+        Math.round((now.getTime() - booking.attendance.checkedInAt.getTime()) / 60000)
+      );
+      const totalSessionMins = Math.max(
+        1,
+        Math.round(
+          (booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()) / 60000
+        )
+      );
+      const shouldAutoComplete =
+        now.getTime() >= booking.session.endTimestamp.getTime() &&
+        attendedMinutes >= Math.min(Math.round(totalSessionMins * 0.65), totalSessionMins);
+
+      await prisma.attendanceRecord.update({
+        where: { id: booking.attendance.id },
+        data: {
+          lastHeartbeatAt: now,
+          attendedMinutes,
+          ...(shouldAutoComplete
+            ? {
+                completionStatus: AttendanceCompletionStatus.COMPLETED,
+                checkedOutAt: booking.session.endTimestamp,
+              }
+            : {}),
+        },
+      });
+    }
+
+    return this.getPublicJoinInfo(cleanToken);
   }
 
   async resolveBookingForPublicCheckIn(joinToken: string): Promise<{
     tenantId: string;
     bookingId: string;
     checkedInByUserId: string;
+    attendanceMode: 'ONLINE' | 'OFFLINE';
     alreadyAttended: boolean;
   }> {
     const cleanToken = joinToken?.trim();
@@ -838,7 +881,7 @@ export class BookingsService {
     const booking = await prisma.booking.findUnique({
       where: { joinToken: cleanToken },
       include: {
-        session: { select: { status: true, instructorId: true } },
+        session: { select: { status: true, instructorId: true, deliveryMode: true } },
       },
     });
 
@@ -857,10 +900,16 @@ export class BookingsService {
       throw new BadRequestException('This class session has been cancelled.');
     }
 
+    const mode: 'ONLINE' | 'OFFLINE' =
+      booking.attendanceMode === DeliveryMode.ONLINE || booking.session.deliveryMode === DeliveryMode.ONLINE
+        ? 'ONLINE'
+        : 'OFFLINE';
+
     return {
       tenantId: booking.tenantId,
       bookingId: booking.id,
       checkedInByUserId: booking.session.instructorId,
+      attendanceMode: mode,
       alreadyAttended: booking.status === BookingStatus.ATTENDED,
     };
   }

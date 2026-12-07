@@ -30,6 +30,15 @@ export const InviteMemberRequestSchema = z.object({
 });
 export type InviteMemberRequest = z.infer<typeof InviteMemberRequestSchema>;
 
+export const ProvisionMemberRequestSchema = z.object({
+  fullName: z.string().min(2, 'Full name is required').max(150),
+  email: z.string().email('Valid email is required'),
+  phone: z.string().min(6).max(32).optional().nullable(),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+  role: UserRoleSchema.default('INSTRUCTOR'),
+});
+export type ProvisionMemberRequest = z.input<typeof ProvisionMemberRequestSchema>;
+
 export const AcceptInviteRequestSchema = z.object({
   token: z.string().min(16),
 });

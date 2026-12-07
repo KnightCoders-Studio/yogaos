@@ -12,6 +12,7 @@ import {
   MembershipSummary,
   OrganizationMemberDetails,
   InviteMemberRequest,
+  ProvisionMemberRequest,
   UpdateMemberStatusRequest,
   PublicStudioInfo,
   PublicTrialInquiryRequest,
@@ -34,7 +35,9 @@ import {
   StudentTrackingResponse,
   StudentRequestOtpInput,
   StudentVerifyOtpInput,
+  StudentPinLoginInput,
   StudentTokenLoginInput,
+  StudentBuyPlanInput,
   StudentPortalDashboard,
   CreateLeadRequest,
   UpdateLeadRequest,
@@ -134,6 +137,14 @@ import {
   ConductorExecutionEventDetail,
   DashboardOperationsQuery,
   DashboardOperationsData,
+  PayrollOverviewResponse,
+  MyInstructorPayrollResponse,
+  UpdateInstructorCompensationRequest,
+  CreateTeacherPayoutRequest,
+  MarkTeacherPayoutPaidRequest,
+  TeacherPayoutDetails,
+  CreateStudentFeeChallanRequest,
+  CollectStudentFeeRequest,
 } from '@yogaos/contracts';
 
 export interface ApiClientOptions {
@@ -288,6 +299,13 @@ export class ApiClient {
     });
   }
 
+  async provisionMember(data: ProvisionMemberRequest): Promise<OrganizationMemberDetails> {
+    return this.request<OrganizationMemberDetails>('/organizations/members/provision', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async acceptInvite(token: string): Promise<{ tenantId: string; role: string }> {
     return this.request('/organizations/members/accept-invite', {
       method: 'POST',
@@ -316,8 +334,24 @@ export class ApiClient {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}`);
   }
 
-  async checkInPublicJoin(token: string): Promise<PublicJoinInfo> {
+  async checkInPublicJoin(
+    token: string,
+    attendanceMode?: 'ONLINE' | 'OFFLINE'
+  ): Promise<PublicJoinInfo> {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/checkin`, {
+      method: 'POST',
+      ...(attendanceMode ? { body: JSON.stringify({ attendanceMode }) } : {}),
+    });
+  }
+
+  async heartbeatPublicJoin(token: string): Promise<PublicJoinInfo> {
+    return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/heartbeat`, {
+      method: 'POST',
+    });
+  }
+
+  async checkOutPublicJoin(token: string): Promise<PublicJoinInfo> {
+    return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/checkout`, {
       method: 'POST',
     });
   }
@@ -490,6 +524,19 @@ export class ApiClient {
     });
   }
 
+  async loginStudentWithPin(data: StudentPinLoginInput): Promise<{
+    requiresStudioSelection?: boolean;
+    studios?: Array<{ slug: string; name: string; studentName: string }>;
+    token?: string;
+    student?: { id: string; fullName: string; mobilePhone: string; email: string | null };
+    studio?: { id: string; name: string; slug: string; timezone: string };
+  }> {
+    return this.request('/public/student-auth/pin-login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async loginStudentWithToken(data: StudentTokenLoginInput): Promise<{
     token: string;
     student: { id: string; fullName: string; mobilePhone: string; email: string | null };
@@ -509,12 +556,43 @@ export class ApiClient {
 
   async bookSessionAsStudent(
     studentToken: string,
-    sessionInstanceId: string
+    sessionInstanceId: string,
+    attendanceMode?: 'OFFLINE' | 'ONLINE'
   ): Promise<StudentPortalDashboard> {
     return this.request<StudentPortalDashboard>('/public/student-portal/book', {
       method: 'POST',
       headers: { Authorization: `Bearer ${studentToken}` },
-      body: JSON.stringify({ sessionInstanceId }),
+      body: JSON.stringify({ sessionInstanceId, attendanceMode }),
+    });
+  }
+
+  async setStudentPortalPin(studentToken: string, pinOrPassword: string): Promise<{ updated: boolean }> {
+    return this.request<{ updated: boolean }>('/public/student-portal/set-pin', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
+      body: JSON.stringify({ pinOrPassword }),
+    });
+  }
+
+  async requestMembershipPlanAsStudent(
+    studentToken: string,
+    membershipPlanId: string
+  ): Promise<StudentPortalDashboard> {
+    return this.request<StudentPortalDashboard>('/public/student-portal/request-plan', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
+      body: JSON.stringify({ membershipPlanId }),
+    });
+  }
+
+  async buyPlanAsStudent(
+    studentToken: string,
+    input: StudentBuyPlanInput
+  ): Promise<StudentPortalDashboard> {
+    return this.request<StudentPortalDashboard>('/public/student-portal/buy-plan', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
+      body: JSON.stringify(input),
     });
   }
 
@@ -755,6 +833,19 @@ export class ApiClient {
 
   async finalizeMissedAttendance(sessionId: string): Promise<{ markedCount: number }> {
     return this.request<{ markedCount: number }>(`/bookings/roster/${sessionId}/mark-missed`, {
+      method: 'POST',
+    });
+  }
+
+  async checkOutAttendance(bookingId: string, notes?: string): Promise<AttendanceRecordDetails> {
+    return this.request<AttendanceRecordDetails>(`/bookings/${bookingId}/checkout`, {
+      method: 'POST',
+      ...(notes ? { body: JSON.stringify({ notes }) } : {}),
+    });
+  }
+
+  async completeSessionAttendance(sessionId: string): Promise<{ completedCount: number }> {
+    return this.request<{ completedCount: number }>(`/bookings/roster/${sessionId}/complete-session`, {
       method: 'POST',
     });
   }
@@ -1340,6 +1431,63 @@ export class ApiClient {
   async retryBillingReminder(reminderId: string): Promise<any> {
     return this.request<any>(`/billing/reminders/${reminderId}/retry`, {
       method: 'POST',
+    });
+  }
+
+  // Payroll & Student Fee Ledger
+  async getPayrollOverview(query?: {
+    periodStart?: string;
+    periodEnd?: string;
+  }): Promise<PayrollOverviewResponse> {
+    const params = new URLSearchParams();
+    if (query?.periodStart) params.set('periodStart', query.periodStart);
+    if (query?.periodEnd) params.set('periodEnd', query.periodEnd);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<PayrollOverviewResponse>(`/payroll/overview${qs}`);
+  }
+
+  async getMyInstructorPayroll(): Promise<MyInstructorPayrollResponse> {
+    return this.request<MyInstructorPayrollResponse>('/payroll/my-payouts');
+  }
+
+  async updateTeacherCompensation(
+    instructorId: string,
+    data: UpdateInstructorCompensationRequest
+  ): Promise<any> {
+    return this.request(`/payroll/teachers/${instructorId}/compensation`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async createTeacherPayout(data: CreateTeacherPayoutRequest): Promise<TeacherPayoutDetails> {
+    return this.request<TeacherPayoutDetails>('/payroll/teachers/payouts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async markTeacherPayoutPaid(
+    payoutId: string,
+    data: MarkTeacherPayoutPaidRequest
+  ): Promise<TeacherPayoutDetails> {
+    return this.request<TeacherPayoutDetails>(`/payroll/teachers/payouts/${payoutId}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async createStudentFeeChallan(data: CreateStudentFeeChallanRequest): Promise<any> {
+    return this.request('/payroll/students/fee-challan', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async collectStudentFee(data: CollectStudentFeeRequest): Promise<any> {
+    return this.request('/payroll/students/collect', {
+      method: 'POST',
+      body: JSON.stringify(data),
     });
   }
 }

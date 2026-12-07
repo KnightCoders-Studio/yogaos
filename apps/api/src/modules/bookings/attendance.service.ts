@@ -3,9 +3,16 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { prisma, BookingStatus, CheckInMethod } from '@yogaos/database';
+import {
+  prisma,
+  BookingStatus,
+  CheckInMethod,
+  DeliveryMode,
+  AttendanceCompletionStatus,
+} from '@yogaos/database';
 import {
   MarkAttendanceRequest,
+  CheckOutAttendanceRequest,
   AttendanceRecordDetails,
   SessionRoster,
   BookingDetails,
@@ -13,7 +20,7 @@ import {
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
-import { classifyBookingOutcome } from '../students/student-tracking.util.js';
+import { classifyBookingOutcome, resolveLiveRoomUrl } from '../students/student-tracking.util.js';
 
 @Injectable()
 export class AttendanceService {
@@ -50,6 +57,21 @@ export class AttendanceService {
 
     const targetStatus = data.status as BookingStatus;
     const checkInMethod = (data.checkInMethod as CheckInMethod) || CheckInMethod.FRONT_DESK_ROSTER;
+    const resolvedAttendanceMode: DeliveryMode =
+      (data.attendanceMode as DeliveryMode) ||
+      (booking.attendanceMode === DeliveryMode.ONLINE || booking.session.deliveryMode === DeliveryMode.ONLINE
+        ? DeliveryMode.ONLINE
+        : DeliveryMode.OFFLINE);
+
+    const now = new Date();
+    const totalSessionMinutes = Math.max(
+      1,
+      Math.round((booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()) / 60000)
+    );
+    const hasSessionEnded = now >= booking.session.endTimestamp || booking.session.status === 'COMPLETED';
+    const initialCompletion = hasSessionEnded
+      ? AttendanceCompletionStatus.COMPLETED
+      : AttendanceCompletionStatus.IN_PROGRESS;
 
     const record = await prisma.$transaction(async (tx) => {
       // 1. Handle Pass Credit Deduction / Refund
@@ -65,8 +87,7 @@ export class AttendanceService {
           );
           creditDeducted = true;
         }
-      } else {
-        // If check-in is reverted and credits were deducted, restore them
+      } else if (targetStatus === BookingStatus.LATE_CANCEL) {
         if (booking.studentMembershipId && booking.isPassCreditDeducted) {
           await this.creditLedger.refundCredit(
             tx,
@@ -74,17 +95,18 @@ export class AttendanceService {
             booking.studentMembershipId,
             booking.id,
             userId,
-            'Check-in reverted credit restore'
+            'Late cancel credit restore'
           );
           creditDeducted = false;
         }
       }
 
-      // 2. Update Booking status & credit flag
+      // 2. Update Booking status & mode
       await tx.booking.update({
         where: { id: booking.id },
         data: {
           status: targetStatus,
+          attendanceMode: resolvedAttendanceMode,
           isPassCreditDeducted: creditDeducted,
         },
       });
@@ -96,13 +118,21 @@ export class AttendanceService {
           create: {
             tenantId,
             bookingId: booking.id,
-            checkedInAt: new Date(),
+            attendanceMode: resolvedAttendanceMode,
+            checkedInAt: now,
+            checkedOutAt: hasSessionEnded ? now : null,
+            lastHeartbeatAt: now,
+            attendedMinutes: hasSessionEnded ? totalSessionMinutes : 0,
+            completionStatus: initialCompletion,
             checkedInByUserId: userId,
             checkInMethod,
             notes: data.notes ?? null,
           },
           update: {
-            checkedInAt: new Date(),
+            attendanceMode: resolvedAttendanceMode,
+            checkedInAt: booking.attendance?.checkedInAt ?? now,
+            lastHeartbeatAt: now,
+            completionStatus: booking.attendance?.completionStatus ?? initialCompletion,
             checkedInByUserId: userId,
             checkInMethod,
             notes: data.notes !== undefined ? data.notes : undefined,
@@ -113,7 +143,6 @@ export class AttendanceService {
         });
         return attendanceRecord;
       } else {
-        // NO_SHOW, LATE_CANCEL, or BOOKED (reverted check-in)
         if (booking.attendance) {
           await tx.attendanceRecord.delete({
             where: { bookingId: booking.id },
@@ -155,7 +184,11 @@ export class AttendanceService {
       tenantId,
       bookingId: booking.id,
       status: targetStatus,
+      attendanceMode: record?.attendanceMode ?? resolvedAttendanceMode,
       checkedInAt: record ? record.checkedInAt.toISOString() : new Date().toISOString(),
+      checkedOutAt: record?.checkedOutAt ? record.checkedOutAt.toISOString() : null,
+      attendedMinutes: record?.attendedMinutes ?? 0,
+      completionStatus: record?.completionStatus ?? initialCompletion,
       checkedInByUserId: userId,
       checkedInByUserName: user?.fullName || 'Staff User',
       checkInMethod,
@@ -163,6 +196,149 @@ export class AttendanceService {
       createdAt: record ? record.createdAt.toISOString() : new Date().toISOString(),
       updatedAt: record ? record.updatedAt.toISOString() : new Date().toISOString(),
     };
+  }
+
+  async checkOutAttendance(
+    tenantId: string,
+    bookingId: string,
+    userId: string,
+    data: CheckOutAttendanceRequest = {}
+  ): Promise<AttendanceRecordDetails> {
+    const booking = await prisma.booking.findFirst({
+      where: { id: bookingId, tenantId },
+      include: {
+        session: true,
+        attendance: {
+          include: {
+            checkedInByUser: { select: { fullName: true } },
+          },
+        },
+      },
+    });
+
+    if (!booking || !booking.attendance) {
+      throw new BadRequestException('Student must check in before checking out.');
+    }
+
+    const now = new Date();
+    const attendedMinutes = Math.max(
+      1,
+      Math.round((now.getTime() - booking.attendance.checkedInAt.getTime()) / 60000)
+    );
+    const totalSessionMins = Math.max(
+      1,
+      Math.round(
+        (booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()) / 60000
+      )
+    );
+    const stayedNearEnd =
+      now.getTime() >= booking.session.endTimestamp.getTime() - 10 * 60000;
+    const completionStatus =
+      stayedNearEnd || attendedMinutes >= totalSessionMins * 0.75
+        ? AttendanceCompletionStatus.COMPLETED
+        : AttendanceCompletionStatus.LEFT_EARLY;
+
+    const updated = await prisma.attendanceRecord.update({
+      where: { id: booking.attendance.id },
+      data: {
+        checkedOutAt: now,
+        lastHeartbeatAt: now,
+        attendedMinutes,
+        completionStatus,
+        notes: data.notes !== undefined ? data.notes : booking.attendance.notes,
+      },
+      include: {
+        checkedInByUser: { select: { fullName: true } },
+      },
+    });
+
+    await this.audit.log({
+      tenantId,
+      userId,
+      action: 'ATTENDANCE_CHECKED_OUT',
+      resourceType: 'AttendanceRecord',
+      resourceId: updated.id,
+      details: {
+        bookingId: booking.id,
+        attendedMinutes,
+        completionStatus,
+      },
+    });
+
+    return {
+      id: updated.id,
+      tenantId,
+      bookingId: booking.id,
+      status: booking.status,
+      attendanceMode: updated.attendanceMode,
+      checkedInAt: updated.checkedInAt.toISOString(),
+      checkedOutAt: updated.checkedOutAt ? updated.checkedOutAt.toISOString() : null,
+      attendedMinutes: updated.attendedMinutes,
+      completionStatus: updated.completionStatus,
+      checkedInByUserId: updated.checkedInByUserId,
+      checkedInByUserName: updated.checkedInByUser?.fullName || 'Staff User',
+      checkInMethod: updated.checkInMethod,
+      notes: updated.notes ?? null,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
+  }
+
+  async completeSessionAttendance(
+    tenantId: string,
+    sessionId: string,
+    userId: string
+  ): Promise<{ completedCount: number }> {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId },
+      include: {
+        bookings: {
+          where: { status: BookingStatus.ATTENDED },
+          include: { attendance: true },
+        },
+      },
+    });
+
+    if (!session) {
+      throw new NotFoundException(`Class session with ID ${sessionId} not found`);
+    }
+
+    const now = new Date();
+    const totalSessionMins = Math.max(
+      1,
+      Math.round((session.endTimestamp.getTime() - session.startTimestamp.getTime()) / 60000)
+    );
+
+    let completedCount = 0;
+    for (const b of session.bookings) {
+      if (b.attendance && b.attendance.completionStatus === AttendanceCompletionStatus.IN_PROGRESS) {
+        const mins = Math.max(
+          totalSessionMins,
+          Math.round((now.getTime() - b.attendance.checkedInAt.getTime()) / 60000)
+        );
+        await prisma.attendanceRecord.update({
+          where: { id: b.attendance.id },
+          data: {
+            checkedOutAt: now,
+            lastHeartbeatAt: now,
+            attendedMinutes: mins,
+            completionStatus: AttendanceCompletionStatus.COMPLETED,
+          },
+        });
+        completedCount += 1;
+      }
+    }
+
+    await this.audit.log({
+      tenantId,
+      userId,
+      action: 'SESSION_ATTENDANCE_COMPLETED',
+      resourceType: 'ClassSessionInstance',
+      resourceId: sessionId,
+      details: { completedCount },
+    });
+
+    return { completedCount };
   }
 
   async getSessionRoster(tenantId: string, sessionId: string): Promise<SessionRoster> {
@@ -231,9 +407,17 @@ export class AttendanceService {
               status: { not: BookingStatus.CANCELLED },
             },
             include: {
+              attendance: {
+                select: {
+                  completionStatus: true,
+                  checkedOutAt: true,
+                  attendedMinutes: true,
+                },
+              },
               session: {
                 select: {
                   status: true,
+                  deliveryMode: true,
                   startTimestamp: true,
                   endTimestamp: true,
                 },
@@ -246,20 +430,23 @@ export class AttendanceService {
     const streakByStudent = new Map<string, number>();
     for (const sid of studentIds) {
       const list = studentHistories.filter((h) => h.studentId === sid);
-      const settled: Array<'ATTEMPTED' | 'MISSED'> = [];
+      const settled: Array<'ATTEMPTED' | 'MISSED' | 'LEFT_EARLY'> = [];
       for (const h of list) {
         const { outcome } = classifyBookingOutcome(
           {
             status: h.status,
+            attendanceMode: h.attendanceMode,
+            attendance: h.attendance,
             session: {
               status: h.session.status,
+              deliveryMode: h.session.deliveryMode,
               startTimestamp: h.session.startTimestamp,
               endTimestamp: h.session.endTimestamp,
             },
           },
           now
         );
-        if (outcome === 'ATTEMPTED' || outcome === 'MISSED') {
+        if (outcome === 'ATTEMPTED' || outcome === 'MISSED' || outcome === 'LEFT_EARLY') {
           settled.push(outcome);
         }
       }
@@ -272,6 +459,8 @@ export class AttendanceService {
     }
 
     let summaryAttempted = 0;
+    let summaryInProgress = 0;
+    let summaryLeftEarly = 0;
     let summaryPending = 0;
     let summaryMissed = 0;
 
@@ -283,8 +472,11 @@ export class AttendanceService {
       const { outcome, missReason } = classifyBookingOutcome(
         {
           status: b.status,
+          attendanceMode: b.attendanceMode,
+          attendance: b.attendance,
           session: {
             status: session.status,
+            deliveryMode: session.deliveryMode,
             startTimestamp: session.startTimestamp,
             endTimestamp: session.endTimestamp,
           },
@@ -293,6 +485,8 @@ export class AttendanceService {
       );
 
       if (outcome === 'ATTEMPTED') summaryAttempted += 1;
+      else if (outcome === 'IN_PROGRESS') summaryInProgress += 1;
+      else if (outcome === 'LEFT_EARLY') summaryLeftEarly += 1;
       else if (outcome === 'MISSED') summaryMissed += 1;
       else if (outcome === 'UPCOMING') summaryPending += 1;
 
@@ -312,8 +506,17 @@ export class AttendanceService {
         cancellationReason: b.cancellationReason,
         notes: b.notes,
         checkedInAt: b.attendance?.checkedInAt?.toISOString() || null,
+        checkedOutAt: b.attendance?.checkedOutAt?.toISOString() || null,
+        attendedMinutes: b.attendance?.attendedMinutes ?? 0,
+        completionStatus: (b.attendance?.completionStatus as any) ?? null,
         checkedInByUserName: b.attendance?.checkedInByUser?.fullName || null,
         checkInMethod: b.attendance?.checkInMethod || null,
+        attendanceMode: (b.attendanceMode as any) || 'OFFLINE',
+        deliveryMode: (session.deliveryMode as any) || 'OFFLINE',
+        dropInPrice:
+          session.dropInPrice !== null && session.dropInPrice !== undefined
+            ? Number(session.dropInPrice)
+            : null,
         joinToken: b.joinToken,
         meetingUrl: session.meetingUrl ?? null,
         trackingOutcome: outcome,
@@ -361,10 +564,18 @@ export class AttendanceService {
       attendedCount,
       waitlistCount: mappedWaitlist.length,
       status: session.status,
+      deliveryMode: session.deliveryMode as any,
+      dropInPrice:
+        session.dropInPrice !== null && session.dropInPrice !== undefined
+          ? Number(session.dropInPrice)
+          : null,
       meetingUrl: session.meetingUrl ?? null,
+      liveRoomUrl: resolveLiveRoomUrl(session.id, session.deliveryMode, session.meetingUrl),
       trackingSummary: {
         totalBooked: activeBookings.length + summaryMissed,
         attemptedCount: summaryAttempted,
+        inProgressCount: summaryInProgress,
+        leftEarlyCount: summaryLeftEarly,
         pendingCount: summaryPending,
         missedCount: summaryMissed,
       },

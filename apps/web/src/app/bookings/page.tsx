@@ -61,7 +61,7 @@ export default function BookingsOverviewPage() {
   }, [activeTenantId, selectedStatus, page]);
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="w-full py-2 sm:py-4">
       {/* Header */}
       <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>

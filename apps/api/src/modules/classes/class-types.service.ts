@@ -4,7 +4,7 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
-import { prisma, ClassLevel } from '@yogaos/database';
+import { prisma, ClassLevel, DeliveryMode } from '@yogaos/database';
 import {
   CreateClassTypeRequest,
   UpdateClassTypeRequest,
@@ -72,6 +72,8 @@ export class ClassTypesService {
       level: c.level as any,
       defaultDurationMins: c.defaultDurationMins,
       defaultCapacity: c.defaultCapacity,
+      deliveryMode: c.deliveryMode as any,
+      dropInPrice: c.dropInPrice !== null && c.dropInPrice !== undefined ? Number(c.dropInPrice) : null,
       intensity: c.intensity,
       isActive: c.isActive,
       batchCount: c._count.batches,
@@ -108,6 +110,11 @@ export class ClassTypesService {
       level: classType.level as any,
       defaultDurationMins: classType.defaultDurationMins,
       defaultCapacity: classType.defaultCapacity,
+      deliveryMode: classType.deliveryMode as any,
+      dropInPrice:
+        classType.dropInPrice !== null && classType.dropInPrice !== undefined
+          ? Number(classType.dropInPrice)
+          : null,
       intensity: classType.intensity,
       isActive: classType.isActive,
       batchCount: classType._count.batches,
@@ -142,6 +149,8 @@ export class ClassTypesService {
         level: (data.level as ClassLevel) || 'ALL_LEVELS',
         defaultDurationMins: data.defaultDurationMins || 60,
         defaultCapacity: data.defaultCapacity || 20,
+        deliveryMode: (data.deliveryMode as DeliveryMode) || 'OFFLINE',
+        dropInPrice: data.dropInPrice ?? null,
         intensity: data.intensity ?? null,
         isActive: data.isActive !== undefined ? data.isActive : true,
       },
@@ -165,6 +174,11 @@ export class ClassTypesService {
       level: classType.level as any,
       defaultDurationMins: classType.defaultDurationMins,
       defaultCapacity: classType.defaultCapacity,
+      deliveryMode: classType.deliveryMode as any,
+      dropInPrice:
+        classType.dropInPrice !== null && classType.dropInPrice !== undefined
+          ? Number(classType.dropInPrice)
+          : null,
       intensity: classType.intensity,
       isActive: classType.isActive,
       batchCount: 0,
@@ -210,6 +224,8 @@ export class ClassTypesService {
         level: data.level ? (data.level as ClassLevel) : undefined,
         defaultDurationMins: data.defaultDurationMins ?? undefined,
         defaultCapacity: data.defaultCapacity ?? undefined,
+        deliveryMode: data.deliveryMode ? (data.deliveryMode as DeliveryMode) : undefined,
+        dropInPrice: data.dropInPrice !== undefined ? data.dropInPrice : undefined,
         intensity: data.intensity !== undefined ? data.intensity : undefined,
         isActive: data.isActive !== undefined ? data.isActive : undefined,
       },
@@ -236,6 +252,11 @@ export class ClassTypesService {
       level: updated.level as any,
       defaultDurationMins: updated.defaultDurationMins,
       defaultCapacity: updated.defaultCapacity,
+      deliveryMode: updated.deliveryMode as any,
+      dropInPrice:
+        updated.dropInPrice !== null && updated.dropInPrice !== undefined
+          ? Number(updated.dropInPrice)
+          : null,
       intensity: updated.intensity,
       isActive: updated.isActive,
       batchCount: updated._count.batches,

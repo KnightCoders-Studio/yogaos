@@ -636,7 +636,13 @@ export class StudentsService {
       where: { tenantId, studentId },
       include: {
         attendance: {
-          select: { checkedInAt: true, checkInMethod: true },
+          select: {
+            checkedInAt: true,
+            checkedOutAt: true,
+            attendedMinutes: true,
+            completionStatus: true,
+            checkInMethod: true,
+          },
         },
         session: {
           include: {

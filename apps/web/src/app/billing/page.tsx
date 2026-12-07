@@ -295,7 +295,7 @@ export default function BillingDashboardPage() {
   };
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="w-full py-2 sm:py-4">
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
         <div>

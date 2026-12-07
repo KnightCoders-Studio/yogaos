@@ -5,7 +5,7 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import { prisma, BatchScheduleType, BatchStatus, SessionStatus } from '@yogaos/database';
+import { prisma, BatchScheduleType, BatchStatus, DeliveryMode, SessionStatus } from '@yogaos/database';
 import {
   CreateBatchRequest,
   UpdateBatchRequest,
@@ -82,6 +82,9 @@ export class BatchesService {
       description: b.description,
       scheduleType: b.scheduleType as any,
       status: b.status as any,
+      deliveryMode: b.deliveryMode as any,
+      dropInPrice: b.dropInPrice !== null && b.dropInPrice !== undefined ? Number(b.dropInPrice) : null,
+      meetingUrl: b.meetingUrl ?? null,
       startDate: b.startDate.toISOString(),
       endDate: b.endDate ? b.endDate.toISOString() : null,
       capacity: b.capacity,
@@ -134,6 +137,9 @@ export class BatchesService {
       description: b.description,
       scheduleType: b.scheduleType as any,
       status: b.status as any,
+      deliveryMode: b.deliveryMode as any,
+      dropInPrice: b.dropInPrice !== null && b.dropInPrice !== undefined ? Number(b.dropInPrice) : null,
+      meetingUrl: b.meetingUrl ?? null,
       startDate: b.startDate.toISOString(),
       endDate: b.endDate ? b.endDate.toISOString() : null,
       capacity: b.capacity,
@@ -216,6 +222,9 @@ export class BatchesService {
           description: data.description ?? null,
           scheduleType: (data.scheduleType as BatchScheduleType) || 'RECURRING_WEEKLY',
           status: (data.status as BatchStatus) || 'ACTIVE',
+          deliveryMode: (data.deliveryMode as DeliveryMode) || (classType.deliveryMode as DeliveryMode) || 'OFFLINE',
+          dropInPrice: data.dropInPrice !== undefined ? data.dropInPrice : classType.dropInPrice,
+          meetingUrl: data.meetingUrl?.trim() || null,
           startDate,
           endDate,
           capacity: data.capacity,
@@ -295,6 +304,9 @@ export class BatchesService {
         roomId: data.roomId ?? undefined,
         instructorId: data.instructorId ?? undefined,
         status: data.status ? (data.status as BatchStatus) : undefined,
+        deliveryMode: data.deliveryMode ? (data.deliveryMode as DeliveryMode) : undefined,
+        dropInPrice: data.dropInPrice !== undefined ? data.dropInPrice : undefined,
+        meetingUrl: data.meetingUrl !== undefined ? (data.meetingUrl?.trim() || null) : undefined,
         startDate: data.startDate ? new Date(data.startDate) : undefined,
         endDate: data.endDate !== undefined ? (data.endDate ? new Date(data.endDate) : null) : undefined,
         capacity: data.capacity ?? undefined,
@@ -433,6 +445,9 @@ export class BatchesService {
                 endTimestamp,
                 capacity: batch.capacity,
                 status: 'SCHEDULED',
+                deliveryMode: batch.deliveryMode,
+                dropInPrice: batch.dropInPrice,
+                meetingUrl: batch.meetingUrl,
               },
             });
             generatedCount++;

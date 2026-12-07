@@ -155,6 +155,8 @@ export type StudentListQuery = z.input<typeof StudentListQuerySchema>;
 // ----------------------------------------------------------------------------
 export const StudentTrackingOutcomeEnum = z.enum([
   'ATTEMPTED',
+  'IN_PROGRESS',
+  'LEFT_EARLY',
   'MISSED',
   'UPCOMING',
   'CANCELLED',
@@ -165,6 +167,8 @@ export const StudentTrackingSummarySchema = z.object({
   currentStreak: z.number().int(),
   bestStreak: z.number().int(),
   attendedCount: z.number().int(),
+  inProgressCount: z.number().int().optional(),
+  leftEarlyCount: z.number().int().optional(),
   missedCount: z.number().int(),
   upcomingCount: z.number().int(),
   cancelledCount: z.number().int(),
@@ -187,12 +191,19 @@ export const StudentTrackedBookingSchema = z.object({
   endTimestamp: z.string(),
   sessionStatus: z.string(),
   bookingStatus: z.string(),
+  deliveryMode: z.enum(['OFFLINE', 'ONLINE', 'HYBRID']).optional(),
+  attendanceMode: z.enum(['OFFLINE', 'ONLINE', 'HYBRID']).optional(),
+  dropInPrice: z.number().nullable().optional(),
   trackingOutcome: StudentTrackingOutcomeEnum,
   missReason: z.string().nullable(),
   isLiveNow: z.boolean(),
   checkedInAt: z.string().nullable(),
+  checkedOutAt: z.string().nullable().optional(),
+  attendedMinutes: z.number().int().optional(),
+  completionStatus: z.string().nullable().optional(),
   checkInMethod: z.string().nullable(),
   meetingUrl: z.string().nullable(),
+  liveRoomUrl: z.string().nullable().optional(),
 });
 
 export type StudentTrackedBooking = z.infer<typeof StudentTrackedBookingSchema>;
@@ -226,8 +237,34 @@ export type StudentTokenLoginInput = z.input<typeof StudentTokenLoginSchema>;
 
 export const StudentPortalBookSchema = z.object({
   sessionInstanceId: z.string().uuid('Valid session ID is required'),
+  attendanceMode: z.enum(['OFFLINE', 'ONLINE']).optional(),
 });
 export type StudentPortalBookInput = z.input<typeof StudentPortalBookSchema>;
+
+export const StudentPinLoginSchema = z.object({
+  mobilePhone: z.string().min(6, 'Valid mobile phone number is required').max(32),
+  pinOrPassword: z.string().min(4, 'PIN or password is required').max(64),
+  studioSlug: z.string().optional(),
+});
+export type StudentPinLoginInput = z.input<typeof StudentPinLoginSchema>;
+
+export const SetStudentPinSchema = z.object({
+  pinOrPassword: z.string().min(4, 'Minimum 4 characters required').max(64),
+});
+export type SetStudentPinInput = z.input<typeof SetStudentPinSchema>;
+
+export const StudentRequestPlanSchema = z.object({
+  membershipPlanId: z.string().uuid('Valid plan ID is required'),
+});
+export type StudentRequestPlanInput = z.input<typeof StudentRequestPlanSchema>;
+
+export const StudentBuyPlanSchema = z.object({
+  membershipPlanId: z.string().uuid('Valid plan ID is required'),
+  paymentMode: z.enum(['UPI', 'CARD', 'BANK_TRANSFER', 'ONLINE', 'CASH']).default('UPI'),
+  payNow: z.boolean().default(true),
+  utrReference: z.string().max(100).optional(),
+});
+export type StudentBuyPlanInput = z.input<typeof StudentBuyPlanSchema>;
 
 export const StudentPortalDashboardSchema = z.object({
   student: z.object({
@@ -238,6 +275,7 @@ export const StudentPortalDashboardSchema = z.object({
     status: z.string(),
     homeBranchName: z.string(),
     hasHealthAlert: z.boolean(),
+    hasPortalPin: z.boolean().optional(),
   }),
   studio: z.object({
     id: z.string().uuid(),
@@ -262,9 +300,25 @@ export const StudentPortalDashboardSchema = z.object({
       capacity: z.number().int(),
       bookedCount: z.number().int(),
       alreadyBooked: z.boolean(),
+      deliveryMode: z.enum(['OFFLINE', 'ONLINE', 'HYBRID']).optional(),
+      dropInPrice: z.number().nullable().optional(),
       meetingUrl: z.string().nullable(),
     })
   ),
+  availablePlans: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        name: z.string(),
+        description: z.string().nullable(),
+        planType: z.string(),
+        price: z.number(),
+        taxRatePercent: z.number(),
+        validityDays: z.number().int(),
+        creditCount: z.number().int().nullable(),
+      })
+    )
+    .optional(),
   memberships: z.array(
     z.object({
       id: z.string().uuid(),
@@ -277,6 +331,27 @@ export const StudentPortalDashboardSchema = z.object({
       totalCredits: z.number().int().nullable(),
     })
   ),
+  wallet: z
+    .object({
+      totalAvailableCredits: z.number().int(),
+      hasUnlimitedPass: z.boolean(),
+      totalAllocatedCredits: z.number().int(),
+      totalUsedCredits: z.number().int(),
+      activePassCount: z.number().int(),
+      nextExpiryDate: z.string().nullable(),
+      ledger: z.array(
+        z.object({
+          id: z.string().uuid(),
+          entryType: z.string(),
+          creditsDelta: z.number().int(),
+          balanceAfter: z.number().int(),
+          reason: z.string().nullable(),
+          planName: z.string(),
+          createdAt: z.string(),
+        })
+      ),
+    })
+    .optional(),
   feesSummary: z
     .object({
       totalBilled: z.number(),

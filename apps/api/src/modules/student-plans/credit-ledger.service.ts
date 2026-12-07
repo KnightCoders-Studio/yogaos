@@ -87,7 +87,8 @@ export class CreditLedgerService {
     tenantId: string,
     studentMembershipId: string,
     bookingId: string,
-    userId: string
+    userId: string | null,
+    reason = 'Class attendance check-in redemption'
   ): Promise<{ remainingCredits: number | null }> {
     const membership = await tx.studentMembership.findFirst({
       where: { id: studentMembershipId, tenantId, deletedAt: null },
@@ -110,16 +111,27 @@ export class CreditLedgerService {
       return { remainingCredits: null };
     }
 
-    if (membership.remainingCredits < 1) {
+    const updatedCount = await tx.studentMembership.updateMany({
+      where: {
+        id: studentMembershipId,
+        tenantId,
+        deletedAt: null,
+        remainingCredits: { gte: 1 },
+      },
+      data: {
+        remainingCredits: { decrement: 1 },
+      },
+    });
+
+    if (updatedCount.count === 0) {
       throw new BadRequestException('Insufficient credits remaining on this pass/membership');
     }
 
-    const balanceAfter = membership.remainingCredits - 1;
-
-    await tx.studentMembership.update({
+    const refreshed = await tx.studentMembership.findUnique({
       where: { id: studentMembershipId },
-      data: { remainingCredits: balanceAfter },
+      select: { remainingCredits: true },
     });
+    const balanceAfter = refreshed?.remainingCredits ?? Math.max(0, membership.remainingCredits - 1);
 
     await tx.membershipCreditLedger.create({
       data: {
@@ -130,7 +142,7 @@ export class CreditLedgerService {
         entryType: 'REDEMPTION',
         creditsDelta: -1,
         balanceAfter,
-        reason: 'Class attendance check-in redemption',
+        reason,
         performedByUserId: userId,
       },
     });

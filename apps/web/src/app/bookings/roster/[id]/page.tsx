@@ -29,6 +29,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   const [searchResults, setSearchResults] = useState<StudentSummary[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<StudentSummary | null>(null);
   const [bookingNotes, setBookingNotes] = useState('');
+  const [bookingMode, setBookingMode] = useState<'OFFLINE' | 'ONLINE'>('OFFLINE');
   const [submittingBooking, setSubmittingBooking] = useState(false);
 
   // Cancellation Modal
@@ -42,6 +43,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   const [savingMeetingUrl, setSavingMeetingUrl] = useState(false);
   const [rosterFilter, setRosterFilter] = useState<'ALL' | 'ATTEMPTED' | 'PENDING' | 'MISSED'>('ALL');
   const [finalizingMissed, setFinalizingMissed] = useState(false);
+  const [completingSession, setCompletingSession] = useState(false);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -118,6 +120,12 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
         await client.createBooking({
           sessionInstanceId: sessionId,
           studentId: selectedStudent.id,
+          attendanceMode:
+            roster?.deliveryMode === 'ONLINE'
+              ? 'ONLINE'
+              : roster?.deliveryMode === 'HYBRID'
+              ? bookingMode
+              : 'OFFLINE',
           source: 'FRONT_DESK',
           notes: bookingNotes || undefined,
         });
@@ -251,6 +259,39 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
     }
   };
 
+  const handleCheckOut = async (bookingId: string) => {
+    try {
+      setError(null);
+      const res = await client.checkOutAttendance(bookingId, 'Desk Roster check-out');
+      setActionSuccess(
+        `Student checked out (${res.attendedMinutes} min • ${
+          res.completionStatus === 'COMPLETED' ? 'Class Completed' : 'Left Early'
+        }).`
+      );
+      await loadRoster();
+    } catch (err: any) {
+      setError(err.message || 'Failed to check out student');
+    }
+  };
+
+  const handleCompleteSession = async () => {
+    try {
+      setCompletingSession(true);
+      setError(null);
+      const res = await client.completeSessionAttendance(sessionId);
+      setActionSuccess(
+        res.completedCount > 0
+          ? `Completed full schedule for ${res.completedCount} checked-in student(s).`
+          : 'No in-progress students waiting for completion.'
+      );
+      await loadRoster();
+    } catch (err: any) {
+      setError(err.message || 'Failed to complete session attendance');
+    } finally {
+      setCompletingSession(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="container mx-auto max-w-7xl px-4 py-12 text-center text-stone-500">
@@ -273,7 +314,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   const isFull = roster.availableCapacity <= 0;
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="w-full py-2 sm:py-4">
       {/* Breadcrumb */}
       <div className="mb-4">
         <Link href="/classes/schedule" className="text-xs font-semibold text-emerald-700 hover:underline">
@@ -308,13 +349,27 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       {/* Session Header Card */}
       <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-center">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold tracking-tight text-stone-900">
               {roster.className} Roster & Check-In
             </h1>
             <Badge variant={roster.status === 'SCHEDULED' ? 'success' : 'outline'}>
               {roster.status}
             </Badge>
+            <Badge
+              variant={
+                roster.deliveryMode === 'ONLINE'
+                  ? 'success'
+                  : roster.deliveryMode === 'HYBRID'
+                  ? 'warning'
+                  : 'outline'
+              }
+            >
+              {roster.deliveryMode || 'OFFLINE'}
+            </Badge>
+            {roster.dropInPrice != null && roster.dropInPrice > 0 && (
+              <Badge variant="outline">Drop-In ₹{roster.dropInPrice}</Badge>
+            )}
           </div>
           <p className="mt-1 text-sm text-stone-600">
             {new Date(roster.startTimestamp).toLocaleDateString(undefined, {
@@ -335,23 +390,26 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
             })}{' '}
             • 📍 {roster.roomName} ({roster.branchName}) • 🧘 {roster.instructorName}
           </p>
-          {roster.meetingUrl && !editingMeetingUrl && (
+          {(roster.liveRoomUrl || roster.meetingUrl) && roster.deliveryMode !== 'OFFLINE' && !editingMeetingUrl && (
             <p className="mt-1 text-xs text-emerald-700">
-              📹 Live Video Link:{' '}
-              <a
-                href={roster.meetingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline font-medium"
-              >
-                {roster.meetingUrl}
-              </a>
+              📹 Live Room:{' '}
+              <Link href={`/live/${sessionId}`} className="underline font-semibold mr-2">
+                Open In-Platform Classroom
+              </Link>
+              <span className="text-stone-400">
+                ({roster.liveRoomUrl || roster.meetingUrl})
+              </span>
             </p>
           )}
         </div>
 
         {canManage && (
           <div className="flex flex-wrap items-center gap-2">
+            {roster.deliveryMode !== 'OFFLINE' && (
+              <Link href={`/live/${sessionId}`}>
+                <Button variant="outline">🎥 Live Classroom</Button>
+              </Link>
+            )}
             <Button
               variant="outline"
               onClick={() => setEditingMeetingUrl((prev) => !prev)}
@@ -362,6 +420,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
               <Button
                 onClick={() => {
                   setIsWaitlistMode(false);
+                  setBookingMode(roster.deliveryMode === 'ONLINE' ? 'ONLINE' : 'OFFLINE');
                   setShowBookModal(true);
                 }}
               >
@@ -519,6 +578,18 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                   : `Missed (${roster.trackingSummary?.missedCount ?? 0})`}
               </button>
             ))}
+            {canManage && (roster.trackingSummary?.inProgressCount ?? 0) > 0 && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={handleCompleteSession}
+                disabled={completingSession}
+              >
+                {completingSession
+                  ? 'Completing...'
+                  : `Complete Class (${roster.trackingSummary?.inProgressCount})`}
+              </Button>
+            )}
             {canManage && (roster.trackingSummary?.pendingCount ?? 0) > 0 && (
               <Button
                 size="sm"
@@ -603,23 +674,38 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <Badge
-                              variant={
-                                isAttended
-                                  ? 'success'
-                                  : isCancelled
-                                  ? 'outline'
-                                  : isNoShow || isLateCancel || isComputedMissed
-                                  ? 'destructive'
-                                  : 'default'
-                              }
-                            >
-                              {isAttended
-                                ? 'ATTEMPTED ✓'
-                                : isComputedMissed && b.status === 'BOOKED'
-                                ? 'MISSED (Unchecked)'
-                                : b.status}
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant={
+                                  b.completionStatus === 'IN_PROGRESS'
+                                    ? 'warning'
+                                    : b.completionStatus === 'LEFT_EARLY'
+                                    ? 'outline'
+                                    : isAttended
+                                    ? 'success'
+                                    : isCancelled
+                                    ? 'outline'
+                                    : isNoShow || isLateCancel || isComputedMissed
+                                    ? 'destructive'
+                                    : 'default'
+                                }
+                              >
+                                {b.completionStatus === 'IN_PROGRESS'
+                                  ? 'IN CLASS (Check-Out Due)'
+                                  : b.completionStatus === 'LEFT_EARLY'
+                                  ? 'LEFT EARLY'
+                                  : isAttended
+                                  ? 'COMPLETED ✓'
+                                  : isComputedMissed && b.status === 'BOOKED'
+                                  ? 'MISSED (Unchecked)'
+                                  : b.status}
+                              </Badge>
+                              {b.attendanceMode && (
+                                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">
+                                  {b.attendanceMode}
+                                </span>
+                              )}
+                            </div>
                             {b.missReason && (
                               <div className="text-[11px] text-rose-600 mt-0.5">
                                 {b.missReason}
@@ -633,14 +719,26 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                           </td>
                           <td className="px-4 py-3 text-xs text-stone-600">
                             {b.checkedInAt ? (
-                              <div>
-                                <span className="font-semibold text-stone-800">
-                                  {new Date(b.checkedInAt).toLocaleTimeString([], {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </span>{' '}
-                                <span className="text-stone-400">by {b.checkedInByUserName || 'Staff'}</span>
+                              <div className="space-y-0.5">
+                                <div>
+                                  <span className="font-semibold text-stone-800">
+                                    In {new Date(b.checkedInAt).toLocaleTimeString([], {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>{' '}
+                                  <span className="text-stone-400">by {b.checkedInByUserName || 'Staff'}</span>
+                                </div>
+                                {b.checkedOutAt && (
+                                  <div className="text-stone-600">
+                                    Out{' '}
+                                    {new Date(b.checkedOutAt).toLocaleTimeString([], {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}{' '}
+                                    • {b.attendedMinutes ?? 0} min
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               <span className="text-stone-400">Not checked in</span>
@@ -658,13 +756,24 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                       ✓ Check In
                                     </Button>
                                   ) : (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => handleMarkAttendance(b.id, 'BOOKED')}
-                                    >
-                                      Revert
-                                    </Button>
+                                    <>
+                                      {b.completionStatus === 'IN_PROGRESS' && (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => handleCheckOut(b.id)}
+                                        >
+                                          Check Out
+                                        </Button>
+                                      )}
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => handleMarkAttendance(b.id, 'BOOKED')}
+                                      >
+                                        Revert
+                                      </Button>
+                                    </>
                                   )}
                                   {b.joinToken && (
                                     <>
@@ -886,6 +995,30 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                   </div>
                 )}
               </div>
+
+              {roster?.deliveryMode === 'HYBRID' && !isWaitlistMode && (
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">
+                    Attendance Mode *
+                  </label>
+                  <div className="mt-1 grid grid-cols-2 gap-2">
+                    {(['OFFLINE', 'ONLINE'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setBookingMode(m)}
+                        className={`rounded-md border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                          bookingMode === m
+                            ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                            : 'border-stone-200 bg-white text-stone-600'
+                        }`}
+                      >
+                        {m === 'OFFLINE' ? '🏢 Studio (Check-In/Out)' : '🎥 Online (Live Room)'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-stone-700">

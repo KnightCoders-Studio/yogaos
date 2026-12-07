@@ -348,6 +348,7 @@ model Student {
   billingAddress           Json?
   billingStateCode         String?
   hasHealthAlert           Boolean       @default(false)
+  portalPinHash            String?
   createdAt                DateTime      @default(now())
   updatedAt                DateTime      @updatedAt
   deletedAt                DateTime?
@@ -482,17 +483,31 @@ model Lead {
   @@index([tenantId, followUpDate])
 }
 
+enum DeliveryMode {
+  OFFLINE
+  ONLINE
+  HYBRID
+}
+
+enum AttendanceCompletionStatus {
+  IN_PROGRESS
+  COMPLETED
+  LEFT_EARLY
+}
+
 model ClassType {
-  id                  String     @id @default(uuid())
+  id                  String       @id @default(uuid())
   tenantId            String
   name                String
   description         String?
-  category            String     @default("Hatha")
-  level               ClassLevel @default(ALL_LEVELS)
-  defaultDurationMins Int        @default(60)
-  defaultCapacity     Int        @default(20)
+  category            String       @default("Hatha")
+  level               ClassLevel   @default(ALL_LEVELS)
+  defaultDurationMins Int          @default(60)
+  defaultCapacity     Int          @default(20)
+  deliveryMode        DeliveryMode @default(OFFLINE)
+  dropInPrice         Decimal?     @db.Decimal(10, 2)
   intensity           String?
-  isActive            Boolean    @default(true)
+  isActive            Boolean      @default(true)
   createdAt           DateTime   @default(now())
   updatedAt           DateTime   @updatedAt
   deletedAt           DateTime?
@@ -585,6 +600,9 @@ model ClassBatch {
   description         String?
   scheduleType        BatchScheduleType @default(RECURRING_WEEKLY)
   status              BatchStatus       @default(DRAFT)
+  deliveryMode        DeliveryMode      @default(OFFLINE)
+  dropInPrice         Decimal?          @db.Decimal(10, 2)
+  meetingUrl          String?
   startDate           DateTime
   endDate             DateTime?
   capacity            Int
@@ -622,6 +640,8 @@ model ClassSessionInstance {
   endTimestamp              DateTime
   capacity                  Int
   status                    SessionStatus @default(SCHEDULED)
+  deliveryMode              DeliveryMode  @default(OFFLINE)
+  dropInPrice               Decimal?      @db.Decimal(10, 2)
   attachedSequenceVersionId String?
   meetingUrl                String?
   cancellationReason        String?
@@ -687,6 +707,7 @@ model Booking {
   studentId            String
   joinToken            String        @unique @default(uuid())
   status               BookingStatus @default(BOOKED)
+  attendanceMode       DeliveryMode  @default(OFFLINE)
   source               BookingSource @default(FRONT_DESK)
   bookedAt             DateTime      @default(now())
   cancelledAt          DateTime?
@@ -736,15 +757,20 @@ model WaitlistEntry {
 }
 
 model AttendanceRecord {
-  id                String        @id @default(uuid())
+  id                String                     @id @default(uuid())
   tenantId          String
-  bookingId         String        @unique
-  checkedInAt       DateTime      @default(now())
+  bookingId         String                     @unique
+  attendanceMode    DeliveryMode               @default(OFFLINE)
+  checkedInAt       DateTime                   @default(now())
+  checkedOutAt      DateTime?
+  lastHeartbeatAt   DateTime?
+  attendedMinutes   Int                        @default(0)
+  completionStatus  AttendanceCompletionStatus @default(IN_PROGRESS)
   checkedInByUserId String
-  checkInMethod     CheckInMethod @default(FRONT_DESK_ROSTER)
+  checkInMethod     CheckInMethod              @default(FRONT_DESK_ROSTER)
   notes             String?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
 
   organization    Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   booking         Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
@@ -802,6 +828,7 @@ model MembershipPlan {
   organization Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   homeBranch   Branch?             @relation(fields: [homeBranchId], references: [id], onDelete: SetNull)
   memberships  StudentMembership[]
+  invoices     TaxInvoice[]
 
   @@index([tenantId, isActive])
   @@index([tenantId, planType])
@@ -922,6 +949,7 @@ model TaxInvoice {
   branchId            String?
   studentId           String
   studentMembershipId String?
+  membershipPlanId    String?
   invoiceNumber       String
   fiscalYear          String
   sequenceNumber      Int
@@ -957,6 +985,7 @@ model TaxInvoice {
   branch            Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
   student           Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
   studentMembership StudentMembership?   @relation(fields: [studentMembershipId], references: [id], onDelete: SetNull)
+  membershipPlan    MembershipPlan?      @relation(fields: [membershipPlanId], references: [id], onDelete: SetNull)
   lineItems         InvoiceLineItem[]
   payments          PaymentTransaction[]
   creditNotes       CreditNote[]
