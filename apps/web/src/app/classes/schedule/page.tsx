@@ -29,6 +29,11 @@ export default function ScheduleCalendarPage() {
 
   const [viewMode, setViewMode] = useState<'week' | 'day'>('week');
   const [selectedDayOffset, setSelectedDayOffset] = useState<number>(0);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Filters
   const [sessions, setSessions] = useState<SessionDetails[]>([]);
@@ -242,6 +247,14 @@ export default function ScheduleCalendarPage() {
     if (!sessionsByDate[key]) sessionsByDate[key] = [];
     sessionsByDate[key].push(s);
   });
+
+  if (!mounted) {
+    return (
+      <div className="w-full py-8 text-center text-sm text-stone-500">
+        Loading schedule calendar...
+      </div>
+    );
+  }
 
   return (
     <div className="w-full py-2 sm:py-4">

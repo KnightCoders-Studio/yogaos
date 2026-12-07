@@ -37,6 +37,9 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      localStorage.removeItem('yogaos_student_token');
+      localStorage.removeItem('yogaos_student_profile');
+      window.dispatchEvent(new Event('yogaos-student-auth-changed'));
       const session = await login(email, password);
       if (session.activeRole === 'INSTRUCTOR') {
         router.push('/instructor');

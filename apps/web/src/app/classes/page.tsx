@@ -342,30 +342,31 @@ export default function ClassesAndBatchesPage() {
       )}
 
       {/* Tabs */}
-      <div className="mb-6 flex border-b border-stone-200">
+      <div className="mb-6 flex border-b border-stone-200 dark:border-stone-800">
         <button
           onClick={() => setActiveTab('types')}
-          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-colors ${
+          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all duration-150 cursor-pointer active:scale-[0.98] ${
             activeTab === 'types'
-              ? 'border-emerald-600 text-emerald-700'
-              : 'border-transparent text-stone-500 hover:text-stone-700'
+              ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+              : 'border-transparent text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200'
           }`}
         >
-          Class Types & Programs ({classTypes.length})
+          Class Types &amp; Programs ({classTypes.length})
         </button>
         <button
           onClick={() => setActiveTab('batches')}
-          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-colors ${
+          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all duration-150 cursor-pointer active:scale-[0.98] ${
             activeTab === 'batches'
-              ? 'border-emerald-600 text-emerald-700'
-              : 'border-transparent text-stone-500 hover:text-stone-700'
+              ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
+              : 'border-transparent text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200'
           }`}
         >
-          Batches & Class Groups ({batches.length})
+          Batches &amp; Class Groups ({batches.length})
         </button>
       </div>
 
       {/* TAB 1: Class Types */}
+      <div key={activeTab} className="animate-section-enter">
       {activeTab === 'types' && (
         <div>
           {/* Filters */}
@@ -633,6 +634,7 @@ export default function ClassesAndBatchesPage() {
           </Card>
         </div>
       )}
+      </div>
 
       {/* CREATE CLASS TYPE MODAL */}
       {showTypeModal && (

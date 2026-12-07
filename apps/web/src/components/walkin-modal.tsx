@@ -151,35 +151,46 @@ export function WalkInModal({ open, onClose, onSuccess, defaultSessionId }: Walk
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-stone-100 pb-3 mb-4">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[1px]"
+    >
+      <div className="w-full max-w-lg rounded-xl border border-stone-200 bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto dark:border-stone-800 dark:bg-stone-900">
+        <div className="flex items-center justify-between border-b border-stone-100 pb-3 mb-4 dark:border-stone-800">
           <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
               <Zap className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-base font-bold text-stone-900">60-Second Walk-In Desk</h2>
-              <p className="text-xs text-stone-500">Register or pick student, book class &amp; check in.</p>
+              <h2 className="text-base font-bold text-stone-900 dark:text-stone-100">60-Second Walk-In Desk</h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">Register or pick student, book class &amp; check in.</p>
             </div>
           </div>
-          <button onClick={onClose} className="text-stone-400 hover:text-stone-700">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-stone-800 dark:hover:text-stone-200 cursor-pointer"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
+          <div className="animate-fade-in mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
             {error}
           </div>
         )}
 
-        <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg bg-stone-100 p-1">
+        <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg bg-stone-100 p-1 dark:bg-stone-800">
           <button
             type="button"
             onClick={() => setMode('new')}
-            className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
-              mode === 'new' ? 'bg-white text-emerald-800 shadow-xs' : 'text-stone-600'
+            className={`rounded-md py-1.5 text-xs font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+              mode === 'new'
+                ? 'bg-white text-emerald-800 shadow-xs dark:bg-stone-900 dark:text-emerald-300'
+                : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
             New Walk-In Student
@@ -187,8 +198,10 @@ export function WalkInModal({ open, onClose, onSuccess, defaultSessionId }: Walk
           <button
             type="button"
             onClick={() => setMode('existing')}
-            className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
-              mode === 'existing' ? 'bg-white text-emerald-800 shadow-xs' : 'text-stone-600'
+            className={`rounded-md py-1.5 text-xs font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer ${
+              mode === 'existing'
+                ? 'bg-white text-emerald-800 shadow-xs dark:bg-stone-900 dark:text-emerald-300'
+                : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200'
             }`}
           >
             Existing Student

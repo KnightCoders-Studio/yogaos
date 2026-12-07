@@ -261,6 +261,50 @@ export default function DashboardPage() {
 
       {activeOrg ? (
         <>
+          {/* Quick 1-Click Studio Shortcuts */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 p-2.5 dark:border-stone-800 dark:bg-stone-900/70">
+            <span className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+              Quick Actions:
+            </span>
+            <Link href="/classes/schedule">
+              <Button variant="primary" size="sm" className="h-8 text-xs">
+                + Schedule Class
+              </Button>
+            </Link>
+            <Link href="/bookings">
+              <Button variant="outline" size="sm" className="h-8 text-xs">
+                Bookings &amp; Walk-In
+              </Button>
+            </Link>
+            <Link href="/students">
+              <Button variant="outline" size="sm" className="h-8 text-xs">
+                Students
+              </Button>
+            </Link>
+            <Link href="/teachers">
+              <Button variant="outline" size="sm" className="h-8 text-xs">
+                Teachers
+              </Button>
+            </Link>
+            <Link href="/memberships/plans">
+              <Button variant="outline" size="sm" className="h-8 text-xs">
+                Plans &amp; Pricing
+              </Button>
+            </Link>
+            <Link href="/payroll">
+              <Button variant="outline" size="sm" className="h-8 text-xs">
+                Payroll &amp; Fees
+              </Button>
+            </Link>
+            {isOwnerOrManager && (
+              <Link href="/settings">
+                <Button variant="outline" size="sm" className="h-8 text-xs">
+                  Branches, Rooms &amp; Team
+                </Button>
+              </Link>
+            )}
+          </div>
+
           {branchesLoaded && branches.length === 0 && isOwnerOrManager && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs sm:text-sm text-amber-900">
               <div>

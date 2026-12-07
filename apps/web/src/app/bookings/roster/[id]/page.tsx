@@ -44,6 +44,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   const [rosterFilter, setRosterFilter] = useState<'ALL' | 'ATTEMPTED' | 'PENDING' | 'MISSED'>('ALL');
   const [finalizingMissed, setFinalizingMissed] = useState(false);
   const [completingSession, setCompletingSession] = useState(false);
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -55,10 +56,10 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
     activeRole === 'RECEPTIONIST' ||
     activeRole === 'INSTRUCTOR';
 
-  const loadRoster = async () => {
+  const loadRoster = async (silent = false) => {
     if (!activeTenantId || !sessionId) return;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const data = await client.getSessionRoster(sessionId);
       setRoster(data);
@@ -66,7 +67,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
     } catch (err: any) {
       setError(err.message || 'Failed to load session roster');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -149,16 +150,35 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
     bookingId: string,
     status: 'ATTENDED' | 'NO_SHOW' | 'LATE_CANCEL' | 'BOOKED'
   ) => {
+    const prevRoster = roster;
+    setError(null);
+    setBusyBookingId(bookingId);
+    if (prevRoster) {
+      setRoster({
+        ...prevRoster,
+        bookings: prevRoster.bookings.map((b) =>
+          b.id === bookingId
+            ? {
+                ...b,
+                status,
+                checkedInAt: status === 'ATTENDED' ? new Date().toISOString() : status === 'BOOKED' ? null : b.checkedInAt,
+              }
+            : b
+        ),
+      });
+    }
     try {
-      setError(null);
       await client.markAttendance(bookingId, {
         status,
         checkInMethod: 'FRONT_DESK_ROSTER',
       });
       setActionSuccess(`Attendance status updated to ${status}.`);
-      await loadRoster();
+      void loadRoster(true);
     } catch (err: any) {
+      setRoster(prevRoster);
       setError(err.message || 'Failed to update attendance');
+    } finally {
+      setBusyBookingId(null);
     }
   };
 
@@ -260,6 +280,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   };
 
   const handleCheckOut = async (bookingId: string) => {
+    setBusyBookingId(bookingId);
     try {
       setError(null);
       const res = await client.checkOutAttendance(bookingId, 'Desk Roster check-out');
@@ -268,9 +289,11 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
           res.completionStatus === 'COMPLETED' ? 'Class Completed' : 'Left Early'
         }).`
       );
-      await loadRoster();
+      await loadRoster(true);
     } catch (err: any) {
       setError(err.message || 'Failed to check out student');
+    } finally {
+      setBusyBookingId(null);
     }
   };
 
@@ -751,6 +774,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                   {!isAttended ? (
                                     <Button
                                       size="sm"
+                                      disabled={busyBookingId === b.id}
                                       onClick={() => handleMarkAttendance(b.id, 'ATTENDED')}
                                     >
                                       ✓ Check In
@@ -761,6 +785,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                         <Button
                                           size="sm"
                                           variant="outline"
+                                          disabled={busyBookingId === b.id}
                                           onClick={() => handleCheckOut(b.id)}
                                         >
                                           Check Out
@@ -769,6 +794,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                       <Button
                                         size="sm"
                                         variant="outline"
+                                        disabled={busyBookingId === b.id}
                                         onClick={() => handleMarkAttendance(b.id, 'BOOKED')}
                                       >
                                         Revert
@@ -780,7 +806,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                       <button
                                         type="button"
                                         onClick={() => handleCopyJoinLink(b)}
-                                        className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                        className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition-all duration-150 active:scale-[0.97] cursor-pointer"
                                         title="Copy student magic join link (no login required)"
                                       >
                                         {copiedBookingId === b.id ? 'Copied ✓' : 'Copy Join Link'}
@@ -788,7 +814,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                       <Link
                                         href={`/join/${b.joinToken}`}
                                         target="_blank"
-                                        className="rounded border border-stone-200 px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                                        className="rounded border border-stone-200 px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800 transition-all duration-150 active:scale-[0.97]"
                                         title="Open student join pass"
                                       >
                                         Open ↗
@@ -798,20 +824,23 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                   {!isAttended && (
                                     <>
                                       <button
+                                        disabled={busyBookingId === b.id}
                                         onClick={() => handleMarkAttendance(b.id, 'NO_SHOW')}
-                                        className="rounded px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                                        className="rounded px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800 transition-all duration-150 active:scale-[0.97] cursor-pointer disabled:opacity-50"
                                       >
                                         No-Show
                                       </button>
                                       <button
+                                        disabled={busyBookingId === b.id}
                                         onClick={() => handleMarkAttendance(b.id, 'LATE_CANCEL')}
-                                        className="rounded px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100"
+                                        className="rounded px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800 transition-all duration-150 active:scale-[0.97] cursor-pointer disabled:opacity-50"
                                       >
                                         Late Cancel
                                       </button>
                                       <button
+                                        disabled={busyBookingId === b.id}
                                         onClick={() => setCancelBookingItem(b)}
-                                        className="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                                        className="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 transition-all duration-150 active:scale-[0.97] cursor-pointer disabled:opacity-50"
                                       >
                                         Cancel
                                       </button>

@@ -84,7 +84,11 @@ export function NavHeader() {
     setPortalSection(id);
     setDrawerOpen(false);
     window.dispatchEvent(new CustomEvent('yogaos-portal-section', { detail: id }));
-    router.push(href);
+    if (pathname === '/portal' && typeof window !== 'undefined') {
+      window.history.pushState({}, '', href);
+    } else {
+      router.push(href);
+    }
   };
 
   useEffect(() => {
@@ -140,20 +144,17 @@ export function NavHeader() {
     };
   }, [pathname]);
 
-  const handleStudentSignOut = async () => {
+  const handleStudentSignOut = () => {
     const tok = localStorage.getItem('yogaos_student_token');
-    if (tok) {
-      try {
-        await getApiClient().logoutStudentPortal(tok);
-      } catch {
-        // ignore
-      }
-    }
     localStorage.removeItem('yogaos_student_token');
     localStorage.removeItem('yogaos_student_profile');
     setStudentSession(null);
+    setDrawerOpen(false);
     window.dispatchEvent(new Event('yogaos-student-auth-changed'));
     router.push('/login');
+    if (tok) {
+      void getApiClient().logoutStudentPortal(tok).catch(() => {});
+    }
   };
 
   const isStudentView =
@@ -254,6 +255,36 @@ export function NavHeader() {
   const toggleSection = (id: string) => {
     setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  const staffQuickLinks = useMemo(() => {
+    if (activeRole === 'INSTRUCTOR') {
+      return [
+        { label: 'Instructor Hub', href: '/instructor', icon: Award },
+        { label: 'Schedule', href: '/classes/schedule', icon: Calendar },
+        { label: 'Classes', href: '/classes', icon: BookOpen },
+        { label: 'Sequences', href: '/sequences', icon: Layers },
+        { label: 'Asana Library', href: '/asana-library', icon: Sparkles },
+      ];
+    }
+    const links = [
+      { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+      { label: 'Schedule', href: '/classes/schedule', icon: Calendar },
+      { label: 'Classes', href: '/classes', icon: BookOpen },
+      { label: 'Bookings', href: '/bookings', icon: ClipboardCheck },
+      { label: 'Students', href: '/students', icon: Users },
+      { label: 'Teachers', href: '/teachers', icon: UserCheck },
+    ];
+    if (activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'RECEPTIONIST') {
+      links.push(
+        { label: 'Plans', href: '/memberships/plans', icon: CreditCard },
+        { label: 'Payroll & Fees', href: '/payroll', icon: Wallet }
+      );
+    }
+    if (isOwnerOrManager) {
+      links.push({ label: 'Settings', href: '/settings', icon: Settings });
+    }
+    return links;
+  }, [activeRole, isOwnerOrManager]);
 
   return (
     <>
@@ -400,6 +431,53 @@ export function NavHeader() {
             )}
           </div>
         </div>
+
+        {/* Simple 1-Click Quick Navigation Bar (no hunting inside menus) */}
+        {(isStudentView && studentSession) || user ? (
+          <nav
+            aria-label="Quick Navigation"
+            className="flex items-center gap-1.5 overflow-x-auto border-t border-stone-200/80 bg-stone-50/75 px-3 py-1.5 sm:px-6 lg:px-8 dark:border-stone-800/80 dark:bg-stone-950/60"
+          >
+            {isStudentView && studentSession
+              ? studentNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname === '/portal' && portalSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateStudentSection(item.id, item.href)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.97] cursor-pointer ${
+                        active
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-stone-600 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })
+              : staffQuickLinks.map((item) => {
+                  const Icon = item.icon;
+                  const active = isRouteActive(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 active:scale-[0.97] ${
+                        active
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-stone-600 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+          </nav>
+        ) : null}
       </header>
 
       {/* Left Slide-Over Navigation Drawer (Staff Collapsible Submenus OR Student Menu) */}
@@ -411,14 +489,14 @@ export function NavHeader() {
           {/* Backdrop */}
           <div
             onClick={() => setDrawerOpen(false)}
-            className={`fixed inset-0 bg-black/45 backdrop-blur-[1px] transition-opacity duration-300 ease-out ${
+            className={`fixed inset-0 bg-black/45 backdrop-blur-[1px] transition-opacity duration-200 ease-out ${
               drawerOpen ? 'opacity-100' : 'opacity-0'
             }`}
           />
 
           {/* Sliding Panel from Left */}
           <aside
-            className={`fixed inset-y-0 left-0 flex w-72 sm:w-80 flex-col border-r border-stone-200 bg-white shadow-2xl transform transition-transform duration-300 ease-out dark:border-stone-800 dark:bg-stone-900 ${
+            className={`fixed inset-y-0 left-0 flex w-72 sm:w-80 flex-col border-r border-stone-200 bg-white shadow-2xl transform transition-transform duration-200 ease-out dark:border-stone-800 dark:bg-stone-900 ${
               drawerOpen ? 'translate-x-0' : '-translate-x-full'
             }`}
           >
@@ -644,7 +722,8 @@ export function NavHeader() {
                   size="sm"
                   onClick={() => {
                     setDrawerOpen(false);
-                    logout();
+                    void logout();
+                    router.push('/login');
                   }}
                   className="text-xs text-red-600 dark:text-red-400 shrink-0"
                 >

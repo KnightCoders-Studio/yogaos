@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
@@ -13,6 +14,8 @@ export default function StudioSettingsPage() {
   const [rooms, setRooms] = useState<RoomDetails[]>([]);
   const [members, setMembers] = useState<OrganizationMemberDetails[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [activeTab, setActiveTab] = useState<'all' | 'profile' | 'branches' | 'rooms' | 'team'>('all');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,10 +65,10 @@ export default function StudioSettingsPage() {
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
 
-  const loadData = async () => {
+  const loadData = async (silent = false) => {
     if (!activeTenantId) return;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [studioData, branchList, roomList, memberList] = await Promise.all([
         client.getOrganizationSettings(),
         client.getBranches(),
@@ -90,7 +93,7 @@ export default function StudioSettingsPage() {
     } catch (err: any) {
       setError(err.message || 'Failed to load studio details');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -101,6 +104,7 @@ export default function StudioSettingsPage() {
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      setSavingSettings(true);
       setMessage(null);
       setError(null);
       await client.updateOrganizationSettings({
@@ -112,9 +116,11 @@ export default function StudioSettingsPage() {
         currency,
       });
       setMessage('Studio profile and settings successfully updated');
-      loadData();
+      void loadData(true);
     } catch (err: any) {
       setError(err.message || 'Failed to update studio settings');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -268,88 +274,168 @@ export default function StudioSettingsPage() {
   }
 
   return (
-    <div className="w-full py-2 sm:py-4">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900">Studio & Infrastructure Settings</h1>
-        <p className="text-sm text-stone-500">Configure studio legal profile, physical branches, and practice rooms.</p>
+    <div className="w-full py-2 sm:py-4 space-y-6">
+      {/* Top Action Header */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            Studio &amp; Infrastructure Settings
+          </h1>
+          <p className="text-sm text-stone-500 dark:text-stone-400">
+            Manage studio profile, physical branches, shala rooms, and teachers/staff in one place.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" size="sm" onClick={() => setShowBranchModal(true)}>
+            + New Branch
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => setShowRoomModal(true)}
+            disabled={branches.length === 0}
+          >
+            + Add Room
+          </Button>
+          <Button variant="primary" size="sm" onClick={() => setShowProvisionModal(true)}>
+            + Add Teacher / Staff
+          </Button>
+          <Link href="/teachers">
+            <Button variant="outline" size="sm">
+              Teachers Directory →
+            </Button>
+          </Link>
+          <Link href="/classes">
+            <Button variant="outline" size="sm">
+              Classes &amp; Batches →
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Simple Section Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900/80">
+        {[
+          { id: 'all', label: 'All Overview' },
+          { id: 'profile', label: 'Studio Profile' },
+          { id: 'branches', label: `Branches (${branches.length})` },
+          { id: 'rooms', label: `Rooms & Shalas (${rooms.length})` },
+          { id: 'team', label: `Team & Staff (${members.length})` },
+        ].map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] cursor-pointer ${
+                active
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-stone-600 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {message && (
-        <div className="mb-6 rounded-md bg-emerald-50 p-4 text-sm text-emerald-800 border border-emerald-200">
-          {message}
+        <div className="animate-fade-in flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <span>{message}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            className="rounded px-2 py-0.5 font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
+          >
+            ×
+          </button>
         </div>
       )}
 
       {error && (
-        <div className="mb-6 rounded-md bg-rose-50 p-4 text-sm text-rose-800 border border-rose-200">
-          {error}
+        <div className="animate-fade-in flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="rounded px-2 py-0.5 font-bold hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-pointer"
+          >
+            ×
+          </button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-        {/* Left Column: Organization Profile */}
-        <div className="lg:col-span-1">
+      <div
+        key={activeTab}
+        className={`animate-section-enter grid grid-cols-1 gap-6 ${
+          activeTab === 'all' ? 'lg:grid-cols-2' : 'max-w-3xl'
+        }`}
+      >
+        {/* Studio Profile */}
+        {(activeTab === 'all' || activeTab === 'profile') && (
           <Card>
             <CardHeader>
-              <CardTitle>Studio Profile</CardTitle>
+              <CardTitle className="text-lg">Studio Profile</CardTitle>
               <CardDescription>Legal entity, taxation and locale configuration.</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSaveSettings} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Studio Brand Name</label>
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Studio Brand Name</label>
                   <input
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     required
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className="mt-1 block w-full rounded-md border border-stone-300 px-3 py-2 text-sm dark:border-stone-700"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Legal Entity Name</label>
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Legal Entity Name</label>
                   <input
                     type="text"
                     value={legalEntityName}
                     onChange={(e) => setLegalEntityName(e.target.value)}
                     placeholder="e.g. Shanti Yoga Private Limited"
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className="mt-1 block w-full rounded-md border border-stone-300 px-3 py-2 text-sm dark:border-stone-700"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-stone-700">GSTIN (Optional)</label>
+                    <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">GSTIN (Optional)</label>
                     <input
                       type="text"
                       value={gstin}
                       onChange={(e) => setGstin(e.target.value.toUpperCase())}
                       placeholder="29AAAAA0000A1Z5"
                       maxLength={15}
-                      className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                      className="mt-1 block w-full rounded-md border border-stone-300 px-3 py-2 text-sm dark:border-stone-700"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700">PAN Number</label>
+                    <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">PAN Number</label>
                     <input
                       type="text"
                       value={panNumber}
                       onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
                       placeholder="ABCDE1234F"
                       maxLength={10}
-                      className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                      className="mt-1 block w-full rounded-md border border-stone-300 px-3 py-2 text-sm dark:border-stone-700"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-stone-700">Timezone</label>
+                    <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Timezone</label>
                     <select
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value)}
-                      className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                      className="mt-1 block w-full rounded-md border border-stone-300 px-3 py-2 text-sm dark:border-stone-700"
                     >
                       <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
                       <option value="UTC">UTC</option>
@@ -358,11 +444,11 @@ export default function StudioSettingsPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-stone-700">Currency</label>
+                    <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Currency</label>
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
-                      className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                      className="mt-1 block w-full rounded-md border border-stone-300 px-3 py-2 text-sm dark:border-stone-700"
                     >
                       <option value="INR">INR (₹)</option>
                       <option value="USD">USD ($)</option>
@@ -372,49 +458,48 @@ export default function StudioSettingsPage() {
                   </div>
                 </div>
 
-                <Button type="submit" variant="primary" size="sm" className="w-full">
-                  Save Settings
+                <Button type="submit" variant="primary" size="md" disabled={savingSettings} className="w-full">
+                  {savingSettings ? 'Saving...' : 'Save Studio Settings'}
                 </Button>
               </form>
             </CardContent>
           </Card>
-        </div>
+        )}
 
-        {/* Right Columns: Branches & Rooms */}
-        <div className="lg:col-span-2 space-y-8">
-          {/* Branch Management */}
+        {/* Branch Management */}
+        {(activeTab === 'all' || activeTab === 'branches') && (
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div>
-                <CardTitle>Physical Branches</CardTitle>
-                <CardDescription>Studio locations and contact information.</CardDescription>
+                <CardTitle className="text-lg">Physical Branches</CardTitle>
+                <CardDescription>Studio locations and contact details.</CardDescription>
               </div>
-              <Button variant="primary" size="sm" onClick={() => setShowBranchModal(true)}>
+              <Button variant="outline" size="sm" onClick={() => setShowBranchModal(true)}>
                 + New Branch
               </Button>
             </CardHeader>
             <CardContent>
               {branches.length === 0 ? (
-                <div className="py-8 text-center text-sm text-stone-500">
-                  No branches found. Create your studio's first branch location.
+                <div className="py-8 text-center text-sm text-stone-500 dark:text-stone-400">
+                  No branches found. Click &ldquo;+ New Branch&rdquo; to add your studio location.
                 </div>
               ) : (
-                <div className="divide-y divide-stone-200">
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
                   {branches.map((b) => (
-                    <div key={b.id} className="py-3 flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-stone-900">{b.name}</span>
-                          <span className="text-xs text-stone-500 font-mono">/{b.slug}</span>
+                    <div key={b.id} className="py-3 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-stone-900 dark:text-stone-100">{b.name}</span>
+                          <span className="text-xs text-stone-500 font-mono dark:text-stone-400">/{b.slug}</span>
                           <Badge variant={b.isActive ? 'success' : 'default'}>
                             {b.isActive ? 'Active' : 'Inactive'}
                           </Badge>
                         </div>
-                        <p className="text-xs text-stone-600 mt-1">
+                        <p className="text-xs text-stone-600 mt-1 dark:text-stone-300">
                           {b.streetAddress}, {b.city}, {b.state} - {b.postalCode} (State Code: {b.stateCode})
                         </p>
-                        <p className="text-xs text-stone-500 mt-0.5">
-                          📞 {b.phone} | ✉️ {b.email} | 🏛️ {b.roomCount || 0} Rooms
+                        <p className="text-xs text-stone-500 mt-1 dark:text-stone-400">
+                          📞 {b.phone} • ✉️ {b.email} • 🏛️ {b.roomCount || 0} Rooms
                         </p>
                       </div>
                     </div>
@@ -423,16 +508,18 @@ export default function StudioSettingsPage() {
               )}
             </CardContent>
           </Card>
+        )}
 
-          {/* Room Management */}
+        {/* Room Management */}
+        {(activeTab === 'all' || activeTab === 'rooms') && (
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div>
-                <CardTitle>Practice Rooms & Shalas</CardTitle>
+                <CardTitle className="text-lg">Practice Rooms &amp; Shalas</CardTitle>
                 <CardDescription>Practice halls with mat capacities linked to branches.</CardDescription>
               </div>
               <Button
-                variant="primary"
+                variant="outline"
                 size="sm"
                 onClick={() => setShowRoomModal(true)}
                 disabled={branches.length === 0}
@@ -442,23 +529,23 @@ export default function StudioSettingsPage() {
             </CardHeader>
             <CardContent>
               {rooms.length === 0 ? (
-                <div className="py-8 text-center text-sm text-stone-500">
-                  No rooms created yet. Add a room to schedule yoga batches.
+                <div className="py-8 text-center text-sm text-stone-500 dark:text-stone-400">
+                  No rooms created yet. Click &ldquo;+ Add Room&rdquo; to schedule yoga batches.
                 </div>
               ) : (
-                <div className="divide-y divide-stone-200">
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
                   {rooms.map((r) => (
-                    <div key={r.id} className="py-3 flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium text-stone-900">{r.name}</span>
-                          <span className="text-xs rounded bg-stone-100 px-2 py-0.5 text-stone-700">
+                    <div key={r.id} className="py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-stone-900 dark:text-stone-100">{r.name}</span>
+                          <span className="inline-flex items-center rounded-md border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300">
                             Branch: {r.branchName}
                           </span>
-                          <Badge variant="default">Max {r.maxMatCapacity} Mats</Badge>
+                          <Badge variant="success">Max {r.maxMatCapacity} Mats</Badge>
                         </div>
                         {r.description && (
-                          <p className="text-xs text-stone-500 mt-1">{r.description}</p>
+                          <p className="text-xs text-stone-500 mt-1 dark:text-stone-400">{r.description}</p>
                         )}
                       </div>
                     </div>
@@ -467,15 +554,17 @@ export default function StudioSettingsPage() {
               )}
             </CardContent>
           </Card>
+        )}
 
-          {/* Team & Staff Management */}
+        {/* Team & Staff Management */}
+        {(activeTab === 'all' || activeTab === 'team') && (
           <Card>
             <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
-                <CardTitle>Team &amp; Staff Members</CardTitle>
+                <CardTitle className="text-lg">Team &amp; Staff Members</CardTitle>
                 <CardDescription>Add teachers directly with login credentials or generate an invite link.</CardDescription>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" size="sm" onClick={() => setShowProvisionModal(true)}>
                   + Add Teacher / Staff
                 </Button>
@@ -486,16 +575,16 @@ export default function StudioSettingsPage() {
             </CardHeader>
             <CardContent>
               {members.length === 0 ? (
-                <div className="py-8 text-center text-sm text-stone-500">
+                <div className="py-8 text-center text-sm text-stone-500 dark:text-stone-400">
                   No team members found yet. Invite your instructors or reception staff.
                 </div>
               ) : (
-                <div className="divide-y divide-stone-200">
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
                   {members.map((m) => (
                     <div key={m.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-stone-900 text-sm">{m.user.fullName}</span>
+                          <span className="font-semibold text-stone-900 text-sm dark:text-stone-100">{m.user.fullName}</span>
                           <Badge variant={m.status === 'ACTIVE' ? 'success' : 'warning'}>
                             {m.status}
                           </Badge>
@@ -503,14 +592,14 @@ export default function StudioSettingsPage() {
                             <Badge variant="outline">You</Badge>
                           )}
                         </div>
-                        <p className="text-xs text-stone-500 mt-0.5">{m.user.email}</p>
+                        <p className="text-xs text-stone-500 mt-0.5 dark:text-stone-400">{m.user.email}</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <select
                           value={m.role}
                           disabled={m.userId === user?.id && m.role === 'OWNER'}
                           onChange={(e) => handleChangeMemberRole(m, e.target.value as UserRole)}
-                          className="rounded border border-stone-300 bg-white px-2 py-1 text-xs font-medium"
+                          className="rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-800 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100 cursor-pointer"
                         >
                           <option value="OWNER">OWNER</option>
                           <option value="MANAGER">MANAGER</option>
@@ -532,7 +621,7 @@ export default function StudioSettingsPage() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleRemoveMember(m)}
-                                className="h-7 px-2 text-xs text-red-700 hover:bg-red-50"
+                                className="h-7 px-2 text-xs text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                               >
                                 Remove
                               </Button>
@@ -546,7 +635,7 @@ export default function StudioSettingsPage() {
               )}
             </CardContent>
           </Card>
-        </div>
+        )}
       </div>
 
       {/* Direct Teacher / Staff Provisioning Modal */}

@@ -487,6 +487,7 @@ export default function PayrollAndFeesPage() {
       </div>
 
       {/* TAB 1: TEACHER PAYROLL & RATES */}
+      <div key={activeTab} className="animate-section-enter">
       {activeTab === 'teachers' && (
         <Card>
           <CardHeader>
@@ -834,6 +835,7 @@ export default function PayrollAndFeesPage() {
           </Card>
         </div>
       )}
+      </div>
 
       {/* MODAL 1: SET TEACHER COMPENSATION */}
       {rateTeacher && (

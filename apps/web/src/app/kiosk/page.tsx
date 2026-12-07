@@ -19,9 +19,9 @@ export default function SelfCheckInKioskPage() {
 
   const activeOrg = memberships.find((m) => m.tenantId === activeTenantId);
 
-  const loadBooked = useCallback(async () => {
+  const loadBooked = useCallback(async (silent = false) => {
     if (!activeTenantId || !token) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const client = getApiClient();
@@ -38,7 +38,7 @@ export default function SelfCheckInKioskPage() {
     } catch (err: any) {
       setError(err?.message || 'Unable to load today bookings');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [activeTenantId, token]);
 
@@ -60,7 +60,12 @@ export default function SelfCheckInKioskPage() {
       });
       setCheckedInSuccess(`Namaste, ${booking.studentName}! You are checked in for ${booking.className || 'class'}. Remember to Check Out at the end of class.`);
       setQuery('');
-      await loadBooked();
+      setBookings((prev) =>
+        prev.map((b) =>
+          b.id === booking.id ? { ...b, status: 'ATTENDED', completionStatus: 'IN_PROGRESS' } : b
+        )
+      );
+      void loadBooked(true);
       setTimeout(() => setCheckedInSuccess(null), 5000);
     } catch (err: any) {
       setError(err?.message || 'Check-in failed. Please contact the front desk.');
@@ -82,7 +87,8 @@ export default function SelfCheckInKioskPage() {
         `${booking.studentName} checked out (${res.attendedMinutes} min, status: ${res.completionStatus === 'COMPLETED' ? 'Class Completed' : 'Left Early'}).`
       );
       setQuery('');
-      await loadBooked();
+      setBookings((prev) => prev.filter((b) => b.id !== booking.id));
+      void loadBooked(true);
       setTimeout(() => setCheckedInSuccess(null), 5000);
     } catch (err: any) {
       setError(err?.message || 'Check-out failed. Please contact the front desk.');

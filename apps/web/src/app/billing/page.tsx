@@ -477,6 +477,7 @@ export default function BillingDashboardPage() {
       </div>
 
       {/* Tab: Payments */}
+      <div key={activeTab} className="animate-section-enter">
       {activeTab === 'payments' && (
         <Card>
           <div className="overflow-x-auto">
@@ -1158,6 +1159,7 @@ export default function BillingDashboardPage() {
           </CardContent>
         </Card>
       )}
+      </div>
 
       {/* Record Payment Modal */}
       {showPaymentModal && (

@@ -5,7 +5,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        'rounded-xl border border-stone-200 bg-white text-stone-950 shadow-sm transition-colors duration-200 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-100',
+        'rounded-xl border border-stone-200 bg-white text-stone-950 shadow-sm transition-all duration-200 ease-out dark:border-stone-800 dark:bg-stone-900 dark:text-stone-100',
         className
       )}
       {...props}

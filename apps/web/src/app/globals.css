@@ -14,6 +14,10 @@ html.dark {
   color-scheme: dark;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   color: var(--foreground);
   background-color: var(--background);
@@ -21,6 +25,107 @@ body {
   margin: 0;
   padding: 0;
   transition: background-color 200ms ease, color 200ms ease;
+}
+
+/* Smooth micro-interactions across controls & surfaces */
+button,
+a,
+select,
+input,
+textarea,
+[role="button"] {
+  transition-property: color, background-color, border-color, box-shadow, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+tbody tr {
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sectionEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 180ms ease-out both;
+}
+
+.animate-page-enter {
+  animation: pageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-section-enter {
+  animation: sectionEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth modal entrance across all centered modal dialogs */
+.fixed.inset-0.z-50.flex.items-center.justify-center {
+  animation: backdropFadeIn 160ms ease-out;
+}
+
+.fixed.inset-0.z-50.flex.items-center.justify-center > div,
+.fixed.inset-0.z-50.flex.items-center.justify-center > form {
+  animation: modalPopIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Global Dark Mode surface & form adaptation */
@@ -120,24 +225,32 @@ html.dark .border-emerald-300 {
 }
 
 html.dark .bg-amber-50,
-html.dark .bg-amber-50\/80 {
-  background-color: rgba(120, 53, 15, 0.35);
+html.dark .bg-amber-50\/80,
+html.dark .bg-amber-100 {
+  background-color: rgba(120, 53, 15, 0.38);
 }
 
 html.dark .text-amber-900,
-html.dark .text-amber-800 {
+html.dark .text-amber-800,
+html.dark .text-amber-700 {
   color: #fde68a;
 }
 
-html.dark .border-amber-200 {
+html.dark .border-amber-200,
+html.dark .border-amber-300 {
   border-color: rgba(245, 158, 11, 0.35);
+}
+
+html.dark .bg-emerald-100 {
+  background-color: rgba(6, 78, 59, 0.45);
 }
 
 html.dark .bg-red-50,
 html.dark .bg-red-50\/80,
 html.dark .bg-red-50\/50,
+html.dark .bg-red-100,
 html.dark .bg-rose-50 {
-  background-color: rgba(127, 29, 29, 0.35);
+  background-color: rgba(127, 29, 29, 0.38);
 }
 
 html.dark .text-red-800,
@@ -149,4 +262,16 @@ html.dark .text-rose-800 {
 html.dark .border-red-200,
 html.dark .border-rose-200 {
   border-color: rgba(239, 68, 68, 0.35);
+}
+
+html.dark .bg-sky-50,
+html.dark .bg-blue-50,
+html.dark .bg-indigo-50 {
+  background-color: rgba(12, 74, 110, 0.35);
+}
+
+html.dark .text-sky-800,
+html.dark .text-blue-800,
+html.dark .text-indigo-800 {
+  color: #bae6fd;
 }

@@ -87,19 +87,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    try {
-      await client.logout();
-    } catch (err) {
+    const revokePromise = client.logout().catch((err) => {
       console.warn('Error during logout:', err);
-    } finally {
-      localStorage.removeItem('yogaos_token');
-      localStorage.removeItem('yogaos_tenant_id');
-      setUser(null);
-      setMemberships([]);
-      setActiveTenantId(null);
-      setActiveRole(null);
-      setToken(null);
-    }
+    });
+    localStorage.removeItem('yogaos_token');
+    localStorage.removeItem('yogaos_tenant_id');
+    setUser(null);
+    setMemberships([]);
+    setActiveTenantId(null);
+    setActiveRole(null);
+    setToken(null);
+    void revokePromise;
   };
 
   const switchTenant = async (tenantId: string) => {
