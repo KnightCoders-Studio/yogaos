@@ -496,15 +496,16 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
   });
 
   it('applies date filtering to isolate sessions within requested date boundaries', async () => {
-    // Tomorrow date range
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    const dateStr = tomorrow.toISOString().split('T')[0];
+    // Tomorrow date range aligned to local day matching test session creation
+    const now = new Date();
+    const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+    const tomorrowEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 59, 59, 999);
 
     const dataTomorrow = await dashboardService.getOperationsData(
       tenantA,
       {
-        startDate: `${dateStr}T00:00:00.000Z`,
-        endDate: `${dateStr}T23:59:59.999Z`,
+        startDate: tomorrowStart.toISOString(),
+        endDate: tomorrowEnd.toISOString(),
       },
       ownerUserA
     );

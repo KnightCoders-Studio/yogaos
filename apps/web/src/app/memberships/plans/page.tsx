@@ -5,17 +5,20 @@ import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { ImageIcon, Plus, Sparkles, Upload, X } from 'lucide-react';
 import type {
   MembershipPlanDetails,
   CreateMembershipPlanRequest,
   UpdateMembershipPlanRequest,
   BranchDetails,
+  BatchDetails,
 } from '@yogaos/contracts';
 
 export default function MembershipPlansPage() {
   const { activeTenantId, activeRole, token } = useAuth();
   const [plans, setPlans] = useState<MembershipPlanDetails[]>([]);
   const [branches, setBranches] = useState<BranchDetails[]>([]);
+  const [batches, setBatches] = useState<BatchDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -32,8 +35,8 @@ export default function MembershipPlansPage() {
   // Form state
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [planType, setPlanType] = useState<'TIME_UNLIMITED' | 'CLASS_PACK' | 'SINGLE_DROP_IN'>('CLASS_PACK');
-  const [price, setPrice] = useState<number>(3500);
+  const [planType, setPlanType] = useState<'TIME_UNLIMITED' | 'CLASS_PACK' | 'SINGLE_DROP_IN' | 'COURSE_PACKAGE'>('COURSE_PACKAGE');
+  const [price, setPrice] = useState<number>(2500);
   const [taxRatePercent, setTaxRatePercent] = useState<number>(18);
   const [sacCode, setSacCode] = useState('9992');
   const [validityDays, setValidityDays] = useState<number>(30);
@@ -42,6 +45,13 @@ export default function MembershipPlansPage() {
   const [maxFreezeDays, setMaxFreezeDays] = useState<number>(14);
   const [isMultiBranchValid, setIsMultiBranchValid] = useState(true);
   const [homeBranchId, setHomeBranchId] = useState<string>('');
+  const [batchId, setBatchId] = useState<string>('');
+  const [autoEnrollClasses, setAutoEnrollClasses] = useState(true);
+  const [yogaStyle, setYogaStyle] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [includedYogaTopics, setIncludedYogaTopics] = useState<string[]>([]);
+  const [topicDraft, setTopicDraft] = useState('');
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -54,16 +64,18 @@ export default function MembershipPlansPage() {
     try {
       setLoading(true);
       setError(null);
-      const [plansData, branchesData] = await Promise.all([
+      const [plansData, branchesData, batchesRes] = await Promise.all([
         client.getMembershipPlans({
           planType: filterType !== 'ALL' ? (filterType as any) : undefined,
           isActive: showArchived ? undefined : true,
           search: searchTerm || undefined,
         }),
         client.getBranches().catch(() => []),
+        client.getBatches({ status: 'ACTIVE', limit: 100 }).catch(() => ({ batches: [] })),
       ]);
       setPlans(plansData);
       setBranches(branchesData);
+      setBatches(batchesRes.batches || []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load membership plans');
     } finally {
@@ -80,12 +92,13 @@ export default function MembershipPlansPage() {
     loadData();
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = (presetType: 'COURSE_PACKAGE' | 'CLASS_PACK' = 'COURSE_PACKAGE') => {
     setEditingPlan(null);
-    setName('');
+    const defaultBatch = batches[0];
+    setName(presetType === 'COURSE_PACKAGE' && defaultBatch ? `${defaultBatch.name} (Monthly)` : '');
     setDescription('');
-    setPlanType('CLASS_PACK');
-    setPrice(3500);
+    setPlanType(presetType);
+    setPrice(presetType === 'COURSE_PACKAGE' ? 2500 : 3500);
     setTaxRatePercent(18);
     setSacCode('9992');
     setValidityDays(30);
@@ -94,6 +107,18 @@ export default function MembershipPlansPage() {
     setMaxFreezeDays(14);
     setIsMultiBranchValid(true);
     setHomeBranchId(branches[0]?.id || '');
+    setBatchId(presetType === 'COURSE_PACKAGE' ? defaultBatch?.id || '' : '');
+    setAutoEnrollClasses(presetType === 'COURSE_PACKAGE');
+    setYogaStyle(
+      presetType === 'COURSE_PACKAGE' && defaultBatch ? defaultBatch.classTypeName || 'Hatha Yoga' : ''
+    );
+    setImageUrl('');
+    setIncludedYogaTopics(
+      presetType === 'COURSE_PACKAGE'
+        ? ['Surya Namaskar', 'Pranayama', 'Guided Relaxation']
+        : []
+    );
+    setTopicDraft('');
     setShowCreateModal(true);
   };
 
@@ -111,13 +136,59 @@ export default function MembershipPlansPage() {
     setMaxFreezeDays(plan.maxFreezeDays);
     setIsMultiBranchValid(plan.isMultiBranchValid);
     setHomeBranchId(plan.homeBranchId || '');
+    setBatchId(plan.batchId || '');
+    setAutoEnrollClasses(Boolean(plan.autoEnrollClasses || plan.planType === 'COURSE_PACKAGE'));
+    setYogaStyle(plan.yogaStyle || '');
+    setImageUrl(plan.imageUrl || '');
+    setIncludedYogaTopics(plan.includedYogaTopics || []);
+    setTopicDraft('');
     setShowCreateModal(true);
+  };
+
+  const addYogaTopic = (raw: string) => {
+    const cleaned = raw.trim();
+    if (!cleaned) return;
+    setIncludedYogaTopics((prev) =>
+      prev.some((t) => t.toLowerCase() === cleaned.toLowerCase()) ? prev : [...prev, cleaned]
+    );
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    setError(null);
+    try {
+      const contentBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await client.uploadMediaFile({
+        fileName: file.name,
+        mimeType: file.type || 'image/png',
+        mediaType: 'IMAGE',
+        contentBase64,
+      });
+      setImageUrl(uploaded.url);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to upload package photo');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
   };
 
   const handleSubmitPlan = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       setError(null);
+      const isNoCreditsType = planType === 'TIME_UNLIMITED' || planType === 'COURSE_PACKAGE';
+      if (planType === 'COURSE_PACKAGE' && !batchId) {
+        setError('Please select a Course / Batch for this Monthly Course Package.');
+        return;
+      }
       if (editingPlan) {
         await client.updateMembershipPlan(editingPlan.id, {
           name,
@@ -126,13 +197,18 @@ export default function MembershipPlansPage() {
           taxRatePercent,
           sacCode,
           validityDays,
-          creditCount: planType === 'TIME_UNLIMITED' ? null : creditCount,
+          creditCount: isNoCreditsType ? null : creditCount,
           maxFreezesAllowed,
           maxFreezeDays,
           isMultiBranchValid,
           homeBranchId: homeBranchId || null,
+          batchId: planType === 'COURSE_PACKAGE' ? batchId : null,
+          autoEnrollClasses: planType === 'COURSE_PACKAGE' ? autoEnrollClasses : false,
+          yogaStyle: yogaStyle.trim() || null,
+          imageUrl: imageUrl.trim() || null,
+          includedYogaTopics,
         });
-        setSuccessMsg(`Plan "${name}" updated successfully`);
+        setSuccessMsg(`Package / plan "${name}" updated successfully`);
       } else {
         await client.createMembershipPlan({
           name,
@@ -142,13 +218,18 @@ export default function MembershipPlansPage() {
           taxRatePercent,
           sacCode,
           validityDays,
-          creditCount: planType === 'TIME_UNLIMITED' ? null : creditCount,
+          creditCount: isNoCreditsType ? null : creditCount,
           maxFreezesAllowed,
           maxFreezeDays,
           isMultiBranchValid,
           homeBranchId: homeBranchId || null,
+          batchId: planType === 'COURSE_PACKAGE' ? batchId : null,
+          autoEnrollClasses: planType === 'COURSE_PACKAGE' ? autoEnrollClasses : false,
+          yogaStyle: yogaStyle.trim() || null,
+          imageUrl: imageUrl.trim() || null,
+          includedYogaTopics,
         });
-        setSuccessMsg(`Plan "${name}" created successfully`);
+        setSuccessMsg(`Package / plan "${name}" created successfully`);
       }
       setShowCreateModal(false);
       loadData();
@@ -176,15 +257,22 @@ export default function MembershipPlansPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-900">Membership Plans & Class Passes</h1>
-          <p className="text-sm text-stone-500">
-            Configure unlimited memberships, multi-class packs, drop-in passes, GST rates, and freeze limits.
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            Packages, Plans &amp; Course Pricing
+          </h1>
+          <p className="text-sm text-stone-500 dark:text-stone-400">
+            Create Monthly Course Packages (students pay once &amp; auto-enroll without booking class-by-class), Unlimited passes, or Credit packs.
           </p>
         </div>
         {canManage && (
-          <Button onClick={openCreateModal}>
-            + Create New Plan
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" onClick={() => openCreateModal('COURSE_PACKAGE')}>
+              + New Monthly Course Package
+            </Button>
+            <Button variant="outline" onClick={() => openCreateModal('CLASS_PACK')}>
+              + Credit Pack / Plan
+            </Button>
+          </div>
         )}
       </div>
 
@@ -219,9 +307,10 @@ export default function MembershipPlansPage() {
               <select
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
-                className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
-                <option value="ALL">All Plan Types</option>
+                <option value="ALL">All Packages &amp; Plans</option>
+                <option value="COURSE_PACKAGE">Monthly Course Packages</option>
                 <option value="TIME_UNLIMITED">Unlimited Time-based</option>
                 <option value="CLASS_PACK">Class Packs</option>
                 <option value="SINGLE_DROP_IN">Single Drop-in</option>
@@ -256,8 +345,8 @@ export default function MembershipPlansPage() {
             </p>
             {canManage && (
               <div className="mt-4">
-                <Button size="sm" onClick={openCreateModal}>
-                  Create Plan
+                <Button size="sm" onClick={() => openCreateModal('COURSE_PACKAGE')}>
+                  + Create Monthly Course Package
                 </Button>
               </div>
             )}
@@ -266,19 +355,50 @@ export default function MembershipPlansPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {plans.map((plan) => (
-            <Card key={plan.id} className={!plan.isActive ? 'opacity-70 bg-stone-50' : ''}>
+            <Card key={plan.id} className={`overflow-hidden ${!plan.isActive ? 'opacity-70 bg-stone-50 dark:bg-stone-900/50' : ''}`}>
+              {plan.imageUrl ? (
+                <div className="relative h-40 w-full overflow-hidden border-b border-stone-200 dark:border-stone-800">
+                  <img
+                    src={plan.imageUrl}
+                    alt={plan.name}
+                    className="h-full w-full object-cover"
+                  />
+                  {plan.yogaStyle && (
+                    <span className="absolute bottom-2.5 left-3 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-xs">
+                      <Sparkles className="h-3 w-3 text-emerald-300" />
+                      {plan.yogaStyle}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex h-20 items-center justify-between border-b border-stone-200 bg-gradient-to-r from-emerald-50 via-stone-50 to-amber-50 px-5 dark:border-stone-800 dark:from-emerald-950/50 dark:via-stone-900 dark:to-stone-900">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                    <Sparkles className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>{plan.yogaStyle || plan.classTypeName || 'Yoga Studio Program'}</span>
+                  </div>
+                  {plan.courseLevel && (
+                    <Badge variant="outline" className="text-[10px]">
+                      {plan.courseLevel.replace('_', ' ')}
+                    </Badge>
+                  )}
+                </div>
+              )}
               <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <Badge
                     variant={
-                      plan.planType === 'TIME_UNLIMITED'
+                      plan.planType === 'COURSE_PACKAGE'
+                        ? 'success'
+                        : plan.planType === 'TIME_UNLIMITED'
                         ? 'default'
                         : plan.planType === 'CLASS_PACK'
                         ? 'success'
                         : 'outline'
                     }
                   >
-                    {plan.planType === 'TIME_UNLIMITED'
+                    {plan.planType === 'COURSE_PACKAGE'
+                      ? 'Monthly Course Package'
+                      : plan.planType === 'TIME_UNLIMITED'
                       ? 'Unlimited'
                       : plan.planType === 'CLASS_PACK'
                       ? `${plan.creditCount} Classes Pack`
@@ -287,33 +407,77 @@ export default function MembershipPlansPage() {
                   {!plan.isActive ? (
                     <span className="text-[11px] font-semibold text-stone-500 uppercase">Archived</span>
                   ) : (
-                    <span className="text-[11px] font-semibold text-emerald-700 uppercase">Active</span>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase">Active</span>
                   )}
                 </div>
                 <CardTitle className="text-lg mt-2">{plan.name}</CardTitle>
+                {(plan.instructorName || plan.yogaStyle) && (
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    {plan.yogaStyle ? `Yoga Type: ${plan.yogaStyle}` : ''}
+                    {plan.yogaStyle && plan.instructorName ? ' • ' : ''}
+                    {plan.instructorName ? `Teacher: ${plan.instructorName}` : ''}
+                  </p>
+                )}
                 {plan.description && (
                   <CardDescription className="line-clamp-2">{plan.description}</CardDescription>
                 )}
               </CardHeader>
               <CardContent className="space-y-4 pt-0">
-                <div className="rounded-lg bg-stone-50 p-3 border border-stone-100">
-                  <div className="text-2xl font-bold text-stone-900">
+                <div className="rounded-lg bg-stone-50 p-3 border border-stone-100 dark:bg-stone-800/60 dark:border-stone-800">
+                  <div className="text-2xl font-bold text-stone-900 dark:text-stone-100">
                     ₹{plan.price.toLocaleString('en-IN')}
+                    <span className="text-xs font-normal text-stone-500 ml-1">
+                      / {plan.validityDays} days
+                    </span>
                   </div>
                   <div className="text-[11px] text-stone-500 mt-0.5">
                     +{plan.taxRatePercent}% GST (SAC {plan.sacCode})
                   </div>
                 </div>
 
-                <div className="space-y-2 text-xs text-stone-600">
+                {plan.includedYogaTopics && plan.includedYogaTopics.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">
+                      Yoga Included in Package:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {plan.includedYogaTopics.map((topic) => (
+                        <span
+                          key={topic}
+                          className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        >
+                          {topic}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {plan.planType === 'COURSE_PACKAGE' && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs space-y-1 dark:border-emerald-800/60 dark:bg-emerald-950/35">
+                    <div className="font-semibold text-emerald-900 dark:text-emerald-200">
+                      Course: {plan.batchName || 'Linked Batch'}
+                    </div>
+                    {plan.batchScheduleLabel && (
+                      <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                        {plan.batchScheduleLabel}
+                      </div>
+                    )}
+                    <div className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                      ✓ Auto-enrolls all classes (no repeated booking needed)
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2 text-xs text-stone-600 dark:text-stone-400">
                   <div className="flex items-center justify-between">
                     <span className="text-stone-500">Validity:</span>
-                    <span className="font-medium text-stone-900">{plan.validityDays} calendar days</span>
+                    <span className="font-medium text-stone-900 dark:text-stone-100">{plan.validityDays} calendar days</span>
                   </div>
                   {plan.creditCount !== null && (
                     <div className="flex items-center justify-between">
                       <span className="text-stone-500">Class Credits:</span>
-                      <span className="font-medium text-stone-900">{plan.creditCount} attendances</span>
+                      <span className="font-medium text-stone-900 dark:text-stone-100">{plan.creditCount} attendances</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between">
@@ -352,59 +516,290 @@ export default function MembershipPlansPage() {
 
       {/* Create / Edit Plan Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto">
-            <h3 className="text-lg font-bold text-stone-900 mb-1">
-              {editingPlan ? `Edit Plan: ${editingPlan.name}` : 'Create Membership Plan'}
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCreateModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[1px]"
+        >
+          <div className="w-full max-w-lg rounded-xl border border-stone-200 bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto dark:border-stone-800 dark:bg-stone-900">
+            <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100 mb-1">
+              {editingPlan ? `Edit Package: ${editingPlan.name}` : 'Create Monthly Package / Plan'}
             </h3>
-            <p className="text-xs text-stone-500 mb-4">
+            <p className="text-xs text-stone-500 dark:text-stone-400 mb-4">
               {editingPlan
-                ? 'Editing this plan will apply to future assignments. Existing memberships keep their historical snapshots.'
-                : 'Define pricing, validity, entitlement credits, and GST tax characteristics.'}
+                ? 'Editing this plan applies to future enrollments.'
+                : 'Link a Monthly Course Package to a batch so students pay once and attend automatically without booking every class.'}
             </p>
 
             <form onSubmit={handleSubmitPlan} className="space-y-4 text-xs">
               <div>
-                <label className="font-semibold text-stone-700 block mb-1">Plan Name *</label>
+                <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">Package / Plan Name *</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Monthly Unlimited Ashtanga"
+                  placeholder="e.g. Morning Hatha Course — Monthly"
                   className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
               <div>
-                <label className="font-semibold text-stone-700 block mb-1">Description</label>
+                <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">Description</label>
                 <textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
-                  placeholder="Plan benefits, inclusions, or level prerequisites..."
+                  placeholder="Course benefits, schedule highlights, or level prerequisites..."
                   className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
 
+              {/* Yoga Type & Cover Photo */}
+              <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-3 space-y-3 dark:border-stone-800 dark:bg-stone-950/50">
+                <div>
+                  <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">
+                    Yoga Type / Style (e.g. Hatha Yoga, Ashtanga, Power Yoga)
+                  </label>
+                  <input
+                    type="text"
+                    value={yogaStyle}
+                    onChange={(e) => setYogaStyle(e.target.value)}
+                    placeholder="e.g. Hatha Yoga, Weight Loss & Core, Pranayama"
+                    className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:border-stone-700 dark:bg-stone-900"
+                  />
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {[
+                      'Hatha Yoga',
+                      'Ashtanga Vinyasa',
+                      'Pranayama & Meditation',
+                      'Power Yoga & Fat Loss',
+                      'Yin & Restorative',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setYogaStyle(preset)}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                          yogaStyle === preset
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-stone-200/80 text-stone-700 hover:bg-stone-300 dark:bg-stone-800 dark:text-stone-300'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">
+                    Package Cover Photo (Upload Photo or Paste URL)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePhotoUpload}
+                        disabled={uploadingPhoto}
+                        className="hidden"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="https://... or upload from device"
+                      className="flex-1 min-w-[160px] rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:border-stone-700 dark:bg-stone-900"
+                    />
+                    {imageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setImageUrl('')}
+                        className="rounded p-1 text-stone-400 hover:bg-stone-200 hover:text-stone-700 dark:hover:bg-stone-800 cursor-pointer"
+                        title="Remove Photo"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  {imageUrl && (
+                    <div className="mt-2 relative h-28 w-full overflow-hidden rounded-lg border border-stone-200 dark:border-stone-700">
+                      <img src={imageUrl} alt="Package preview" className="h-full w-full object-cover" />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">
+                    Included Yogas &amp; Practices (Students will see these items)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={topicDraft}
+                      onChange={(e) => setTopicDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addYogaTopic(topicDraft);
+                          setTopicDraft('');
+                        }
+                      }}
+                      placeholder="e.g. Surya Namaskar, Kapalbhati, Backbends..."
+                      className="flex-1 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:border-stone-700 dark:bg-stone-900"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        addYogaTopic(topicDraft);
+                        setTopicDraft('');
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5 mr-1" /> Add
+                    </Button>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {[
+                      'Surya Namaskar',
+                      'Pranayama',
+                      'Standing Asanas',
+                      'Core & Weight Loss',
+                      'Flexibility & Backbends',
+                      'Guided Shavasana',
+                    ].map((preset) => {
+                      const exists = includedYogaTopics.some(
+                        (t) => t.toLowerCase() === preset.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            exists
+                              ? setIncludedYogaTopics((prev) =>
+                                  prev.filter((t) => t.toLowerCase() !== preset.toLowerCase())
+                                )
+                              : addYogaTopic(preset)
+                          }
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                            exists
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-stone-200/80 text-stone-700 hover:bg-stone-300 dark:bg-stone-800 dark:text-stone-300'
+                          }`}
+                        >
+                          {exists ? `✓ ${preset}` : `+ ${preset}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {includedYogaTopics.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {includedYogaTopics.map((topic) => (
+                        <span
+                          key={topic}
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+                        >
+                          <span>{topic}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setIncludedYogaTopics((prev) => prev.filter((item) => item !== topic))
+                            }
+                            className="hover:text-red-600 cursor-pointer"
+                            aria-label={`Remove ${topic}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {!editingPlan && (
                 <div>
-                  <label className="font-semibold text-stone-700 block mb-1">Plan Type *</label>
+                  <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">Package Type *</label>
                   <select
                     value={planType}
-                    onChange={(e) => setPlanType(e.target.value as any)}
+                    onChange={(e) => {
+                      const next = e.target.value as any;
+                      setPlanType(next);
+                      if (next === 'COURSE_PACKAGE') {
+                        setAutoEnrollClasses(true);
+                        if (!batchId && batches[0]) setBatchId(batches[0].id);
+                      } else {
+                        setAutoEnrollClasses(false);
+                      }
+                    }}
                     className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
-                    <option value="TIME_UNLIMITED">Unlimited (Time-based, no credit limit)</option>
+                    <option value="COURSE_PACKAGE">Monthly Course Package (Pay once, auto-enrolled in batch)</option>
+                    <option value="TIME_UNLIMITED">Studio Unlimited (All courses, time-based)</option>
                     <option value="CLASS_PACK">Class Pack (Debits 1 credit per class)</option>
                     <option value="SINGLE_DROP_IN">Single Drop-in (1 class attendance)</option>
                   </select>
                 </div>
               )}
 
+              {planType === 'COURSE_PACKAGE' && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 space-y-2.5 dark:border-emerald-800/60 dark:bg-emerald-950/35">
+                  <div>
+                    <label className="font-semibold text-emerald-900 dark:text-emerald-200 block mb-1">
+                      Select Course / Class Batch *
+                    </label>
+                    {batches.length === 0 ? (
+                      <p className="text-xs text-amber-700 dark:text-amber-300">
+                        No active batches found. Create a batch first in Classes &amp; Batches.
+                      </p>
+                    ) : (
+                      <select
+                        required
+                        value={batchId}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setBatchId(id);
+                          const b = batches.find((item) => item.id === id);
+                          if (b && !editingPlan) {
+                            setName(`${b.name} (Monthly)`);
+                            if (!yogaStyle && b.classTypeName) {
+                              setYogaStyle(b.classTypeName);
+                            }
+                          }
+                        }}
+                        className="w-full rounded-md border border-emerald-300 bg-white px-3 py-2 text-sm dark:border-emerald-700"
+                      >
+                        <option value="">-- Pick Course Batch --</option>
+                        {batches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({b.startTime} - {b.endTime} • {b.classTypeName})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer font-medium text-emerald-900 dark:text-emerald-200">
+                    <input
+                      type="checkbox"
+                      checked={autoEnrollClasses}
+                      onChange={(e) => setAutoEnrollClasses(e.target.checked)}
+                      className="rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    Auto-enroll student into all scheduled classes of this course (no manual booking needed)
+                  </label>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-stone-700 block mb-1">Price (₹) *</label>
+                  <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">Price (₹) *</label>
                   <input
                     type="number"
                     min={0}
@@ -417,7 +812,7 @@ export default function MembershipPlansPage() {
                 </div>
 
                 <div>
-                  <label className="font-semibold text-stone-700 block mb-1">Validity (Days) *</label>
+                  <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">Validity (Days) *</label>
                   <input
                     type="number"
                     min={1}
@@ -426,12 +821,32 @@ export default function MembershipPlansPage() {
                     onChange={(e) => setValidityDays(parseInt(e.target.value, 10) || 1)}
                     className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {[
+                      { label: '1 Mo (30d)', days: 30 },
+                      { label: '3 Mo (90d)', days: 90 },
+                      { label: '1 Yr (365d)', days: 365 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.days}
+                        type="button"
+                        onClick={() => setValidityDays(preset.days)}
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                          validityDays === preset.days
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-stone-100 text-stone-600 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              {planType !== 'TIME_UNLIMITED' && (
+              {planType !== 'TIME_UNLIMITED' && planType !== 'COURSE_PACKAGE' && (
                 <div>
-                  <label className="font-semibold text-stone-700 block mb-1">
+                  <label className="font-semibold text-stone-700 dark:text-stone-300 block mb-1">
                     Class Credits Count {planType === 'CLASS_PACK' ? '*' : ''}
                   </label>
                   <input

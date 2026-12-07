@@ -7,6 +7,7 @@ export const PlanTypeEnum = z.enum([
   'TIME_UNLIMITED',
   'CLASS_PACK',
   'SINGLE_DROP_IN',
+  'COURSE_PACKAGE',
 ]);
 export type PlanType = z.infer<typeof PlanTypeEnum>;
 
@@ -44,6 +45,11 @@ export const CreateMembershipPlanSchema = z
     maxFreezeDays: z.coerce.number().int().min(0).default(0),
     isMultiBranchValid: z.boolean().default(true),
     homeBranchId: z.string().uuid().optional().nullable(),
+    batchId: z.string().uuid().optional().nullable(),
+    autoEnrollClasses: z.boolean().default(false),
+    yogaStyle: z.string().trim().max(100).optional().nullable(),
+    imageUrl: z.string().trim().max(1000).optional().nullable(),
+    includedYogaTopics: z.array(z.string().trim().min(1).max(80)).max(25).optional(),
   })
   .refine(
     (data) => {
@@ -55,6 +61,18 @@ export const CreateMembershipPlanSchema = z
     {
       message: 'Class pack plans require a positive credit count',
       path: ['creditCount'],
+    },
+  )
+  .refine(
+    (data) => {
+      if (data.planType === 'COURSE_PACKAGE' && !data.batchId) {
+        return false;
+      }
+      return true;
+    },
+    {
+      message: 'Monthly course packages must be linked to a specific batch or course',
+      path: ['batchId'],
     },
   );
 
@@ -72,6 +90,11 @@ export const UpdateMembershipPlanSchema = z.object({
   maxFreezeDays: z.coerce.number().int().min(0).optional(),
   isMultiBranchValid: z.boolean().optional(),
   homeBranchId: z.string().uuid().optional().nullable(),
+  batchId: z.string().uuid().optional().nullable(),
+  autoEnrollClasses: z.boolean().optional(),
+  yogaStyle: z.string().trim().max(100).optional().nullable(),
+  imageUrl: z.string().trim().max(1000).optional().nullable(),
+  includedYogaTopics: z.array(z.string().trim().min(1).max(80)).max(25).optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -93,6 +116,16 @@ export const MembershipPlanDetailsSchema = z.object({
   isMultiBranchValid: z.boolean(),
   homeBranchId: z.string().nullable(),
   homeBranchName: z.string().optional().nullable(),
+  batchId: z.string().nullable().optional(),
+  batchName: z.string().nullable().optional(),
+  batchScheduleLabel: z.string().nullable().optional(),
+  autoEnrollClasses: z.boolean().optional(),
+  yogaStyle: z.string().nullable().optional(),
+  imageUrl: z.string().nullable().optional(),
+  includedYogaTopics: z.array(z.string()).optional(),
+  classTypeName: z.string().nullable().optional(),
+  courseLevel: z.string().nullable().optional(),
+  instructorName: z.string().nullable().optional(),
   isActive: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -147,6 +180,9 @@ export const StudentMembershipDetailsSchema = z.object({
   membershipPlanId: z.string().uuid(),
   homeBranchId: z.string().nullable(),
   homeBranchName: z.string().optional().nullable(),
+  batchIdSnapshot: z.string().nullable().optional(),
+  batchNameSnapshot: z.string().nullable().optional(),
+  autoEnrollSnapshot: z.boolean().optional(),
   planNameSnapshot: z.string(),
   planTypeSnapshot: PlanTypeEnum,
   priceSnapshot: z.number(),

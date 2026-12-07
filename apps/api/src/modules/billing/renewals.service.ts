@@ -18,6 +18,7 @@ import {
 import { InvoicesService } from './invoices.service.js';
 import { PaymentsService } from './payments.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import { autoEnrollMembershipInBatchSessions } from '../student-plans/course-enrollment.helper.js';
 
 @Injectable()
 export class RenewalsService {
@@ -201,11 +202,14 @@ export class RenewalsService {
     );
 
     const totalCredits =
-      targetPlan.planType === 'TIME_UNLIMITED'
+      targetPlan.planType === 'TIME_UNLIMITED' || targetPlan.planType === 'COURSE_PACKAGE'
         ? null
         : targetPlan.planType === 'SINGLE_DROP_IN'
         ? targetPlan.creditCount || 1
         : targetPlan.creditCount;
+    const autoEnrollSnapshot = Boolean(
+      targetPlan.autoEnrollClasses || targetPlan.planType === 'COURSE_PACKAGE'
+    );
 
     const price =
       data.customPrice !== undefined
@@ -228,6 +232,8 @@ export class RenewalsService {
           studentId: existing.studentId,
           membershipPlanId: targetPlan.id,
           homeBranchId: existing.homeBranchId,
+          batchIdSnapshot: targetPlan.batchId ?? null,
+          autoEnrollSnapshot,
           planNameSnapshot: targetPlan.name,
           planTypeSnapshot: targetPlan.planType,
           priceSnapshot: price,
@@ -245,6 +251,18 @@ export class RenewalsService {
           notes: data.notes ?? `Renewed from membership ${existing.id}`,
         },
       });
+
+      if (created.batchIdSnapshot && autoEnrollSnapshot) {
+        await autoEnrollMembershipInBatchSessions(tx, {
+          tenantId,
+          studentId: existing.studentId,
+          membershipId: created.id,
+          batchId: created.batchIdSnapshot,
+          startDate,
+          expiryDate,
+          planName: targetPlan.name,
+        });
+      }
 
       // 3. Allocate credits in ledger if credit-based
       if (totalCredits !== null && totalCredits > 0) {

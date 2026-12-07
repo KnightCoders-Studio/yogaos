@@ -705,7 +705,9 @@ export default function StudentDetailPage() {
                                 {isFrozen ? '❄️ FROZEN' : m.status}
                               </Badge>
                               <Badge variant="outline">
-                                {isUnlimited
+                                {m.planTypeSnapshot === 'COURSE_PACKAGE'
+                                  ? 'Monthly Course'
+                                  : isUnlimited
                                   ? 'Unlimited'
                                   : m.planTypeSnapshot === 'SINGLE_DROP_IN'
                                   ? 'Drop-In'

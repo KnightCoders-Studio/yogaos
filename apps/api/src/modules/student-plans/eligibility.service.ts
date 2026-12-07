@@ -65,9 +65,29 @@ export class EligibilityService {
       };
     }
 
-    // Check credits
-    const creditEligible = branchEligible.filter((m) => {
-      if (m.planTypeSnapshot === 'TIME_UNLIMITED') return true;
+    // Filter by course/batch scope (course packages only cover sessions in their assigned batch)
+    const batchEligible = branchEligible.filter((m) => {
+      if (!m.batchIdSnapshot) return true;
+      return m.batchIdSnapshot === session.batchId;
+    });
+
+    if (batchEligible.length === 0) {
+      return {
+        eligible: false,
+        studentMembershipId: null,
+        planType: null,
+        planName: null,
+        remainingCredits: null,
+        expiryDate: null,
+        reason: 'Membership is restricted to a different course/batch',
+      };
+    }
+
+    // Check credits (TIME_UNLIMITED & COURSE_PACKAGE do not consume per-class credits)
+    const creditEligible = batchEligible.filter((m) => {
+      if (m.planTypeSnapshot === 'TIME_UNLIMITED' || m.planTypeSnapshot === 'COURSE_PACKAGE') {
+        return true;
+      }
       return m.remainingCredits !== null && m.remainingCredits > 0;
     });
 
@@ -83,9 +103,12 @@ export class EligibilityService {
       };
     }
 
-    // Prefer unlimited, then earliest expiring pack
+    // Prefer course-matched package, then global unlimited, then earliest expiring pack
+    const courseMatch = creditEligible.find(
+      (m) => m.batchIdSnapshot && m.batchIdSnapshot === session.batchId
+    );
     const unlimited = creditEligible.find((m) => m.planTypeSnapshot === 'TIME_UNLIMITED');
-    const selected = unlimited || creditEligible[0];
+    const selected = courseMatch || unlimited || creditEligible[0];
 
     return {
       eligible: true,

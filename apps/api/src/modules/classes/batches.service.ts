@@ -15,6 +15,7 @@ import {
 import { ConflictValidationService } from './conflict-validation.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { parseLocalTimeToUtc, getUtcSessionDate } from './timezone.util.js';
+import { autoEnrollNewBatchSessionsForMemberships } from '../student-plans/course-enrollment.helper.js';
 
 @Injectable()
 export class BatchesService {
@@ -413,6 +414,7 @@ export class BatchesService {
     const effectiveEnd = batch.endDate && batch.endDate < upToDate ? batch.endDate : upToDate;
 
     let generatedCount = 0;
+    const createdSessionIds: string[] = [];
     const current = new Date(effectiveStart);
 
     while (current <= effectiveEnd) {
@@ -453,7 +455,7 @@ export class BatchesService {
           }
 
           if (roomAvailable && instructorAvailable) {
-            await prisma.classSessionInstance.create({
+            const createdSession = await prisma.classSessionInstance.create({
               data: {
                 tenantId,
                 batchId,
@@ -471,6 +473,7 @@ export class BatchesService {
                 meetingUrl: batch.meetingUrl,
               },
             });
+            createdSessionIds.push(createdSession.id);
             generatedCount++;
           }
         }
@@ -478,6 +481,10 @@ export class BatchesService {
 
       // Increment by 1 calendar day
       current.setUTCDate(current.getUTCDate() + 1);
+    }
+
+    if (createdSessionIds.length > 0) {
+      await autoEnrollNewBatchSessionsForMemberships(tenantId, batchId, createdSessionIds);
     }
 
     return { generatedCount };

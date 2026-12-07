@@ -11,6 +11,24 @@ import {
   MembershipPlanListQuery,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  mapPlanCourseMetadata,
+  normalizeYogaTopics,
+} from './course-enrollment.helper.js';
+
+const PLAN_BATCH_INCLUDE = {
+  homeBranch: { select: { name: true } },
+  batch: {
+    select: {
+      name: true,
+      daysOfWeek: true,
+      startTime: true,
+      endTime: true,
+      classType: { select: { name: true, category: true, level: true } },
+      instructor: { select: { fullName: true } },
+    },
+  },
+} as const;
 
 @Injectable()
 export class PlansService {
@@ -30,12 +48,28 @@ export class PlansService {
       }
     }
 
+    if (data.batchId) {
+      const batch = await prisma.classBatch.findFirst({
+        where: { id: data.batchId, tenantId, deletedAt: null },
+      });
+      if (!batch) {
+        throw new NotFoundException(`Class batch with ID ${data.batchId} not found`);
+      }
+    }
+
+    if (data.planType === 'COURSE_PACKAGE' && !data.batchId) {
+      throw new BadRequestException('Monthly course packages must select a class batch');
+    }
+
     const creditCount =
-      data.planType === 'TIME_UNLIMITED'
+      data.planType === 'TIME_UNLIMITED' || data.planType === 'COURSE_PACKAGE'
         ? null
         : data.planType === 'SINGLE_DROP_IN'
         ? data.creditCount || 1
         : data.creditCount;
+
+    const autoEnrollClasses =
+      data.planType === 'COURSE_PACKAGE' ? true : Boolean(data.autoEnrollClasses);
 
     const plan = await prisma.membershipPlan.create({
       data: {
@@ -52,11 +86,14 @@ export class PlansService {
         maxFreezeDays: data.maxFreezeDays ?? 0,
         isMultiBranchValid: data.isMultiBranchValid ?? true,
         homeBranchId: data.homeBranchId ?? null,
+        batchId: data.batchId ?? null,
+        autoEnrollClasses,
+        yogaStyle: data.yogaStyle?.trim() || null,
+        imageUrl: data.imageUrl?.trim() || null,
+        includedYogaTopics: normalizeYogaTopics(data.includedYogaTopics),
         isActive: true,
       },
-      include: {
-        homeBranch: { select: { name: true } },
-      },
+      include: PLAN_BATCH_INCLUDE,
     });
 
     await this.audit.log({
@@ -99,6 +136,15 @@ export class PlansService {
       }
     }
 
+    if (data.batchId) {
+      const batch = await prisma.classBatch.findFirst({
+        where: { id: data.batchId, tenantId, deletedAt: null },
+      });
+      if (!batch) {
+        throw new NotFoundException(`Class batch with ID ${data.batchId} not found`);
+      }
+    }
+
     const updated = await prisma.membershipPlan.update({
       where: { id },
       data: {
@@ -108,16 +154,32 @@ export class PlansService {
         taxRatePercent: data.taxRatePercent !== undefined ? data.taxRatePercent : undefined,
         sacCode: data.sacCode !== undefined ? data.sacCode : undefined,
         validityDays: data.validityDays !== undefined ? data.validityDays : undefined,
-        creditCount: data.creditCount !== undefined ? data.creditCount : undefined,
+        creditCount:
+          existing.planType === 'COURSE_PACKAGE' || existing.planType === 'TIME_UNLIMITED'
+            ? null
+            : data.creditCount !== undefined
+            ? data.creditCount
+            : undefined,
         maxFreezesAllowed: data.maxFreezesAllowed !== undefined ? data.maxFreezesAllowed : undefined,
         maxFreezeDays: data.maxFreezeDays !== undefined ? data.maxFreezeDays : undefined,
         isMultiBranchValid: data.isMultiBranchValid !== undefined ? data.isMultiBranchValid : undefined,
         homeBranchId: data.homeBranchId !== undefined ? data.homeBranchId : undefined,
+        batchId: data.batchId !== undefined ? data.batchId : undefined,
+        autoEnrollClasses:
+          existing.planType === 'COURSE_PACKAGE'
+            ? data.autoEnrollClasses ?? true
+            : data.autoEnrollClasses !== undefined
+            ? data.autoEnrollClasses
+            : undefined,
+        yogaStyle: data.yogaStyle !== undefined ? (data.yogaStyle?.trim() || null) : undefined,
+        imageUrl: data.imageUrl !== undefined ? (data.imageUrl?.trim() || null) : undefined,
+        includedYogaTopics:
+          data.includedYogaTopics !== undefined
+            ? normalizeYogaTopics(data.includedYogaTopics)
+            : undefined,
         isActive: data.isActive !== undefined ? data.isActive : undefined,
       },
-      include: {
-        homeBranch: { select: { name: true } },
-      },
+      include: PLAN_BATCH_INCLUDE,
     });
 
     await this.audit.log({
@@ -191,9 +253,7 @@ export class PlansService {
 
     const plans = await prisma.membershipPlan.findMany({
       where,
-      include: {
-        homeBranch: { select: { name: true } },
-      },
+      include: PLAN_BATCH_INCLUDE,
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * limit,
       take: limit,
@@ -205,9 +265,7 @@ export class PlansService {
   async getPlan(tenantId: string, id: string): Promise<MembershipPlanDetails> {
     const plan = await prisma.membershipPlan.findFirst({
       where: { id, tenantId, deletedAt: null },
-      include: {
-        homeBranch: { select: { name: true } },
-      },
+      include: PLAN_BATCH_INCLUDE,
     });
 
     if (!plan) {
@@ -234,6 +292,7 @@ export class PlansService {
       isMultiBranchValid: plan.isMultiBranchValid,
       homeBranchId: plan.homeBranchId,
       homeBranchName: plan.homeBranch?.name || null,
+      ...mapPlanCourseMetadata(plan),
       isActive: plan.isActive,
       createdAt: plan.createdAt.toISOString(),
       updatedAt: plan.updatedAt.toISOString(),

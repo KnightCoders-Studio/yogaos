@@ -12,6 +12,7 @@ import {
   StudentMembershipListQuery,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import { autoEnrollMembershipInBatchSessions } from './course-enrollment.helper.js';
 
 @Injectable()
 export class StudentMembershipsService {
@@ -49,13 +50,14 @@ export class StudentMembershipsService {
     const expiryDate = new Date(startDate.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
 
     const totalCredits =
-      plan.planType === 'TIME_UNLIMITED'
+      plan.planType === 'TIME_UNLIMITED' || plan.planType === 'COURSE_PACKAGE'
         ? null
         : plan.planType === 'SINGLE_DROP_IN'
         ? plan.creditCount || 1
         : plan.creditCount;
 
     const remainingCredits = totalCredits;
+    const autoEnrollSnapshot = Boolean(plan.autoEnrollClasses || plan.planType === 'COURSE_PACKAGE');
 
     const membership = await prisma.$transaction(async (tx) => {
       const created = await tx.studentMembership.create({
@@ -64,6 +66,8 @@ export class StudentMembershipsService {
           studentId: data.studentId,
           membershipPlanId: plan.id,
           homeBranchId: data.homeBranchId ?? plan.homeBranchId ?? null,
+          batchIdSnapshot: plan.batchId ?? null,
+          autoEnrollSnapshot,
           planNameSnapshot: plan.name,
           planTypeSnapshot: plan.planType,
           priceSnapshot: plan.price,
@@ -80,6 +84,7 @@ export class StudentMembershipsService {
         include: {
           student: { select: { fullName: true, mobilePhone: true } },
           homeBranch: { select: { name: true } },
+          batch: { select: { name: true } },
         },
       });
 
@@ -95,6 +100,18 @@ export class StudentMembershipsService {
             reason: `Initial allocation for ${plan.name}`,
             performedByUserId: userId,
           },
+        });
+      }
+
+      if (created.batchIdSnapshot && autoEnrollSnapshot) {
+        await autoEnrollMembershipInBatchSessions(tx, {
+          tenantId,
+          studentId: data.studentId,
+          membershipId: created.id,
+          batchId: created.batchIdSnapshot,
+          startDate,
+          expiryDate,
+          planName: plan.name,
         });
       }
 
@@ -325,6 +342,7 @@ export class StudentMembershipsService {
       include: {
         student: { select: { fullName: true, mobilePhone: true } },
         homeBranch: { select: { name: true } },
+        batch: { select: { name: true } },
       },
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * limit,
@@ -340,6 +358,7 @@ export class StudentMembershipsService {
       include: {
         student: { select: { fullName: true, mobilePhone: true } },
         homeBranch: { select: { name: true } },
+        batch: { select: { name: true } },
       },
     });
 
@@ -360,6 +379,9 @@ export class StudentMembershipsService {
       membershipPlanId: m.membershipPlanId,
       homeBranchId: m.homeBranchId,
       homeBranchName: m.homeBranch?.name || null,
+      batchIdSnapshot: m.batchIdSnapshot ?? null,
+      batchNameSnapshot: m.batch?.name || null,
+      autoEnrollSnapshot: Boolean(m.autoEnrollSnapshot),
       planNameSnapshot: m.planNameSnapshot,
       planTypeSnapshot: m.planTypeSnapshot,
       priceSnapshot: Number(m.priceSnapshot),

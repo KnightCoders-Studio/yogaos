@@ -17,6 +17,7 @@ import {
 } from '@yogaos/contracts';
 import { NumberingService } from './numbering.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import { autoEnrollMembershipInBatchSessions } from '../student-plans/course-enrollment.helper.js';
 
 @Injectable()
 export class PaymentsService {
@@ -144,11 +145,14 @@ export class PaymentsService {
           if (plan) {
             const expiryDate = new Date(now.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
             const totalCredits =
-              plan.planType === 'TIME_UNLIMITED'
+              plan.planType === 'TIME_UNLIMITED' || plan.planType === 'COURSE_PACKAGE'
                 ? null
                 : plan.planType === 'SINGLE_DROP_IN'
                 ? plan.creditCount || 1
                 : plan.creditCount;
+            const autoEnrollSnapshot = Boolean(
+              plan.autoEnrollClasses || plan.planType === 'COURSE_PACKAGE'
+            );
 
             const createdMembership = await tx.studentMembership.create({
               data: {
@@ -156,6 +160,8 @@ export class PaymentsService {
                 studentId: student.id,
                 membershipPlanId: plan.id,
                 homeBranchId: plan.homeBranchId ?? student.homeBranchId ?? null,
+                batchIdSnapshot: plan.batchId ?? null,
+                autoEnrollSnapshot,
                 planNameSnapshot: plan.name,
                 planTypeSnapshot: plan.planType,
                 priceSnapshot: plan.price,
@@ -183,6 +189,18 @@ export class PaymentsService {
                   reason: `Plan purchased (${plan.name}) • Receipt ${receiptNumber}`,
                   performedByUserId: userId || null,
                 },
+              });
+            }
+
+            if (createdMembership.batchIdSnapshot && autoEnrollSnapshot) {
+              await autoEnrollMembershipInBatchSessions(tx, {
+                tenantId,
+                studentId: student.id,
+                membershipId: createdMembership.id,
+                batchId: createdMembership.batchIdSnapshot,
+                startDate: now,
+                expiryDate,
+                planName: plan.name,
               });
             }
 

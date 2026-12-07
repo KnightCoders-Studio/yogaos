@@ -291,6 +291,7 @@ export const StudentPortalDashboardSchema = z.object({
   availableSessions: z.array(
     z.object({
       id: z.string().uuid(),
+      batchId: z.string().uuid().nullable().optional(),
       className: z.string(),
       branchName: z.string(),
       roomName: z.string(),
@@ -316,6 +317,16 @@ export const StudentPortalDashboardSchema = z.object({
         taxRatePercent: z.number(),
         validityDays: z.number().int(),
         creditCount: z.number().int().nullable(),
+        batchId: z.string().uuid().nullable().optional(),
+        batchName: z.string().nullable().optional(),
+        batchScheduleLabel: z.string().nullable().optional(),
+        autoEnrollClasses: z.boolean().optional(),
+        yogaStyle: z.string().nullable().optional(),
+        imageUrl: z.string().nullable().optional(),
+        includedYogaTopics: z.array(z.string()).optional(),
+        classTypeName: z.string().nullable().optional(),
+        courseLevel: z.string().nullable().optional(),
+        instructorName: z.string().nullable().optional(),
       })
     )
     .optional(),
@@ -329,6 +340,9 @@ export const StudentPortalDashboardSchema = z.object({
       expiryDate: z.string(),
       remainingCredits: z.number().int().nullable(),
       totalCredits: z.number().int().nullable(),
+      batchId: z.string().uuid().nullable().optional(),
+      batchName: z.string().nullable().optional(),
+      autoEnrollClasses: z.boolean().optional(),
     })
   ),
   wallet: z

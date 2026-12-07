@@ -36,6 +36,7 @@ import {
   Play,
   PlusCircle,
   Radio,
+  Sparkles,
   Ticket,
   User,
   Video,
@@ -350,20 +351,26 @@ export default function StudentPortalPage() {
       setDashboard(updated);
       syncProfileCache(updated);
       const planName = checkoutPlan.name;
-      const creditsLabel =
-        checkoutPlan.creditCount !== null
-          ? `${checkoutPlan.creditCount} class credits`
-          : 'Unlimited access';
+      const isCoursePkg = checkoutPlan.planType === 'COURSE_PACKAGE';
+      const creditsLabel = isCoursePkg
+        ? `enrolled in ${checkoutPlan.batchName || planName} (upcoming classes auto-booked)`
+        : checkoutPlan.creditCount !== null
+        ? `${checkoutPlan.creditCount} class credits added to your Credits Wallet`
+        : 'Unlimited access activated';
       setCheckoutPlan(null);
       setBuyUtrReference('');
       if (payNow) {
         setActionMsg(
-          `Payment successful! "${planName}" is now active and ${creditsLabel} added to your Credits Wallet.`
+          isCoursePkg
+            ? `Course Package active! You are ${creditsLabel} — no need to book classes one by one.`
+            : `Payment successful! "${planName}" is now active and ${creditsLabel}.`
         );
-        navigateSection('wallet');
+        navigateSection(isCoursePkg ? 'classes' : 'wallet');
       } else {
         setActionMsg(
-          `Fee challan generated for "${planName}". Once paid at the studio desk, credits activate automatically.`
+          `Fee challan generated for "${planName}". Once paid at the studio desk, ${
+            isCoursePkg ? 'your course auto-enrolls automatically' : 'credits activate automatically'
+          }.`
         );
         navigateSection('fees');
       }
@@ -923,6 +930,7 @@ export default function StudentPortalPage() {
       </div>
 
       {/* SECTION: OVERVIEW (Analytics Charts + Next Class Spotlight) */}
+      <div key={activeSection} className="animate-section-enter">
       {activeSection === 'overview' && (
         <div className="space-y-6">
           <StudentAnalyticsCharts dashboard={dashboard} onNavigateSection={navigateSection} />
@@ -1200,10 +1208,15 @@ export default function StudentPortalPage() {
                     key={m.id}
                     className="rounded-lg border border-stone-200 p-3 text-xs dark:border-stone-800"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-stone-900 dark:text-stone-100">{m.planName}</span>
                       <Badge variant={m.status === 'ACTIVE' ? 'success' : 'outline'}>{m.status}</Badge>
                     </div>
+                    {m.batchName && (
+                      <div className="mt-1 font-medium text-emerald-700 dark:text-emerald-400">
+                        Course: {m.batchName} {m.autoEnrollClasses ? '• Auto-Enrolled ✓' : ''}
+                      </div>
+                    )}
                     <div className="text-stone-500 mt-1">
                       Valid till {new Date(m.expiryDate).toLocaleDateString()}
                       {m.remainingCredits !== null && ` • ${m.remainingCredits} / ${m.totalCredits ?? 0} credits left`}
@@ -1472,26 +1485,101 @@ export default function StudentPortalPage() {
                 </CardContent>
               </Card>
             ) : (
-              dashboard.availablePlans.map((plan) => (
-                <Card key={plan.id}>
+              dashboard.availablePlans.map((plan) => {
+                const isCoursePkg = plan.planType === 'COURSE_PACKAGE';
+                return (
+                <Card key={plan.id} className={`overflow-hidden ${isCoursePkg ? 'border-emerald-300 dark:border-emerald-800/70' : ''}`}>
+                  {plan.imageUrl ? (
+                    <div className="relative h-40 w-full overflow-hidden border-b border-stone-200 dark:border-stone-800">
+                      <img
+                        src={plan.imageUrl}
+                        alt={plan.name}
+                        className="h-full w-full object-cover"
+                      />
+                      {(plan.yogaStyle || plan.classTypeName) && (
+                        <span className="absolute bottom-2.5 left-3 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-xs">
+                          <Sparkles className="h-3 w-3 text-emerald-300" />
+                          {plan.yogaStyle || plan.classTypeName}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex h-16 items-center justify-between border-b border-stone-200 bg-gradient-to-r from-emerald-50 via-stone-50 to-amber-50 px-4 dark:border-stone-800 dark:from-emerald-950/50 dark:via-stone-900 dark:to-stone-900">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                        <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        {plan.yogaStyle || plan.classTypeName || 'Yoga Package'}
+                      </span>
+                      {plan.courseLevel && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {plan.courseLevel.replace('_', ' ')}
+                        </Badge>
+                      )}
+                    </div>
+                  )}
                   <CardHeader className="pb-2">
                     <div className="flex items-center justify-between gap-2">
-                      <Badge variant="outline">{plan.planType.replace('_', ' ')}</Badge>
+                      <Badge variant={isCoursePkg ? 'success' : 'outline'}>
+                        {isCoursePkg ? 'Monthly Course Package' : plan.planType.replace('_', ' ')}
+                      </Badge>
                       <span className="text-lg font-extrabold text-emerald-700 dark:text-emerald-400">
                         ₹{plan.price.toLocaleString('en-IN')}
+                        <span className="text-[11px] font-normal text-stone-500">/{plan.validityDays}d</span>
                       </span>
                     </div>
                     <CardTitle className="text-base mt-2">{plan.name}</CardTitle>
+                    {(plan.yogaStyle || plan.instructorName) && (
+                      <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                        {plan.yogaStyle ? `Yoga Type: ${plan.yogaStyle}` : ''}
+                        {plan.yogaStyle && plan.instructorName ? ' • ' : ''}
+                        {plan.instructorName ? `Teacher: ${plan.instructorName}` : ''}
+                      </p>
+                    )}
                     {plan.description && (
                       <CardDescription className="text-xs">{plan.description}</CardDescription>
                     )}
                   </CardHeader>
                   <CardContent className="space-y-3">
+                    {plan.includedYogaTopics && plan.includedYogaTopics.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">
+                          Included Yoga &amp; Practices
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {plan.includedYogaTopics.map((topic) => (
+                            <span
+                              key={topic}
+                              className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            >
+                              {topic}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {isCoursePkg && (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs space-y-1 dark:border-emerald-800/60 dark:bg-emerald-950/35">
+                        <div className="font-semibold text-emerald-900 dark:text-emerald-200">
+                          Course: {plan.batchName || 'Included Batch'}
+                        </div>
+                        {plan.batchScheduleLabel && (
+                          <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                            {plan.batchScheduleLabel}
+                          </div>
+                        )}
+                        <div className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                          ✓ All classes auto-enrolled on payment (no manual booking needed)
+                        </div>
+                      </div>
+                    )}
                     <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
                       <div>Validity: {plan.validityDays} days</div>
                       <div>
-                        Classes:{' '}
-                        {plan.creditCount !== null ? `${plan.creditCount} sessions` : 'Unlimited'}
+                        Access:{' '}
+                        {isCoursePkg
+                          ? 'Full course classes included'
+                          : plan.creditCount !== null
+                          ? `${plan.creditCount} sessions`
+                          : 'Unlimited studio access'}
                       </div>
                       {plan.taxRatePercent > 0 && <div>GST: {plan.taxRatePercent}%</div>}
                     </div>
@@ -1506,11 +1594,12 @@ export default function StudentPortalPage() {
                         setCheckoutPlan(plan);
                       }}
                     >
-                      Buy Plan &amp; Activate
+                      {isCoursePkg ? 'View Details & Join Monthly Course' : 'Buy Plan & Activate'}
                     </Button>
                   </CardContent>
                 </Card>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -1606,22 +1695,56 @@ export default function StudentPortalPage() {
           </Card>
         </div>
       )}
+      </div>
       {/* BUY PLAN CHECKOUT MODAL */}
       {checkoutPlan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[1px]">
-          <div className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4 dark:border-stone-800 dark:bg-stone-900">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCheckoutPlan(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[1px]"
+        >
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 sm:p-6 shadow-2xl space-y-4 dark:border-stone-800 dark:bg-stone-900">
+            {checkoutPlan.imageUrl && (
+              <div className="relative h-44 w-full overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800">
+                <img
+                  src={checkoutPlan.imageUrl}
+                  alt={checkoutPlan.name}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            )}
             <div className="flex items-start justify-between gap-3">
               <div>
-                <Badge variant="outline">{checkoutPlan.planType.replace('_', ' ')}</Badge>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={checkoutPlan.planType === 'COURSE_PACKAGE' ? 'success' : 'outline'}>
+                    {checkoutPlan.planType === 'COURSE_PACKAGE'
+                      ? 'Monthly Course Package'
+                      : checkoutPlan.planType.replace('_', ' ')}
+                  </Badge>
+                  {(checkoutPlan.yogaStyle || checkoutPlan.classTypeName) && (
+                    <Badge variant="outline">
+                      {checkoutPlan.yogaStyle || checkoutPlan.classTypeName}
+                    </Badge>
+                  )}
+                </div>
                 <h3 className="mt-1.5 text-lg font-bold text-stone-900 dark:text-stone-100">
-                  Buy {checkoutPlan.name}
+                  {checkoutPlan.planType === 'COURSE_PACKAGE' ? `Join ${checkoutPlan.name}` : `Buy ${checkoutPlan.name}`}
                 </h3>
                 <p className="text-xs text-stone-500">
                   Validity: {checkoutPlan.validityDays} days •{' '}
-                  {checkoutPlan.creditCount !== null
+                  {checkoutPlan.planType === 'COURSE_PACKAGE'
+                    ? `Course: ${checkoutPlan.batchName || 'Included Batch'}`
+                    : checkoutPlan.creditCount !== null
                     ? `${checkoutPlan.creditCount} Class Credits`
                     : 'Unlimited Classes'}
+                  {checkoutPlan.instructorName ? ` • Teacher: ${checkoutPlan.instructorName}` : ''}
                 </p>
+                {checkoutPlan.batchScheduleLabel && (
+                  <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5 font-medium">
+                    Schedule: {checkoutPlan.batchScheduleLabel}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -1633,10 +1756,34 @@ export default function StudentPortalPage() {
               </button>
             </div>
 
+            {checkoutPlan.description && (
+              <p className="text-xs text-stone-600 dark:text-stone-300">
+                {checkoutPlan.description}
+              </p>
+            )}
+
+            {checkoutPlan.includedYogaTopics && checkoutPlan.includedYogaTopics.length > 0 && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2 dark:border-emerald-800/60 dark:bg-emerald-950/35">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-900 dark:text-emerald-200">
+                  What&apos;s Included in This Package:
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {checkoutPlan.includedYogaTopics.map((topic) => (
+                    <span
+                      key={topic}
+                      className="inline-flex items-center rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-xs font-medium text-emerald-900 dark:border-emerald-700 dark:bg-stone-900 dark:text-emerald-200"
+                    >
+                      ✓ {topic}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Price Breakdown */}
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs space-y-1.5 dark:border-stone-800 dark:bg-stone-950/60">
               <div className="flex justify-between text-stone-600 dark:text-stone-400">
-                <span>Plan Base Price</span>
+                <span>Package Base Price</span>
                 <span>₹{checkoutPlan.price.toLocaleString('en-IN')}</span>
               </div>
               {checkoutPlan.taxRatePercent > 0 && (
@@ -1651,9 +1798,15 @@ export default function StudentPortalPage() {
                 </div>
               )}
               <div className="border-t border-stone-200 dark:border-stone-800 pt-1.5 flex justify-between font-bold text-sm text-stone-900 dark:text-stone-100">
-                <span>Credits Added Immediately on Pay</span>
+                <span>
+                  {checkoutPlan.planType === 'COURSE_PACKAGE'
+                    ? 'Auto-Enrollment on Pay'
+                    : 'Credits Added Immediately on Pay'}
+                </span>
                 <span className="text-emerald-600 dark:text-emerald-400">
-                  {checkoutPlan.creditCount !== null
+                  {checkoutPlan.planType === 'COURSE_PACKAGE'
+                    ? 'All Course Classes ✓'
+                    : checkoutPlan.creditCount !== null
                     ? `+${checkoutPlan.creditCount} Credits`
                     : '∞ Unlimited'}
                 </span>
@@ -1703,7 +1856,11 @@ export default function StudentPortalPage() {
                 disabled={buyingPlan}
                 onClick={() => handleBuyPlanSubmit(true)}
               >
-                {buyingPlan ? 'Activating Plan...' : `Pay Now via ${buyPaymentMode} & Activate Credits`}
+                {buyingPlan
+                  ? 'Activating...'
+                  : checkoutPlan.planType === 'COURSE_PACKAGE'
+                  ? `Pay Now via ${buyPaymentMode} & Auto-Join Course`
+                  : `Pay Now via ${buyPaymentMode} & Activate Credits`}
               </Button>
               <Button
                 variant="outline"

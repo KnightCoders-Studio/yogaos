@@ -19,6 +19,7 @@ import { BookingsService } from '../bookings/bookings.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
 import { PaymentsService } from '../billing/payments.service.js';
 import { computeStudentTracking } from './student-tracking.util.js';
+import { mapPlanCourseMetadata } from '../student-plans/course-enrollment.helper.js';
 
 function normalizePhone(phone: string): string {
   return phone.replace(/[^0-9+]/g, '').trim();
@@ -326,6 +327,9 @@ export class StudentPortalService {
         }),
         prisma.studentMembership.findMany({
           where: { tenantId: student.tenantId, studentId: student.id },
+          include: {
+            batch: { select: { name: true } },
+          },
           orderBy: { createdAt: 'desc' },
           take: 10,
         }),
@@ -375,8 +379,20 @@ export class StudentPortalService {
             isActive: true,
             deletedAt: null,
           },
+          include: {
+            batch: {
+              select: {
+                name: true,
+                daysOfWeek: true,
+                startTime: true,
+                endTime: true,
+                classType: { select: { name: true, category: true, level: true } },
+                instructor: { select: { fullName: true } },
+              },
+            },
+          },
           orderBy: { price: 'asc' },
-          take: 20,
+          take: 25,
         }),
         prisma.membershipCreditLedger.findMany({
           where: {
@@ -458,6 +474,7 @@ export class StudentPortalService {
       allBookings: records,
       availableSessions: upcomingStudioSessions.map((s) => ({
         id: s.id,
+        batchId: s.batchId ?? null,
         className: s.classType.name,
         branchName: s.branch.name,
         roomName: s.room.name,
@@ -483,6 +500,7 @@ export class StudentPortalService {
         taxRatePercent: Number(p.taxRatePercent),
         validityDays: p.validityDays,
         creditCount: p.creditCount,
+        ...mapPlanCourseMetadata(p),
       })),
       memberships: memberships.map((m) => ({
         id: m.id,
@@ -493,6 +511,9 @@ export class StudentPortalService {
         expiryDate: m.expiryDate.toISOString(),
         remainingCredits: m.remainingCredits,
         totalCredits: m.totalCredits,
+        batchId: m.batchIdSnapshot ?? null,
+        batchName: m.batch?.name || null,
+        autoEnrollClasses: Boolean(m.autoEnrollSnapshot),
       })),
       wallet: {
         totalAvailableCredits,
@@ -630,7 +651,11 @@ export class StudentPortalService {
         lineItems: [
           {
             description: `${plan.name} (${plan.validityDays} days${
-              plan.creditCount !== null ? ` · ${plan.creditCount} classes` : ' · Unlimited'
+              plan.planType === 'COURSE_PACKAGE'
+                ? ' · Monthly Course Auto-Enrolled'
+                : plan.creditCount !== null
+                ? ` · ${plan.creditCount} classes`
+                : ' · Unlimited'
             })`,
             sacCode: plan.sacCode || '9992',
             quantity: 1,

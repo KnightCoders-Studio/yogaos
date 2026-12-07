@@ -269,6 +269,9 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
     await prisma.classSessionInstance.deleteMany({
       where: { tenantId: { in: createdOrgIds } },
     });
+    await prisma.classBatch.deleteMany({
+      where: { tenantId: { in: createdOrgIds } },
+    });
     await prisma.classType.deleteMany({
       where: { tenantId: { in: createdOrgIds } },
     });
@@ -591,15 +594,17 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
       expect(booking.id).toBeDefined();
       expect(booking.status).toBe(BookingStatus.BOOKED);
 
-      // Verify booking is linked to student membership
+      // Verify booking is linked to student membership & reserves 1 class credit immediately
       const dbBooking = await prisma.booking.findUnique({
         where: { id: booking.id },
       });
       expect(dbBooking?.studentMembershipId).toBe(student2MembershipId);
-      expect(dbBooking?.isPassCreditDeducted).toBe(false);
+      expect(dbBooking?.isPassCreditDeducted).toBe(true);
+      const afterBookMembership = await membershipsService.getMembership(tenantA, student2MembershipId);
+      expect(afterBookMembership.remainingCredits).toBe(5);
     });
 
-    it('should deduct 1 credit via ledger on attendance check-in', async () => {
+    it('should stay idempotent on attendance check-in without double-deducting credit', async () => {
       const dbBooking = await prisma.booking.findFirst({
         where: { tenantId: tenantA, studentId: student2, sessionInstanceId: sessionA },
       });
@@ -613,25 +618,23 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
         staffA
       );
 
-      // Booking flag must be updated
+      // Booking flag stays true & credits remain 5 (not double-debited)
       const updatedBooking = await prisma.booking.findUnique({
         where: { id: dbBooking!.id },
       });
       expect(updatedBooking?.isPassCreditDeducted).toBe(true);
 
-      // Membership remaining credits must be debited by 1
       const updatedMembership = await membershipsService.getMembership(tenantA, student2MembershipId);
       expect(updatedMembership.remainingCredits).toBe(5);
 
-      // Ledger must contain REDEMPTION entry
+      // Ledger must contain REDEMPTION entry from booking
       const ledger = await creditLedgerService.getLedgerEntries(tenantA, {
         studentMembershipId: student2MembershipId,
       });
-      const redemption = ledger.find((l) => l.entryType === 'REDEMPTION');
-      expect(redemption).toBeDefined();
-      expect(redemption?.creditsDelta).toBe(-1);
-      expect(redemption?.balanceAfter).toBe(5);
-      expect(redemption?.bookingId).toBe(dbBooking!.id);
+      const redemptions = ledger.filter((l) => l.entryType === 'REDEMPTION' && l.bookingId === dbBooking!.id);
+      expect(redemptions.length).toBe(1);
+      expect(redemptions[0].creditsDelta).toBe(-1);
+      expect(redemptions[0].balanceAfter).toBe(5);
     });
 
     it('should restore credit on booking cancellation if credit was deducted', async () => {
@@ -812,6 +815,162 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
         studentMembershipId: student1MembershipId,
       });
       expect(crossLedger.length).toBe(0);
+    });
+  });
+
+  describe('9. Monthly Course Package Auto-Enrollment & Batch Scoping', () => {
+    it('should auto-enroll student into all batch sessions on Monthly Course Package activation and restrict to that course', async () => {
+      const courseStudent = await prisma.student.create({
+        data: {
+          tenantId: tenantA,
+          homeBranchId: branchA,
+          fullName: 'Monthly Course Student',
+          mobilePhone: '+919900011223',
+          emergencyContactName: 'Emergency Contact',
+          emergencyContactPhone: '+919900011224',
+          emergencyContactRelation: 'Family',
+        },
+      });
+      createdStudentIds.push(courseStudent.id);
+
+      const batchCourse = await prisma.classBatch.create({
+        data: {
+          tenantId: tenantA,
+          classTypeId: classTypeA,
+          branchId: branchA,
+          roomId: roomA,
+          instructorId: staffA,
+          name: 'Morning Hatha Course Batch',
+          scheduleType: 'RECURRING_WEEKLY',
+          status: 'ACTIVE',
+          startDate: new Date(),
+          capacity: 15,
+          daysOfWeek: [1, 3, 5],
+          startTime: '07:00',
+          endTime: '08:00',
+        },
+      });
+
+      const batchOther = await prisma.classBatch.create({
+        data: {
+          tenantId: tenantA,
+          classTypeId: classTypeA,
+          branchId: branchA,
+          roomId: roomA,
+          instructorId: staffA,
+          name: 'Evening Ashtanga Course Batch',
+          scheduleType: 'RECURRING_WEEKLY',
+          status: 'ACTIVE',
+          startDate: new Date(),
+          capacity: 15,
+          daysOfWeek: [2, 4],
+          startTime: '18:00',
+          endTime: '19:00',
+        },
+      });
+
+      const s1 = await prisma.classSessionInstance.create({
+        data: {
+          tenantId: tenantA,
+          batchId: batchCourse.id,
+          classTypeId: classTypeA,
+          branchId: branchA,
+          roomId: roomA,
+          instructorId: staffA,
+          sessionDate: new Date(Date.now() + 2 * 86400000),
+          startTimestamp: new Date(Date.now() + 2 * 86400000),
+          endTimestamp: new Date(Date.now() + 2 * 86400000 + 3600000),
+          capacity: 15,
+        },
+      });
+
+      const s2 = await prisma.classSessionInstance.create({
+        data: {
+          tenantId: tenantA,
+          batchId: batchCourse.id,
+          classTypeId: classTypeA,
+          branchId: branchA,
+          roomId: roomA,
+          instructorId: staffA,
+          sessionDate: new Date(Date.now() + 4 * 86400000),
+          startTimestamp: new Date(Date.now() + 4 * 86400000),
+          endTimestamp: new Date(Date.now() + 4 * 86400000 + 3600000),
+          capacity: 15,
+        },
+      });
+
+      const sOther = await prisma.classSessionInstance.create({
+        data: {
+          tenantId: tenantA,
+          batchId: batchOther.id,
+          classTypeId: classTypeA,
+          branchId: branchA,
+          roomId: roomA,
+          instructorId: staffA,
+          sessionDate: new Date(Date.now() + 3 * 86400000),
+          startTimestamp: new Date(Date.now() + 3 * 86400000),
+          endTimestamp: new Date(Date.now() + 3 * 86400000 + 3600000),
+          capacity: 15,
+        },
+      });
+
+      const coursePlan = await plansService.createPlan(
+        tenantA,
+        {
+          name: 'Morning Hatha Monthly Package',
+          planType: 'COURSE_PACKAGE',
+          price: 2500,
+          validityDays: 30,
+          batchId: batchCourse.id,
+          autoEnrollClasses: true,
+          yogaStyle: 'Hatha Yoga',
+          imageUrl: 'http://localhost:4000/v1/media/files/sample-hatha.png',
+          includedYogaTopics: ['Surya Namaskar', 'Pranayama', 'Guided Shavasana'],
+        },
+        staffA
+      );
+      expect(coursePlan.planType).toBe('COURSE_PACKAGE');
+      expect(coursePlan.batchId).toBe(batchCourse.id);
+      expect(coursePlan.autoEnrollClasses).toBe(true);
+      expect(coursePlan.yogaStyle).toBe('Hatha Yoga');
+      expect(coursePlan.imageUrl).toBe('http://localhost:4000/v1/media/files/sample-hatha.png');
+      expect(coursePlan.includedYogaTopics).toEqual([
+        'Surya Namaskar',
+        'Pranayama',
+        'Guided Shavasana',
+      ]);
+
+      const courseMembership = await membershipsService.assignMembership(
+        tenantA,
+        {
+          studentId: courseStudent.id,
+          membershipPlanId: coursePlan.id,
+        },
+        staffA
+      );
+      expect(courseMembership.batchIdSnapshot).toBe(batchCourse.id);
+      expect(courseMembership.autoEnrollSnapshot).toBe(true);
+
+      // Both upcoming sessions in batchCourse should now be auto-booked
+      const autoBookings = await prisma.booking.findMany({
+        where: {
+          tenantId: tenantA,
+          studentId: courseStudent.id,
+          studentMembershipId: courseMembership.id,
+          status: BookingStatus.BOOKED,
+        },
+      });
+      expect(autoBookings.map((b) => b.sessionInstanceId).sort()).toEqual([s1.id, s2.id].sort());
+      expect(autoBookings.every((b) => b.isPassCreditDeducted === false)).toBe(true);
+
+      // Eligibility allows own course session, blocks unrelated course batch
+      const eligOwn = await eligibilityService.checkEligibility(tenantA, courseStudent.id, s1.id);
+      expect(eligOwn.eligible).toBe(true);
+      expect(eligOwn.studentMembershipId).toBe(courseMembership.id);
+
+      const eligOther = await eligibilityService.checkEligibility(tenantA, courseStudent.id, sOther.id);
+      expect(eligOther.eligible).toBe(false);
+      expect(eligOther.reason).toContain('different course/batch');
     });
   });
 });

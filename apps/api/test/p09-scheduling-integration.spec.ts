@@ -338,7 +338,8 @@ describe('P09 Real Database Integration Tests (Class Types, Batches, Scheduling 
 
     it('should create an active batch and automatically generate initial 30 days of sessions', async () => {
       // Schedule Mon, Wed, Fri (1, 3, 5) at 07:00-08:00 IST in room A1 with userInstructorMulti
-      const startDate = new Date('2026-12-01T00:00:00Z'); // 2026-12-01 is Tuesday
+      const startDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      startDate.setUTCHours(0, 0, 0, 0);
       const batch = await batchesService.createBatch(
         tenantA,
         {
@@ -374,7 +375,7 @@ describe('P09 Real Database Integration Tests (Class Types, Batches, Scheduling 
     });
 
     it('should be idempotent: re-generating sessions for the same range creates 0 duplicate instances', async () => {
-      const upToDate = new Date('2026-12-31T23:59:59Z').toISOString();
+      const upToDate = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000).toISOString();
       const res = await batchesService.generateSessions(tenantA, batchAId, upToDate, userOwnerA);
       expect(res.generatedCount).toBe(0);
     });

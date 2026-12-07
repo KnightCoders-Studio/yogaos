@@ -614,12 +614,14 @@ model ClassBatch {
   updatedAt           DateTime          @updatedAt
   deletedAt           DateTime?
 
-  organization Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  classType    ClassType              @relation(fields: [classTypeId], references: [id], onDelete: Restrict)
-  branch       Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  room         Room                   @relation(fields: [roomId], references: [id], onDelete: Restrict)
-  instructor   User                   @relation("InstructorBatches", fields: [instructorId], references: [id], onDelete: Restrict)
-  sessions     ClassSessionInstance[]
+  organization       Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  classType          ClassType              @relation(fields: [classTypeId], references: [id], onDelete: Restrict)
+  branch             Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  room               Room                   @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  instructor         User                   @relation("InstructorBatches", fields: [instructorId], references: [id], onDelete: Restrict)
+  sessions           ClassSessionInstance[]
+  membershipPlans    MembershipPlan[]
+  studentMemberships StudentMembership[]
 
   @@index([tenantId, status])
   @@index([tenantId, branchId])
@@ -788,6 +790,7 @@ enum PlanType {
   TIME_UNLIMITED
   CLASS_PACK
   SINGLE_DROP_IN
+  COURSE_PACKAGE
 }
 
 enum MembershipStatus {
@@ -820,6 +823,11 @@ model MembershipPlan {
   maxFreezeDays      Int       @default(0)
   isMultiBranchValid Boolean   @default(true)
   homeBranchId       String?
+  batchId            String?
+  autoEnrollClasses  Boolean   @default(false)
+  yogaStyle          String?
+  imageUrl           String?
+  includedYogaTopics String[]  @default([])
   isActive           Boolean   @default(true)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -827,11 +835,13 @@ model MembershipPlan {
 
   organization Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   homeBranch   Branch?             @relation(fields: [homeBranchId], references: [id], onDelete: SetNull)
+  batch        ClassBatch?         @relation(fields: [batchId], references: [id], onDelete: SetNull)
   memberships  StudentMembership[]
   invoices     TaxInvoice[]
 
   @@index([tenantId, isActive])
   @@index([tenantId, planType])
+  @@index([tenantId, batchId])
 }
 
 model StudentMembership {
@@ -840,6 +850,8 @@ model StudentMembership {
   studentId               String
   membershipPlanId        String
   homeBranchId            String?
+  batchIdSnapshot         String?
+  autoEnrollSnapshot      Boolean                 @default(false)
   planNameSnapshot        String
   planTypeSnapshot        PlanType
   priceSnapshot           Decimal                 @db.Decimal(10, 2)
@@ -865,6 +877,7 @@ model StudentMembership {
   student      Student                  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   plan         MembershipPlan           @relation(fields: [membershipPlanId], references: [id], onDelete: Restrict)
   homeBranch   Branch?                  @relation(fields: [homeBranchId], references: [id], onDelete: SetNull)
+  batch        ClassBatch?              @relation(fields: [batchIdSnapshot], references: [id], onDelete: SetNull)
   renewedFrom  StudentMembership?       @relation("MembershipRenewals", fields: [renewedFromMembershipId], references: [id], onDelete: SetNull)
   renewals     StudentMembership[]      @relation("MembershipRenewals")
   bookings     Booking[]
@@ -874,6 +887,7 @@ model StudentMembership {
   reminders    BillingReminder[]
 
   @@index([tenantId, studentId, status])
+  @@index([tenantId, batchIdSnapshot, status])
   @@index([tenantId, expiryDate])
   @@index([membershipPlanId])
 }
