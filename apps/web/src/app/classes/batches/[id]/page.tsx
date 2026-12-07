@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
-import type { BatchDetails, SessionDetails } from '@yogaos/contracts';
+import type { BatchDetails, InstructorSummary, SessionDetails } from '@yogaos/contracts';
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -25,6 +25,12 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const [cancelModalSession, setCancelModalSession] = useState<SessionDetails | null>(null);
   const [cancellationReason, setCancellationReason] = useState('');
 
+  // Assign Teacher Modal
+  const [instructors, setInstructors] = useState<InstructorSummary[]>([]);
+  const [showAssignTeacher, setShowAssignTeacher] = useState(false);
+  const [selectedInstructorId, setSelectedInstructorId] = useState('');
+  const [savingTeacher, setSavingTeacher] = useState(false);
+
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
@@ -36,8 +42,13 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     try {
       setLoading(true);
       setError(null);
-      const b = await client.getBatch(batchId);
+      const [b, instList] = await Promise.all([
+        client.getBatch(batchId),
+        client.getInstructors().catch(() => []),
+      ]);
       setBatch(b);
+      setInstructors(instList);
+      setSelectedInstructorId(b.instructorId);
 
       // Load sessions for this batch (next 60 days)
       const now = new Date();
@@ -95,6 +106,23 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     }
   };
 
+  const handleAssignTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!batch || !selectedInstructorId) return;
+    try {
+      setSavingTeacher(true);
+      setError(null);
+      await client.updateBatch(batch.id, { instructorId: selectedInstructorId });
+      setShowAssignTeacher(false);
+      setActionSuccess('Batch teacher assigned and upcoming scheduled sessions updated.');
+      await loadBatchData();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to assign teacher to batch');
+    } finally {
+      setSavingTeacher(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="container mx-auto max-w-7xl px-4 py-12 text-center text-stone-500">
@@ -115,7 +143,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="w-full py-2 sm:py-4">
       {/* Breadcrumb / Back Link */}
       <div className="mb-4">
         <Link href="/classes" className="text-xs font-semibold text-emerald-700 hover:underline">
@@ -197,8 +225,17 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-stone-500">Instructor & Room</CardTitle>
+          <CardHeader className="pb-2 flex flex-row items-center justify-between">
+            <CardTitle className="text-sm font-medium text-stone-500">Instructor &amp; Room</CardTitle>
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setShowAssignTeacher(true)}
+                className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+              >
+                Assign / Change
+              </button>
+            )}
           </CardHeader>
           <CardContent>
             <div className="text-xl font-bold text-stone-900">{batch.instructorName}</div>
@@ -334,6 +371,48 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           </div>
         </CardContent>
       </Card>
+
+      {/* ASSIGN TEACHER MODAL */}
+      {showAssignTeacher && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="mb-1 text-lg font-bold text-stone-900">Assign Teacher to Batch</h2>
+            <p className="mb-4 text-xs text-stone-500">
+              Changing the batch instructor automatically updates all future scheduled sessions for this batch.
+            </p>
+            <form onSubmit={handleAssignTeacher} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-stone-700">Teacher *</label>
+                  <Link href="/teachers" className="text-[11px] font-semibold text-emerald-700 hover:underline">
+                    + Add Teacher Profile
+                  </Link>
+                </div>
+                <select
+                  required
+                  value={selectedInstructorId}
+                  onChange={(e) => setSelectedInstructorId(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {instructors.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.displayName || inst.fullName} ({inst.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowAssignTeacher(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={savingTeacher}>
+                  {savingTeacher ? 'Saving...' : 'Assign Teacher'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* CANCELLATION MODAL */}
       {cancelModalSession && (

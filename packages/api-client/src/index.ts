@@ -221,6 +221,19 @@ export class ApiClient {
     });
   }
 
+  async updateTeacherProfile(
+    instructorId: string,
+    data: UpdateInstructorProfileRequest
+  ): Promise<InstructorProfileDetails> {
+    return this.request<InstructorProfileDetails>(
+      `/classes/sessions/instructors/${instructorId}/profile`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }
+    );
+  }
+
   async register(data: RegisterRequest): Promise<AuthResponse> {
     const res = await this.request<AuthResponse>('/auth/register', {
       method: 'POST',

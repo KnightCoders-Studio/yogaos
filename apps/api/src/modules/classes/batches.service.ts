@@ -294,27 +294,48 @@ export class BatchesService {
       }
     }
 
-    const updated = await prisma.classBatch.update({
-      where: { id },
-      data: {
-        name: data.name ?? undefined,
-        description: data.description !== undefined ? data.description : undefined,
-        classTypeId: data.classTypeId ?? undefined,
-        branchId: data.branchId ?? undefined,
-        roomId: data.roomId ?? undefined,
-        instructorId: data.instructorId ?? undefined,
-        status: data.status ? (data.status as BatchStatus) : undefined,
-        deliveryMode: data.deliveryMode ? (data.deliveryMode as DeliveryMode) : undefined,
-        dropInPrice: data.dropInPrice !== undefined ? data.dropInPrice : undefined,
-        meetingUrl: data.meetingUrl !== undefined ? (data.meetingUrl?.trim() || null) : undefined,
-        startDate: data.startDate ? new Date(data.startDate) : undefined,
-        endDate: data.endDate !== undefined ? (data.endDate ? new Date(data.endDate) : null) : undefined,
-        capacity: data.capacity ?? undefined,
-        sessionDurationMins: data.sessionDurationMins ?? undefined,
-        daysOfWeek: data.daysOfWeek ?? undefined,
-        startTime: data.startTime ?? undefined,
-        endTime: data.endTime ?? undefined,
-      },
+    const isChangingInstructor =
+      Boolean(data.instructorId && data.instructorId !== batch.instructorId);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedBatch = await tx.classBatch.update({
+        where: { id },
+        data: {
+          name: data.name ?? undefined,
+          description: data.description !== undefined ? data.description : undefined,
+          classTypeId: data.classTypeId ?? undefined,
+          branchId: data.branchId ?? undefined,
+          roomId: data.roomId ?? undefined,
+          instructorId: data.instructorId ?? undefined,
+          status: data.status ? (data.status as BatchStatus) : undefined,
+          deliveryMode: data.deliveryMode ? (data.deliveryMode as DeliveryMode) : undefined,
+          dropInPrice: data.dropInPrice !== undefined ? data.dropInPrice : undefined,
+          meetingUrl: data.meetingUrl !== undefined ? (data.meetingUrl?.trim() || null) : undefined,
+          startDate: data.startDate ? new Date(data.startDate) : undefined,
+          endDate: data.endDate !== undefined ? (data.endDate ? new Date(data.endDate) : null) : undefined,
+          capacity: data.capacity ?? undefined,
+          sessionDurationMins: data.sessionDurationMins ?? undefined,
+          daysOfWeek: data.daysOfWeek ?? undefined,
+          startTime: data.startTime ?? undefined,
+          endTime: data.endTime ?? undefined,
+        },
+      });
+
+      if (isChangingInstructor && data.instructorId) {
+        await tx.classSessionInstance.updateMany({
+          where: {
+            tenantId,
+            batchId: id,
+            status: SessionStatus.SCHEDULED,
+            startTimestamp: { gt: new Date() },
+          },
+          data: {
+            instructorId: data.instructorId,
+          },
+        });
+      }
+
+      return updatedBatch;
     });
 
     await this.audit.log({

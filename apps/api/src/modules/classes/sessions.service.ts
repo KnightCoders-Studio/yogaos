@@ -383,24 +383,62 @@ export class SessionsService {
   }
 
   async getInstructors(tenantId: string): Promise<InstructorSummary[]> {
-    const members = await prisma.organizationMember.findMany({
-      where: {
-        tenantId,
-        status: 'ACTIVE',
-        role: { in: ['INSTRUCTOR', 'MANAGER', 'OWNER'] },
-      },
-      include: {
-        user: { select: { id: true, fullName: true, email: true } },
-      },
-      orderBy: { user: { fullName: 'asc' } },
-    });
+    const now = new Date();
+    const [members, profiles, batchCounts, upcomingCounts] = await Promise.all([
+      prisma.organizationMember.findMany({
+        where: {
+          tenantId,
+          status: 'ACTIVE',
+          role: { in: ['INSTRUCTOR', 'MANAGER', 'OWNER'] },
+        },
+        include: {
+          user: { select: { id: true, fullName: true, email: true, phone: true } },
+        },
+        orderBy: { user: { fullName: 'asc' } },
+      }),
+      prisma.instructorProfile.findMany({
+        where: { tenantId },
+      }),
+      prisma.classBatch.groupBy({
+        by: ['instructorId'],
+        where: { tenantId, deletedAt: null },
+        _count: { _all: true },
+      }),
+      prisma.classSessionInstance.groupBy({
+        by: ['instructorId'],
+        where: {
+          tenantId,
+          status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+          endTimestamp: { gte: now },
+        },
+        _count: { _all: true },
+      }),
+    ]);
 
-    return members.map((m) => ({
-      id: m.user.id,
-      fullName: m.user.fullName,
-      email: m.user.email,
-      role: m.role,
-    }));
+    const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+    const batchMap = new Map(batchCounts.map((b) => [b.instructorId, b._count._all]));
+    const sessionMap = new Map(upcomingCounts.map((s) => [s.instructorId, s._count._all]));
+
+    return members.map((m) => {
+      const prof = profileMap.get(m.user.id);
+      return {
+        id: m.user.id,
+        fullName: m.user.fullName,
+        email: m.user.email,
+        role: m.role,
+        phone: m.user.phone ?? null,
+        displayName: prof?.displayName ?? m.user.fullName,
+        bio: prof?.bio ?? null,
+        certifications: prof?.certifications ?? [],
+        teachingStyles: prof?.teachingStyles ?? [],
+        payModel: prof?.payModel ?? null,
+        hourlyRate: prof?.hourlyRate != null ? Number(prof.hourlyRate) : null,
+        perSessionRate: prof?.perSessionRate != null ? Number(prof.perSessionRate) : null,
+        monthlySalary: prof?.monthlySalary != null ? Number(prof.monthlySalary) : null,
+        assignedBatchesCount: batchMap.get(m.user.id) ?? 0,
+        upcomingSessionsCount: sessionMap.get(m.user.id) ?? 0,
+      };
+    });
   }
 
   async getInstructorHub(tenantId: string, userId: string): Promise<InstructorHubResponse> {
@@ -507,6 +545,13 @@ export class SessionsService {
     userId: string,
     data: UpdateInstructorProfileRequest
   ) {
+    const member = await prisma.organizationMember.findUnique({
+      where: { tenantId_userId: { tenantId, userId } },
+    });
+    if (!member || member.status !== 'ACTIVE') {
+      throw new NotFoundException('Active teacher/staff member not found in this studio');
+    }
+
     const profile = await prisma.instructorProfile.upsert({
       where: { tenantId_userId: { tenantId, userId } },
       create: {

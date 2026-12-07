@@ -192,6 +192,7 @@ export function NavHeader() {
         icon: Users,
         items: [
           { label: 'Students', href: '/students', icon: Users },
+          { label: 'Teachers & Profiles', href: '/teachers', icon: UserCheck },
           { label: 'Leads & Enquiries', href: '/leads', icon: UserCheck },
           { label: 'Instructor Hub', href: '/instructor', icon: Award },
         ],

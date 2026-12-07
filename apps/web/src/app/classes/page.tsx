@@ -80,6 +80,11 @@ export default function ClassesAndBatchesPage() {
   const [newBatchDropInPrice, setNewBatchDropInPrice] = useState('');
   const [newBatchMeetingUrl, setNewBatchMeetingUrl] = useState('');
 
+  // Assign / Change Batch Teacher Modal
+  const [assignTeacherBatch, setAssignTeacherBatch] = useState<BatchDetails | null>(null);
+  const [assignTeacherId, setAssignTeacherId] = useState('');
+  const [assigningTeacher, setAssigningTeacher] = useState(false);
+
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
@@ -260,6 +265,25 @@ export default function ClassesAndBatchesPage() {
       setNewBatchDays(newBatchDays.filter((d) => d !== dayVal));
     } else {
       setNewBatchDays([...newBatchDays, dayVal].sort());
+    }
+  };
+
+  const handleAssignBatchTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignTeacherBatch || !assignTeacherId) return;
+    try {
+      setAssigningTeacher(true);
+      setError(null);
+      await client.updateBatch(assignTeacherBatch.id, { instructorId: assignTeacherId });
+      setActionSuccess(
+        `Assigned new teacher to "${assignTeacherBatch.name}" and updated future scheduled sessions.`
+      );
+      setAssignTeacherBatch(null);
+      await loadBatches();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to assign teacher to batch');
+    } finally {
+      setAssigningTeacher(false);
     }
   };
 
@@ -553,7 +577,19 @@ export default function ClassesAndBatchesPage() {
                             </div>
                           </td>
                           <td className="px-4 py-3 font-medium text-stone-700">
-                            {b.instructorName}
+                            <div>{b.instructorName}</div>
+                            {canManage && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssignTeacherBatch(b);
+                                  setAssignTeacherId(b.instructorId);
+                                }}
+                                className="mt-1 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                              >
+                                Assign / Change Teacher
+                              </button>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <div className="text-xs font-semibold text-stone-800">
@@ -834,7 +870,12 @@ export default function ClassesAndBatchesPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Instructor *</label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-medium text-stone-700">Instructor *</label>
+                    <Link href="/teachers" className="text-[11px] text-emerald-700 hover:underline">
+                      + Add Teacher Profile
+                    </Link>
+                  </div>
                   <select
                     required
                     value={newBatchInstructorId}
@@ -995,6 +1036,50 @@ export default function ClassesAndBatchesPage() {
                   Cancel
                 </Button>
                 <Button type="submit">Create Batch & Schedule</Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ASSIGN / CHANGE BATCH TEACHER MODAL */}
+      {assignTeacherBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="mb-1 text-lg font-bold text-stone-900">
+              Assign Teacher: {assignTeacherBatch.name}
+            </h2>
+            <p className="mb-4 text-xs text-stone-500">
+              Assign a teacher profile to this batch. All future scheduled sessions in this batch will automatically switch to the selected teacher.
+            </p>
+            <form onSubmit={handleAssignBatchTeacher} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium text-stone-700">Select Teacher *</label>
+                  <Link href="/teachers" className="text-[11px] font-semibold text-emerald-700 hover:underline">
+                    + Add New Teacher
+                  </Link>
+                </div>
+                <select
+                  required
+                  value={assignTeacherId}
+                  onChange={(e) => setAssignTeacherId(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+                >
+                  {instructors.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.displayName || i.fullName} ({i.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setAssignTeacherBatch(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={assigningTeacher || !assignTeacherId}>
+                  {assigningTeacher ? 'Assigning...' : 'Save Teacher Assignment'}
+                </Button>
               </div>
             </form>
           </div>

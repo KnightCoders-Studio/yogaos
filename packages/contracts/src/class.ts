@@ -238,6 +238,17 @@ export const InstructorSummarySchema = z.object({
   fullName: z.string(),
   email: z.string(),
   role: z.string(),
+  phone: z.string().nullable().optional(),
+  displayName: z.string().nullable().optional(),
+  bio: z.string().nullable().optional(),
+  certifications: z.array(z.string()).optional(),
+  teachingStyles: z.array(z.string()).optional(),
+  payModel: z.string().nullable().optional(),
+  hourlyRate: z.number().nullable().optional(),
+  perSessionRate: z.number().nullable().optional(),
+  monthlySalary: z.number().nullable().optional(),
+  assignedBatchesCount: z.number().int().optional(),
+  upcomingSessionsCount: z.number().int().optional(),
 });
 
 export type InstructorSummary = z.infer<typeof InstructorSummarySchema>;

@@ -78,6 +78,29 @@ export class SessionsController {
     };
   }
 
+  @Patch('instructors/:instructorId/profile')
+  @RequireRoles('OWNER', 'MANAGER')
+  async updateTeacherProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('instructorId') instructorId: string,
+    @Body() body: UpdateInstructorProfileRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = UpdateInstructorProfileSchema.parse(body);
+    const profile = await this.sessionsService.upsertInstructorProfile(
+      user.activeTenantId,
+      instructorId,
+      validated
+    );
+    return {
+      success: true,
+      data: profile,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   @Get()
   async listSessions(
     @CurrentUser() user: AuthenticatedUser,
