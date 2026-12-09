@@ -6,8 +6,16 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { UserRole } from '@yogaos/database';
-import { hasPermission, PermissionType } from '@yogaos/permissions';
-import { ROLES_KEY, PERMISSION_KEY } from '../decorators/roles.decorator.js';
+import {
+  resolveEffectivePermissions,
+  PermissionType,
+  UserRoleType,
+} from '@yogaos/permissions';
+import {
+  ROLES_KEY,
+  PERMISSION_KEY,
+  ANY_PERMISSION_KEY,
+} from '../decorators/roles.decorator.js';
 import { AuthenticatedUser } from '../decorators/current-user.decorator.js';
 
 @Injectable()
@@ -29,7 +37,16 @@ export class RolesGuard implements CanActivate {
       [context.getHandler(), context.getClass()]
     );
 
-    if (!requiredRoles && !requiredPermission) {
+    const requiredAnyPermissions = this.reflector.getAllAndOverride<PermissionType[]>(
+      ANY_PERMISSION_KEY,
+      [context.getHandler(), context.getClass()]
+    );
+
+    if (
+      !requiredRoles &&
+      !requiredPermission &&
+      (!requiredAnyPermissions || requiredAnyPermissions.length === 0)
+    ) {
       return true;
     }
 
@@ -47,10 +64,25 @@ export class RolesGuard implements CanActivate {
       );
     }
 
-    // Permission check
-    if (requiredPermission && !hasPermission(user.activeRole, requiredPermission)) {
+    const effectivePermissions =
+      user.effectivePermissions ??
+      resolveEffectivePermissions({ role: user.activeRole as UserRoleType });
+
+    // Single permission check
+    if (requiredPermission && !effectivePermissions.includes(requiredPermission)) {
       throw new ForbiddenException(
         `Insufficient permission: requires ${requiredPermission} for role ${user.activeRole}`
+      );
+    }
+
+    // Any-of permission check
+    if (
+      requiredAnyPermissions &&
+      requiredAnyPermissions.length > 0 &&
+      !requiredAnyPermissions.some((perm) => effectivePermissions.includes(perm))
+    ) {
+      throw new ForbiddenException(
+        `Insufficient permission: requires one of [${requiredAnyPermissions.join(', ')}] for role ${user.activeRole}`
       );
     }
 

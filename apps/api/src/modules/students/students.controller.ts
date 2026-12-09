@@ -26,10 +26,14 @@ import {
   CreateStudentNoteRequest,
   CreateStudentNoteSchema,
 } from '@yogaos/contracts';
+import { Permissions } from '@yogaos/permissions';
 import { StudentsService } from './students.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
-import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import {
+  RequirePermission,
+  RequireAnyPermission,
+} from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 
 @Controller('students')
@@ -38,6 +42,12 @@ export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
 
   @Get()
+  @RequireAnyPermission(
+    Permissions.STUDENT_CREATE,
+    Permissions.STUDENT_EDIT_PROFILE,
+    Permissions.STUDENT_VIEW_BILLING_ONLY,
+    Permissions.STUDENT_HEALTH_VIEW
+  )
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: any
@@ -46,7 +56,10 @@ export class StudentsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = StudentListQuerySchema.parse(query);
-    const result = await this.studentsService.getStudents(user.activeTenantId, validated);
+    const result = await this.studentsService.getStudents(user.activeTenantId, validated, {
+      role: user.activeRole,
+      effectivePermissions: user.effectivePermissions,
+    });
     return {
       success: true,
       data: result,
@@ -55,6 +68,12 @@ export class StudentsController {
   }
 
   @Get(':id')
+  @RequireAnyPermission(
+    Permissions.STUDENT_CREATE,
+    Permissions.STUDENT_EDIT_PROFILE,
+    Permissions.STUDENT_VIEW_BILLING_ONLY,
+    Permissions.STUDENT_HEALTH_VIEW
+  )
   async get(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -66,7 +85,8 @@ export class StudentsController {
       user.activeTenantId,
       id,
       user.activeRole || 'RECEPTIONIST',
-      user.id
+      user.id,
+      user.effectivePermissions
     );
     return {
       success: true,
@@ -77,7 +97,7 @@ export class StudentsController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequirePermission(Permissions.STUDENT_CREATE)
   async create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateStudentRequest,
@@ -104,7 +124,7 @@ export class StudentsController {
   }
 
   @Patch(':id')
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequirePermission(Permissions.STUDENT_EDIT_PROFILE)
   async update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -128,7 +148,7 @@ export class StudentsController {
   }
 
   @Post(':id/health')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequirePermission(Permissions.STUDENT_HEALTH_VIEW)
   async updateHealth(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -154,7 +174,7 @@ export class StudentsController {
   }
 
   @Post(':id/consent')
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequirePermission(Permissions.STUDENT_EDIT_PROFILE)
   async recordConsent(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -215,7 +235,7 @@ export class StudentsController {
   }
 
   @Post(':id/notes')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'RECEPTIONIST')
+  @RequireAnyPermission(Permissions.STUDENT_EDIT_PROFILE, Permissions.STUDENT_HEALTH_VIEW)
   async addNote(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

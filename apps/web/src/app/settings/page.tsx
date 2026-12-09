@@ -5,7 +5,22 @@ import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
-import type { BranchDetails, RoomDetails, OrganizationMemberDetails, UserRole } from '@yogaos/contracts';
+import type {
+  BranchDetails,
+  RoomDetails,
+  OrganizationMemberDetails,
+  TenantRoleDetails,
+  UserRole,
+  BaseCustomRole,
+} from '@yogaos/contracts';
+
+type PermissionCatalogItem = {
+  key: string;
+  group: string;
+  label: string;
+  description: string;
+  sensitive?: boolean;
+};
 
 export default function StudioSettingsPage() {
   const { user, activeTenantId, activeRole, token } = useAuth();
@@ -13,9 +28,13 @@ export default function StudioSettingsPage() {
   const [branches, setBranches] = useState<BranchDetails[]>([]);
   const [rooms, setRooms] = useState<RoomDetails[]>([]);
   const [members, setMembers] = useState<OrganizationMemberDetails[]>([]);
+  const [tenantRoles, setTenantRoles] = useState<TenantRoleDetails[]>([]);
+  const [permissionCatalog, setPermissionCatalog] = useState<PermissionCatalogItem[]>([]);
+  const [defaultRolePermissions, setDefaultRolePermissions] = useState<Record<string, string[]>>({});
+  const [callerPermissions, setCallerPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'profile' | 'branches' | 'rooms' | 'team'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'profile' | 'branches' | 'rooms' | 'team' | 'roles'>('all');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,6 +42,7 @@ export default function StudioSettingsPage() {
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<UserRole>('INSTRUCTOR');
+  const [inviteCustomRoleId, setInviteCustomRoleId] = useState<string>('');
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
 
   // Direct Teacher/Staff Provisioning modal state
@@ -32,7 +52,17 @@ export default function StudioSettingsPage() {
   const [provPhone, setProvPhone] = useState('');
   const [provPassword, setProvPassword] = useState('');
   const [provRole, setProvRole] = useState<UserRole>('INSTRUCTOR');
+  const [provCustomRoleId, setProvCustomRoleId] = useState<string>('');
   const [provSubmitting, setProvSubmitting] = useState(false);
+
+  // Custom Role modal state
+  const [showRoleModal, setShowRoleModal] = useState(false);
+  const [editingRole, setEditingRole] = useState<TenantRoleDetails | null>(null);
+  const [roleName, setRoleName] = useState('');
+  const [roleDescription, setRoleDescription] = useState('');
+  const [roleBaseRole, setRoleBaseRole] = useState<BaseCustomRole>('RECEPTIONIST');
+  const [rolePermissions, setRolePermissions] = useState<string[]>(['staff:view']);
+  const [roleSubmitting, setRoleSubmitting] = useState(false);
 
   // Studio Settings form state
   const [name, setName] = useState('');
@@ -69,11 +99,13 @@ export default function StudioSettingsPage() {
     if (!activeTenantId) return;
     try {
       if (!silent) setLoading(true);
-      const [studioData, branchList, roomList, memberList] = await Promise.all([
+      const [studioData, branchList, roomList, memberList, roleList, permCatalog] = await Promise.all([
         client.getOrganizationSettings(),
         client.getBranches(),
         client.getRooms(),
         client.getMembers().catch(() => []),
+        client.listTenantRoles().catch(() => []),
+        client.getPermissionCatalog().catch(() => null),
       ]);
 
       setStudio(studioData);
@@ -87,6 +119,12 @@ export default function StudioSettingsPage() {
       setBranches(branchList);
       setRooms(roomList);
       setMembers(memberList || []);
+      setTenantRoles(roleList || []);
+      if (permCatalog) {
+        setPermissionCatalog(permCatalog.catalog || []);
+        setDefaultRolePermissions(permCatalog.defaultRolePermissions || {});
+        setCallerPermissions(permCatalog.callerPermissions || []);
+      }
       if (branchList.length > 0 && !roomBranchId) {
         setRoomBranchId(branchList[0].id);
       }
@@ -190,10 +228,12 @@ export default function StudioSettingsPage() {
       const res = await client.inviteMember({
         email: inviteEmail.trim(),
         role: inviteRole,
+        customRoleId: inviteRole === 'OWNER' ? null : inviteCustomRoleId || null,
       });
       const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
       setGeneratedInviteLink(`${origin}/accept-invite?token=${res.inviteToken}`);
       setInviteEmail('');
+      setInviteCustomRoleId('');
       setMessage(`Invitation created for ${inviteEmail.trim()} (${inviteRole}). Share the invite link below.`);
     } catch (err: any) {
       setError(err.message || 'Failed to send invitation');
@@ -211,6 +251,7 @@ export default function StudioSettingsPage() {
         phone: provPhone.trim() || undefined,
         password: provPassword,
         role: provRole,
+        customRoleId: provRole === 'OWNER' ? null : provCustomRoleId || null,
       });
       setMessage(
         `${provRole} account created for ${provFullName.trim()} (${provEmail.trim()}). They can now log in immediately at /login.`
@@ -221,6 +262,7 @@ export default function StudioSettingsPage() {
       setProvPhone('');
       setProvPassword('');
       setProvRole('INSTRUCTOR');
+      setProvCustomRoleId('');
       loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to create teacher/staff account');
@@ -244,11 +286,107 @@ export default function StudioSettingsPage() {
   const handleChangeMemberRole = async (member: OrganizationMemberDetails, role: UserRole) => {
     try {
       setError(null);
-      await client.updateMemberStatus(member.id, { status: member.status, role });
+      await client.updateMemberStatus(member.id, {
+        status: member.status,
+        role,
+        customRoleId: role === 'OWNER' ? null : member.customRoleId ?? null,
+      });
       setMessage(`Updated ${member.user.fullName} role to ${role}`);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       setError(err.message || 'Failed to update member role');
+    }
+  };
+
+  const handleChangeMemberCustomRole = async (
+    member: OrganizationMemberDetails,
+    customRoleId: string
+  ) => {
+    try {
+      setError(null);
+      const nextCustomId = customRoleId || null;
+      const selectedCustom = tenantRoles.find((r) => r.id === nextCustomId);
+      await client.updateMemberStatus(member.id, {
+        status: member.status,
+        role: (selectedCustom ? selectedCustom.baseRole : member.role) as UserRole,
+        customRoleId: nextCustomId,
+      });
+      setMessage(
+        nextCustomId && selectedCustom
+          ? `Assigned custom role "${selectedCustom.name}" to ${member.user.fullName}`
+          : `Reset ${member.user.fullName} to built-in ${member.role} permissions`
+      );
+      loadData(true);
+    } catch (err: any) {
+      setError(err.message || 'Failed to assign custom role');
+    }
+  };
+
+  const openCreateRoleModal = () => {
+    setEditingRole(null);
+    setRoleName('');
+    setRoleDescription('');
+    const initialBase: BaseCustomRole = 'RECEPTIONIST';
+    setRoleBaseRole(initialBase);
+    setRolePermissions(defaultRolePermissions[initialBase] || ['staff:view']);
+    setShowRoleModal(true);
+  };
+
+  const openEditRoleModal = (role: TenantRoleDetails) => {
+    setEditingRole(role);
+    setRoleName(role.name);
+    setRoleDescription(role.description || '');
+    setRoleBaseRole((role.baseRole === 'OWNER' ? 'MANAGER' : role.baseRole) as BaseCustomRole);
+    setRolePermissions(role.permissions);
+    setShowRoleModal(true);
+  };
+
+  const toggleRolePermission = (permKey: string) => {
+    setRolePermissions((prev) =>
+      prev.includes(permKey) ? prev.filter((p) => p !== permKey) : [...prev, permKey]
+    );
+  };
+
+  const handleSaveCustomRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setRoleSubmitting(true);
+      setError(null);
+      if (editingRole) {
+        await client.updateTenantRole(editingRole.id, {
+          name: roleName.trim(),
+          description: roleDescription.trim() || null,
+          baseRole: roleBaseRole,
+          permissions: rolePermissions,
+        });
+        setMessage(`Updated custom role "${roleName.trim()}"`);
+      } else {
+        await client.createTenantRole({
+          name: roleName.trim(),
+          description: roleDescription.trim() || undefined,
+          baseRole: roleBaseRole,
+          permissions: rolePermissions,
+        });
+        setMessage(`Created custom role "${roleName.trim()}"`);
+      }
+      setShowRoleModal(false);
+      loadData(true);
+    } catch (err: any) {
+      setError(err.message || 'Failed to save custom role');
+    } finally {
+      setRoleSubmitting(false);
+    }
+  };
+
+  const handleDeleteCustomRole = async (role: TenantRoleDetails) => {
+    if (!confirm(`Delete custom role "${role.name}"?`)) return;
+    try {
+      setError(null);
+      await client.deleteTenantRole(role.id);
+      setMessage(`Deleted custom role "${role.name}"`);
+      loadData(true);
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete custom role');
     }
   };
 
@@ -322,6 +460,7 @@ export default function StudioSettingsPage() {
           { id: 'branches', label: `Branches (${branches.length})` },
           { id: 'rooms', label: `Rooms & Shalas (${rooms.length})` },
           { id: 'team', label: `Team & Staff (${members.length})` },
+          { id: 'roles', label: `Custom Roles (${tenantRoles.length})` },
         ].map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -588,6 +727,9 @@ export default function StudioSettingsPage() {
                           <Badge variant={m.status === 'ACTIVE' ? 'success' : 'warning'}>
                             {m.status}
                           </Badge>
+                          {m.customRoleName && (
+                            <Badge variant="outline">{m.customRoleName}</Badge>
+                          )}
                           {m.userId === user?.id && (
                             <Badge variant="outline">You</Badge>
                           )}
@@ -604,8 +746,25 @@ export default function StudioSettingsPage() {
                           <option value="OWNER">OWNER</option>
                           <option value="MANAGER">MANAGER</option>
                           <option value="INSTRUCTOR">INSTRUCTOR</option>
+                          <option value="THERAPIST">THERAPIST</option>
+                          <option value="ACCOUNTANT">ACCOUNTANT</option>
                           <option value="RECEPTIONIST">RECEPTIONIST</option>
                         </select>
+                        {m.role !== 'OWNER' && tenantRoles.length > 0 && (
+                          <select
+                            value={m.customRoleId || ''}
+                            onChange={(e) => handleChangeMemberCustomRole(m, e.target.value)}
+                            aria-label={`Custom role for ${m.user.fullName}`}
+                            className="rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 cursor-pointer"
+                          >
+                            <option value="">Default ({m.role})</option>
+                            {tenantRoles.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                Custom: {r.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         {m.userId !== user?.id && (
                           <>
                             <Button
@@ -629,6 +788,79 @@ export default function StudioSettingsPage() {
                           </>
                         )}
                       </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Custom Roles & Granular Permissions */}
+        {(activeTab === 'all' || activeTab === 'roles') && (
+          <Card>
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <CardTitle className="text-lg">Custom Roles &amp; Permissions</CardTitle>
+                <CardDescription>
+                  Tailor staff roles with explicit permissions. Built-in OWNER privileges remain locked.
+                </CardDescription>
+              </div>
+              {callerPermissions.includes('roles:manage') && (
+                <Button variant="primary" size="sm" onClick={openCreateRoleModal}>
+                  + Create Custom Role
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent>
+              {tenantRoles.length === 0 ? (
+                <div className="py-8 text-center text-sm text-stone-500 dark:text-stone-400">
+                  No custom roles created yet. Built-in roles (OWNER, MANAGER, INSTRUCTOR, THERAPIST, ACCOUNTANT, RECEPTIONIST) are active.
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
+                  {tenantRoles.map((r) => (
+                    <div
+                      key={r.id}
+                      className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-stone-900 text-sm dark:text-stone-100">
+                            {r.name}
+                          </span>
+                          <Badge variant="outline">Base: {r.baseRole}</Badge>
+                          <Badge variant="outline">{r.permissions.length} perms</Badge>
+                          <Badge variant="outline">{r.memberCount} staff</Badge>
+                        </div>
+                        {r.description && (
+                          <p className="text-xs text-stone-500 mt-0.5 dark:text-stone-400">
+                            {r.description}
+                          </p>
+                        )}
+                      </div>
+                      {callerPermissions.includes('roles:manage') && (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openEditRoleModal(r)}
+                            className="h-7 px-2 text-xs"
+                          >
+                            Edit Permissions
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={r.memberCount > 0}
+                            onClick={() => handleDeleteCustomRole(r)}
+                            title={r.memberCount > 0 ? 'Reassign assigned members first' : 'Delete custom role'}
+                            className="h-7 px-2 text-xs text-red-700 hover:bg-red-50 disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-950/40"
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -686,15 +918,38 @@ export default function StudioSettingsPage() {
                   <label className="block text-xs font-medium text-stone-700">Role *</label>
                   <select
                     value={provRole}
-                    onChange={(e) => setProvRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setProvRole(nextRole);
+                      if (nextRole === 'OWNER') setProvCustomRoleId('');
+                    }}
                     className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
                   >
                     <option value="INSTRUCTOR">INSTRUCTOR (Teacher)</option>
+                    <option value="THERAPIST">THERAPIST</option>
+                    <option value="ACCOUNTANT">ACCOUNTANT</option>
                     <option value="RECEPTIONIST">RECEPTIONIST</option>
                     <option value="MANAGER">MANAGER</option>
                     <option value="OWNER">OWNER</option>
                   </select>
                 </div>
+                {provRole !== 'OWNER' && tenantRoles.length > 0 && (
+                  <div className="col-span-2">
+                    <label className="block text-xs font-medium text-stone-700">Custom Role (Optional)</label>
+                    <select
+                      value={provCustomRoleId}
+                      onChange={(e) => setProvCustomRoleId(e.target.value)}
+                      className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    >
+                      <option value="">None — use built-in {provRole} permissions</option>
+                      {tenantRoles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name} (base: {r.baseRole})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-medium text-stone-700">Password *</label>
                   <input
@@ -745,15 +1000,38 @@ export default function StudioSettingsPage() {
                 <label className="block text-xs font-medium text-stone-700">Role</label>
                 <select
                   value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as UserRole)}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as UserRole;
+                    setInviteRole(nextRole);
+                    if (nextRole === 'OWNER') setInviteCustomRoleId('');
+                  }}
                   className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
                 >
                   <option value="INSTRUCTOR">INSTRUCTOR</option>
+                  <option value="THERAPIST">THERAPIST</option>
+                  <option value="ACCOUNTANT">ACCOUNTANT</option>
                   <option value="RECEPTIONIST">RECEPTIONIST</option>
                   <option value="MANAGER">MANAGER</option>
                   <option value="OWNER">OWNER</option>
                 </select>
               </div>
+              {inviteRole !== 'OWNER' && tenantRoles.length > 0 && (
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Custom Role (Optional)</label>
+                  <select
+                    value={inviteCustomRoleId}
+                    onChange={(e) => setInviteCustomRoleId(e.target.value)}
+                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  >
+                    <option value="">None — use built-in {inviteRole} permissions</option>
+                    {tenantRoles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} (base: {r.baseRole})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {generatedInviteLink && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs space-y-1.5">
                   <p className="font-semibold text-emerald-900">Invite Link Ready (Share with staff):</p>
@@ -968,6 +1246,152 @@ export default function StudioSettingsPage() {
                 </Button>
                 <Button type="submit" variant="primary" size="sm">
                   Add Room
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Role Create/Edit Modal */}
+      {showRoleModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-stone-900 mb-1">
+              {editingRole ? `Edit Role: ${editingRole.name}` : 'Create Custom Role'}
+            </h2>
+            <p className="text-xs text-stone-500 mb-4">
+              Select a base role template and choose exact permissions. You can only grant permissions you hold yourself.
+            </p>
+            <form onSubmit={handleSaveCustomRole} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Role Name *</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={60}
+                    value={roleName}
+                    onChange={(e) => setRoleName(e.target.value)}
+                    placeholder="e.g. Front Desk Billing Lead"
+                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Base Role Template *</label>
+                  <div className="mt-1 flex gap-2">
+                    <select
+                      value={roleBaseRole}
+                      onChange={(e) => {
+                        const nextBase = e.target.value as BaseCustomRole;
+                        setRoleBaseRole(nextBase);
+                        if (nextBase === 'ACCOUNTANT') {
+                          setRolePermissions((prev) =>
+                            prev.filter((p) => p !== 'student:health_view' && !p.startsWith('therapy:'))
+                          );
+                        }
+                      }}
+                      className="block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    >
+                      <option value="RECEPTIONIST">RECEPTIONIST</option>
+                      <option value="INSTRUCTOR">INSTRUCTOR</option>
+                      <option value="THERAPIST">THERAPIST</option>
+                      <option value="ACCOUNTANT">ACCOUNTANT</option>
+                      <option value="MANAGER">MANAGER</option>
+                    </select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setRolePermissions(defaultRolePermissions[roleBaseRole] || ['staff:view'])
+                      }
+                    >
+                      Load Defaults
+                    </Button>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-700">Description</label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={roleDescription}
+                  onChange={(e) => setRoleDescription(e.target.value)}
+                  placeholder="Optional note explaining what this role is responsible for"
+                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-stone-800">
+                    Permissions ({rolePermissions.length} selected)
+                  </span>
+                </div>
+                <div className="space-y-3 max-h-72 overflow-y-auto rounded border border-stone-200 p-3 bg-stone-50">
+                  {Array.from(new Set(permissionCatalog.map((item) => item.group))).map((group) => (
+                    <div key={group} className="space-y-1.5">
+                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                        {group}
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {permissionCatalog
+                          .filter((item) => item.group === group)
+                          .map((item) => {
+                            const allowedByCaller = callerPermissions.includes(item.key);
+                            const blockedByAccountant =
+                              roleBaseRole === 'ACCOUNTANT' &&
+                              (item.key === 'student:health_view' || item.key.startsWith('therapy:'));
+                            const disabled = !allowedByCaller || blockedByAccountant;
+                            const checked = rolePermissions.includes(item.key) && !blockedByAccountant;
+
+                            return (
+                              <label
+                                key={item.key}
+                                className={`flex items-start gap-2 rounded border p-2 text-xs ${
+                                  disabled
+                                    ? 'bg-stone-100 border-stone-200 opacity-50 cursor-not-allowed'
+                                    : 'bg-white border-stone-200 cursor-pointer hover:border-emerald-400'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={disabled}
+                                  checked={checked}
+                                  onChange={() => toggleRolePermission(item.key)}
+                                  className="mt-0.5"
+                                />
+                                <span>
+                                  <span className="font-medium text-stone-900 block">
+                                    {item.label}
+                                  </span>
+                                  <span className="text-[11px] text-stone-500 block">
+                                    {item.key}
+                                  </span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowRoleModal(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={roleSubmitting || rolePermissions.length === 0}
+                >
+                  {roleSubmitting ? 'Saving...' : editingRole ? 'Save Changes' : 'Create Role'}
                 </Button>
               </div>
             </form>

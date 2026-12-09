@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { UserRoleSchema, MemberStatusSchema, UserProfileSchema } from './auth.js';
+import {
+  UserRoleSchema,
+  BaseCustomRoleSchema,
+  MemberStatusSchema,
+  UserProfileSchema,
+} from './auth.js';
 
 export const CreateOrganizationRequestSchema = z.object({
   name: z.string().min(2, 'Organization name must be at least 2 characters long'),
@@ -26,6 +31,7 @@ export type OrganizationDetails = z.infer<typeof OrganizationDetailsSchema>;
 export const InviteMemberRequestSchema = z.object({
   email: z.string().email(),
   role: UserRoleSchema,
+  customRoleId: z.string().uuid().optional().nullable(),
   branchScope: z.array(z.string()).optional(),
 });
 export type InviteMemberRequest = z.infer<typeof InviteMemberRequestSchema>;
@@ -36,6 +42,7 @@ export const ProvisionMemberRequestSchema = z.object({
   phone: z.string().min(6).max(32).optional().nullable(),
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
   role: UserRoleSchema.default('INSTRUCTOR'),
+  customRoleId: z.string().uuid().optional().nullable(),
 });
 export type ProvisionMemberRequest = z.input<typeof ProvisionMemberRequestSchema>;
 
@@ -49,6 +56,9 @@ export const OrganizationMemberDetailsSchema = z.object({
   tenantId: z.string().uuid(),
   userId: z.string().uuid(),
   role: UserRoleSchema,
+  customRoleId: z.string().uuid().nullable().optional(),
+  customRoleName: z.string().nullable().optional(),
+  effectivePermissions: z.array(z.string()).optional(),
   status: MemberStatusSchema,
   branchScope: z.any().optional(),
   user: UserProfileSchema,
@@ -57,10 +67,47 @@ export const OrganizationMemberDetailsSchema = z.object({
 export type OrganizationMemberDetails = z.infer<typeof OrganizationMemberDetailsSchema>;
 
 export const UpdateMemberStatusRequestSchema = z.object({
-  status: MemberStatusSchema,
+  status: MemberStatusSchema.optional(),
   role: UserRoleSchema.optional(),
+  customRoleId: z.string().uuid().nullable().optional(),
 });
 export type UpdateMemberStatusRequest = z.infer<typeof UpdateMemberStatusRequestSchema>;
+
+export const CreateTenantRoleRequestSchema = z.object({
+  name: z.string().min(2, 'Role name must be at least 2 characters').max(60),
+  slug: z
+    .string()
+    .min(2)
+    .max(60)
+    .regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens')
+    .optional(),
+  description: z.string().max(300).optional().nullable(),
+  baseRole: BaseCustomRoleSchema.default('RECEPTIONIST'),
+  permissions: z.array(z.string()).min(1, 'Select at least one permission'),
+});
+export type CreateTenantRoleRequest = z.input<typeof CreateTenantRoleRequestSchema>;
+
+export const UpdateTenantRoleRequestSchema = z.object({
+  name: z.string().min(2, 'Role name must be at least 2 characters').max(60).optional(),
+  description: z.string().max(300).optional().nullable(),
+  baseRole: BaseCustomRoleSchema.optional(),
+  permissions: z.array(z.string()).min(1, 'Select at least one permission').optional(),
+});
+export type UpdateTenantRoleRequest = z.infer<typeof UpdateTenantRoleRequestSchema>;
+
+export const TenantRoleDetailsSchema = z.object({
+  id: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
+  description: z.string().nullable().optional(),
+  baseRole: UserRoleSchema,
+  permissions: z.array(z.string()),
+  memberCount: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type TenantRoleDetails = z.infer<typeof TenantRoleDetailsSchema>;
 
 export const PublicTrialInquiryRequestSchema = z.object({
   fullName: z.string().min(2, 'Full name is required').max(150),

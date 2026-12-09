@@ -5,13 +5,18 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
-import { prisma, UserRole, MemberStatus, InvitationStatus } from '@yogaos/database';
+import { prisma, Prisma, UserRole, MemberStatus, InvitationStatus } from '@yogaos/database';
 import {
   InviteMemberRequest,
   ProvisionMemberRequest,
   UpdateMemberStatusRequest,
   OrganizationMemberDetails,
 } from '@yogaos/contracts';
+import {
+  PermissionType,
+  UserRoleType,
+  resolveEffectivePermissions,
+} from '@yogaos/permissions';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 
@@ -27,39 +32,30 @@ export class MembershipsService {
       where: { tenantId },
       include: {
         user: true,
+        customRole: true,
       },
       orderBy: { createdAt: 'asc' },
     });
 
-    return members.map((m) => ({
-      id: m.id,
-      tenantId: m.tenantId,
-      userId: m.userId,
-      role: m.role as any,
-      status: m.status as any,
-      branchScope: m.branchScope,
-      user: {
-        id: m.user.id,
-        email: m.user.email,
-        fullName: m.user.fullName,
-        phone: m.user.phone,
-        avatarUrl: m.user.avatarUrl,
-        isEmailVerified: m.user.isEmailVerified,
-        isPhoneVerified: m.user.isPhoneVerified,
-      },
-      createdAt: m.createdAt.toISOString(),
-    }));
+    return members.map((m) => this.mapMemberDetails(m));
   }
 
   async inviteMember(
     tenantId: string,
     invitedByUserId: string,
     data: InviteMemberRequest,
-    meta: { ip?: string; userAgent?: string } = {}
+    meta: { ip?: string; userAgent?: string } = {},
+    callerPermissions?: readonly PermissionType[]
   ): Promise<{ invitationId: string; inviteToken: string; status: string }> {
     const email = data.email.toLowerCase();
 
-    // 1. Check if user already exists and is already an active member of this studio
+    const resolvedAssignment = await this.validateRoleAssignment(
+      tenantId,
+      data.role as UserRole,
+      data.customRoleId ?? null,
+      callerPermissions
+    );
+
     const existingUser = await prisma.user.findUnique({
       where: { email },
       include: {
@@ -77,12 +73,12 @@ export class MembershipsService {
     const tokenHash = this.crypto.hashToken(inviteToken);
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000); // 72 hours
 
-    // 2. Create Invitation record
     const invitation = await prisma.invitation.create({
       data: {
         tenantId,
         email,
-        role: data.role as UserRole,
+        role: resolvedAssignment.role,
+        customRoleId: resolvedAssignment.customRoleId,
         tokenHash,
         invitedByUserId,
         expiresAt,
@@ -97,7 +93,11 @@ export class MembershipsService {
       resourceId: invitation.id,
       ipAddress: meta.ip,
       userAgent: meta.userAgent,
-      details: { email, role: data.role },
+      details: {
+        email,
+        role: resolvedAssignment.role,
+        customRoleId: resolvedAssignment.customRoleId,
+      },
     });
 
     return {
@@ -111,9 +111,17 @@ export class MembershipsService {
     tenantId: string,
     createdByUserId: string,
     data: ProvisionMemberRequest,
-    meta: { ip?: string; userAgent?: string } = {}
+    meta: { ip?: string; userAgent?: string } = {},
+    callerPermissions?: readonly PermissionType[]
   ): Promise<OrganizationMemberDetails> {
     const email = data.email.toLowerCase().trim();
+    const resolvedAssignment = await this.validateRoleAssignment(
+      tenantId,
+      (data.role || 'INSTRUCTOR') as UserRole,
+      data.customRoleId ?? null,
+      callerPermissions
+    );
+
     const secretHash = await this.crypto.hashPassword(data.password);
 
     const existingUser = await prisma.user.findUnique({
@@ -161,13 +169,14 @@ export class MembershipsService {
         data: {
           tenantId,
           userId: targetUserId,
-          role: data.role as UserRole,
+          role: resolvedAssignment.role,
+          customRoleId: resolvedAssignment.customRoleId,
           status: MemberStatus.ACTIVE,
         },
-        include: { user: true },
+        include: { user: true, customRole: true },
       });
 
-      if (data.role === 'INSTRUCTOR') {
+      if (resolvedAssignment.role === 'INSTRUCTOR') {
         await tx.instructorProfile.upsert({
           where: { tenantId_userId: { tenantId, userId: targetUserId } },
           create: {
@@ -191,34 +200,21 @@ export class MembershipsService {
       resourceId: member.id,
       ipAddress: meta.ip,
       userAgent: meta.userAgent,
-      details: { email, role: data.role },
+      details: {
+        email,
+        role: member.role,
+        customRoleId: member.customRoleId,
+      },
     });
 
-    return {
-      id: member.id,
-      tenantId: member.tenantId,
-      userId: member.userId,
-      role: member.role as any,
-      status: member.status as any,
-      branchScope: member.branchScope,
-      user: {
-        id: member.user.id,
-        email: member.user.email,
-        fullName: member.user.fullName,
-        phone: member.user.phone,
-        avatarUrl: member.user.avatarUrl,
-        isEmailVerified: member.user.isEmailVerified,
-        isPhoneVerified: member.user.isPhoneVerified,
-      },
-      createdAt: member.createdAt.toISOString(),
-    };
+    return this.mapMemberDetails(member);
   }
 
   async acceptInvitation(
     userId: string,
     inviteToken: string,
     meta: { ip?: string; userAgent?: string } = {}
-  ): Promise<{ tenantId: string; role: string }> {
+  ): Promise<{ tenantId: string; role: string; customRoleId?: string | null }> {
     const tokenHash = this.crypto.hashToken(inviteToken);
     const invitation = await prisma.invitation.findUnique({
       where: { tokenHash },
@@ -242,13 +238,13 @@ export class MembershipsService {
       throw new NotFoundException('User account not found');
     }
 
-    // Connect user as active member of this organization
     const member = await prisma.$transaction(async (tx) => {
       const newMember = await tx.organizationMember.create({
         data: {
           tenantId: invitation.tenantId,
           userId,
           role: invitation.role,
+          customRoleId: invitation.role === UserRole.OWNER ? null : invitation.customRoleId,
           status: 'ACTIVE' as MemberStatus,
         },
       });
@@ -272,12 +268,13 @@ export class MembershipsService {
       resourceId: member.id,
       ipAddress: meta.ip,
       userAgent: meta.userAgent,
-      details: { role: member.role },
+      details: { role: member.role, customRoleId: member.customRoleId },
     });
 
     return {
       tenantId: member.tenantId,
       role: member.role,
+      customRoleId: member.customRoleId,
     };
   }
 
@@ -286,7 +283,8 @@ export class MembershipsService {
     memberId: string,
     currentUserId: string,
     data: UpdateMemberStatusRequest,
-    meta: { ip?: string; userAgent?: string } = {}
+    meta: { ip?: string; userAgent?: string } = {},
+    callerPermissions?: readonly PermissionType[]
   ): Promise<void> {
     const member = await prisma.organizationMember.findUnique({
       where: { id: memberId },
@@ -301,13 +299,94 @@ export class MembershipsService {
       throw new BadRequestException('Studio owners cannot suspend their own membership');
     }
 
-    await prisma.organizationMember.update({
-      where: { id: memberId },
-      data: {
-        status: data.status as MemberStatus,
-        role: data.role ? (data.role as UserRole) : undefined,
-      },
-    });
+    const nextRole = (data.role ?? member.role) as UserRole;
+    const nextStatus = (data.status ?? member.status) as MemberStatus;
+
+    let nextCustomRoleId: string | null = member.customRoleId ?? null;
+    if (data.customRoleId !== undefined) {
+      nextCustomRoleId = data.customRoleId;
+    } else if (data.role === UserRole.OWNER) {
+      nextCustomRoleId = null;
+    }
+
+    const isChangingRoleOrCustomRole =
+      data.role !== undefined || data.customRoleId !== undefined;
+
+    const resolvedAssignment = isChangingRoleOrCustomRole
+      ? await this.validateRoleAssignment(
+          tenantId,
+          nextRole,
+          nextCustomRoleId,
+          callerPermissions
+        )
+      : { role: nextRole, customRoleId: nextCustomRoleId };
+
+    // Prevent non-OWNER (or caller without target's current privileges) from mutating an OWNER
+    if (
+      member.role === UserRole.OWNER &&
+      callerPermissions &&
+      !callerPermissions.includes('org:manage')
+    ) {
+      throw new ForbiddenException('Only a studio OWNER can modify another OWNER membership');
+    }
+
+    const losesActiveOwnerStanding =
+      member.role === UserRole.OWNER &&
+      member.status === MemberStatus.ACTIVE &&
+      (resolvedAssignment.role !== UserRole.OWNER || nextStatus !== MemberStatus.ACTIVE);
+
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          if (losesActiveOwnerStanding) {
+            const activeOwnerCount = await tx.organizationMember.count({
+              where: {
+                tenantId,
+                role: UserRole.OWNER,
+                status: MemberStatus.ACTIVE,
+              },
+            });
+
+            if (activeOwnerCount <= 1) {
+              throw new ConflictException(
+                'Cannot demote or suspend the last active studio OWNER'
+              );
+            }
+          }
+
+          await tx.organizationMember.update({
+            where: { id: memberId },
+            data: {
+              status: data.status ? nextStatus : undefined,
+              role: isChangingRoleOrCustomRole ? resolvedAssignment.role : undefined,
+              customRoleId: isChangingRoleOrCustomRole ? resolvedAssignment.customRoleId : undefined,
+            },
+          });
+
+          if (resolvedAssignment.role === UserRole.INSTRUCTOR) {
+            const targetUser = await tx.user.findUnique({ where: { id: member.userId } });
+            if (targetUser) {
+              await tx.instructorProfile.upsert({
+                where: { tenantId_userId: { tenantId, userId: member.userId } },
+                create: {
+                  tenantId,
+                  userId: member.userId,
+                  displayName: targetUser.fullName,
+                  isActive: true,
+                },
+                update: { isActive: true },
+              });
+            }
+          }
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      );
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2034') {
+        throw new ConflictException('Concurrent modification on last studio OWNER; please retry');
+      }
+      throw err;
+    }
 
     await this.audit.log({
       tenantId,
@@ -317,7 +396,12 @@ export class MembershipsService {
       resourceId: memberId,
       ipAddress: meta.ip,
       userAgent: meta.userAgent,
-      details: { targetUserId: member.userId, newStatus: data.status, newRole: data.role },
+      details: {
+        targetUserId: member.userId,
+        newStatus: data.status,
+        newRole: resolvedAssignment.role,
+        newCustomRoleId: resolvedAssignment.customRoleId,
+      },
     });
   }
 
@@ -340,9 +424,37 @@ export class MembershipsService {
       throw new BadRequestException('Studio owner cannot remove own membership from organization');
     }
 
-    await prisma.organizationMember.delete({
-      where: { id: memberId },
-    });
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          if (member.role === UserRole.OWNER && member.status === MemberStatus.ACTIVE) {
+            const activeOwnerCount = await tx.organizationMember.count({
+              where: {
+                tenantId,
+                role: UserRole.OWNER,
+                status: MemberStatus.ACTIVE,
+              },
+            });
+
+            if (activeOwnerCount <= 1) {
+              throw new ConflictException(
+                'Cannot remove the last active studio OWNER from the organization'
+              );
+            }
+          }
+
+          await tx.organizationMember.delete({
+            where: { id: memberId },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      );
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2034') {
+        throw new ConflictException('Concurrent modification on last studio OWNER; please retry');
+      }
+      throw err;
+    }
 
     await this.audit.log({
       tenantId,
@@ -354,5 +466,100 @@ export class MembershipsService {
       userAgent: meta.userAgent,
       details: { targetUserId: member.userId, removedRole: member.role },
     });
+  }
+
+  private async validateRoleAssignment(
+    tenantId: string,
+    role: UserRole,
+    customRoleId: string | null,
+    callerPermissions?: readonly PermissionType[]
+  ): Promise<{ role: UserRole; customRoleId: string | null }> {
+    if (role === UserRole.OWNER && customRoleId) {
+      throw new BadRequestException('Built-in OWNER role cannot be combined with a custom role');
+    }
+
+    let customRolePermissions: readonly string[] | null = null;
+    if (customRoleId) {
+      const customRole = await prisma.tenantRole.findUnique({
+        where: { id: customRoleId },
+      });
+      if (!customRole || customRole.tenantId !== tenantId) {
+        throw new NotFoundException('Custom role not found in this organization');
+      }
+      if (customRole.baseRole === UserRole.OWNER) {
+        throw new BadRequestException('Custom roles cannot target OWNER');
+      }
+      customRolePermissions = customRole.permissions;
+    }
+
+    if (callerPermissions) {
+      const targetPermissions = resolveEffectivePermissions({
+        role: role as UserRoleType,
+        customRolePermissions,
+      });
+
+      for (const perm of targetPermissions) {
+        if (!callerPermissions.includes(perm)) {
+          throw new ForbiddenException(
+            `Privilege escalation blocked: cannot assign role granting "${perm}" without holding that permission`
+          );
+        }
+      }
+    }
+
+    return {
+      role,
+      customRoleId: role === UserRole.OWNER ? null : customRoleId,
+    };
+  }
+
+  private mapMemberDetails(m: {
+    id: string;
+    tenantId: string;
+    userId: string;
+    role: UserRole;
+    customRoleId: string | null;
+    customRole?: { name: string; permissions: string[] } | null;
+    status: MemberStatus;
+    branchScope: unknown;
+    createdAt: Date;
+    user: {
+      id: string;
+      email: string;
+      fullName: string;
+      phone: string | null;
+      avatarUrl: string | null;
+      isEmailVerified: boolean;
+      isPhoneVerified: boolean;
+      isSuperAdmin?: boolean;
+    };
+  }): OrganizationMemberDetails {
+    const effectivePermissions = resolveEffectivePermissions({
+      role: m.role as UserRoleType,
+      customRolePermissions: m.customRole?.permissions ?? null,
+    });
+
+    return {
+      id: m.id,
+      tenantId: m.tenantId,
+      userId: m.userId,
+      role: m.role as any,
+      customRoleId: m.customRoleId,
+      customRoleName: m.customRole?.name ?? null,
+      effectivePermissions,
+      status: m.status as any,
+      branchScope: m.branchScope,
+      user: {
+        id: m.user.id,
+        email: m.user.email,
+        fullName: m.user.fullName,
+        phone: m.user.phone,
+        avatarUrl: m.user.avatarUrl,
+        isEmailVerified: m.user.isEmailVerified,
+        isPhoneVerified: m.user.isPhoneVerified,
+        isSuperAdmin: m.user.isSuperAdmin,
+      },
+      createdAt: m.createdAt.toISOString(),
+    };
   }
 }

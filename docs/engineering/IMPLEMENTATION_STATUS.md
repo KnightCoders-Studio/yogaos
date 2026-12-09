@@ -1,18 +1,18 @@
 # YogaOS — Implementation Status & Milestone Tracker
 
 **Document Reference:** `docs/engineering/IMPLEMENTATION_STATUS.md`  
-**Version:** 1.12.0 (Phase 8 Baseline Audit & P24 Hardening — Verified Green)  
-**Current Engineering Phase:** Phase 8 Complete (`P19–P24` Verified & Merged) — Ready for `P25a-1`  
+**Version:** 1.13.0 (Phase 8 Baseline + P25a-1 RBAC & Custom Tenant Roles)  
+**Current Engineering Phase:** Phase 8 Extended — `P25a-1` Verified (`P25a-2` Branch Scoping Next)  
 
 ---
 
 ## 1. Executive Implementation Dashboard
 
 ```
-Overall Progress: [████████████████████] V1–V1.5 Baseline Verified (P06–P24) | P25a-1 Ready
-Phases Completed: 8 / 8 Verified
-Quality Gates Passed: 9 / 9 (Gates 1–8 + Gate 9 P19–P24 Verified Green)
-Prisma Migrations: 18 (P07 through P24)
+Overall Progress: [████████████████████] V1–V1.5 Baseline + P25a-1 Verified | P25a-2 Next
+Phases Completed: 8 / 8 + P25a-1
+Quality Gates Passed: 10 / 10 (Gates 1–9 + Gate 10 P25a-1 RBAC & Custom Roles)
+Prisma Migrations: 19 (P07 through P25a-1)
 ```
 
 | Phase | Phase Name | Prompts | Status | Quality Gate Status |
@@ -232,12 +232,17 @@ Prisma Migrations: 18 (P07 through P24)
     - [x] Configured ESLint (`eslint` + `typescript-eslint`) minimal ruleset (`eslint.config.mjs`) and `lint` + `test` scripts across all 10 workspaces, fixing `turbo.json` `"test"` dependency graph (`dependsOn: ["build"]`). Verified `pnpm build` (10/10), `pnpm typecheck` (10/10), and `pnpm lint` (17/17 tasks, 0 errors). Note: `apps/web`, `apps/workers`, and `packages/*` `.test.mjs` scripts are structural/export **smoke tests** only and are not counted as domain test coverage.
     - [x] Synchronized `IMPLEMENTATION_STATUS.md`, `DEVELOPMENT_ROADMAP.md`, `FEATURE_CATALOG.md`, and `KNOWN_LIMITATIONS.md` with actual codebase state.
     - [x] Automated API suite verified: **28 test files passed, 311 tests passed** (0 failed, 0 skipped; real PostgreSQL + live Redis + unit + E2E suites) plus 9 workspace smoke test suites passing.
-  - **How to Test P24 Manually (after freeing D: disk space):**
-    1. Run `pnpm install` to link `ioredis`, ESLint (`typescript-eslint`), and restore workspace binaries (`turbo`, `@prisma/client`).
-    2. Start Postgres 16 + Redis 7 via `pnpm docker:up`.
-    3. Verify `prisma migrate diff` against a shadow database is empty, verify `prisma migrate deploy` on a clean database, apply idempotent P24 migration to your local dev DB (`pnpm --filter @yogaos/database exec prisma migrate deploy`), confirm `prisma migrate status`, and run `pnpm db:generate`.
-    4. Run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`.
-    5. Start Redis + API and hit `/v1/auth/login` rapidly (> limit) from multiple API instances or inspect `yogaos:rl:*` keys in Redis (`redis-cli keys "yogaos:rl:*"`) to confirm distributed HTTP 429 enforcement with `Retry-After`.
+* **Gate 10: RBAC Expansion & Custom Tenant Roles (`P25a-1`)** — Status: **PASSED (Verified on `p25a-1`)**
+  - [x] **Schema & Migration (`20261210000000_p25a1_roles_custom_roles`):** Expanded `UserRole` enum with `THERAPIST` and `ACCOUNTANT` (keeping `STUDENT` strictly on `StudentPortalSession` and `SUPER_ADMIN` off `UserRole`/`OrganizationMember` via `User.isSuperAdmin`), created `TenantRole` model, and added `customRoleId` to `OrganizationMember` and `Invitation`.
+  - [x] **Permissions & Contracts:** Added `ROLES_MANAGE`, `SECURITY_MFA_POLICY_MANAGE`, `AUDIT_VIEW`, `STUDENT_VIEW_BILLING_ONLY`, `PAYROLL_VIEW`, `PAYROLL_MANAGE`, `BILLING_EXPORT_REPORTS`, `THERAPY_*`, separated `StudentPortalPermissions`, and added `resolveEffectivePermissions` (`@yogaos/permissions`).
+  - [x] **Guards & Privacy Enforcement:** `AuthGuard` loads `customRole` per request (`0s` delay) and computes `effectivePermissions`; `RolesGuard` enforces `@RequireRoles`, `@RequirePermission`, and `@RequireAnyPermission`; `StudentsService` strips `hasHealthAlert`/`cautionBadge`/`healthDisclaimer` for `ACCOUNTANT`.
+  - [x] **Custom Role Safety & Last-`OWNER` Protection:** `RolesService` + `MembershipsService` enforce privilege-escalation checks, `OWNER` immutability, serializable transactions preventing demoting/suspending/removing the last active `OWNER` (`409 Conflict`), and tenant isolation.
+  - [x] **Minimal UI:** Settings (`apps/web/src/app/settings/page.tsx`) supports `THERAPIST` / `ACCOUNTANT` and Custom Role creation, permission editing, deletion, and member assignment.
+  - [x] **Verified Tests:** `@yogaos/permissions` (`7/7` unit/smoke passing) + `@yogaos/api` (**29 test files passed, 318 tests passed**, 0 failed, 0 skipped, including real Postgres `test/p25a1-roles-custom-roles.spec.ts` `7/7`).
+  - **How to Test P25a-1 Manually:**
+    1. Apply migration `pnpm --filter @yogaos/database exec prisma migrate deploy` and run `pnpm db:generate`.
+    2. Start API + Web and log in as Studio `OWNER`, navigate to `/settings` -> **Custom Roles** tab, create a custom role (e.g., `Billing Desk` based on `RECEPTIONIST` with `billing:view_financials`), and assign it to a staff member under **Team & Staff**.
+    3. Sign in as that staff member in another browser/tab and verify immediate (`0s` delay) access/revocation on permission edits without logging out, and verify `ACCOUNTANT` cannot view health alerts/disclaimers (`403` on health endpoints, redacted student responses).
 
 ---
-*End of Implementation Status & Milestone Tracker — Synced at P24 (Pending Verification).*
+*End of Implementation Status & Milestone Tracker — Synced at P25a-1.*

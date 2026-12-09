@@ -12,6 +12,8 @@ enum UserRole {
   MANAGER
   INSTRUCTOR
   RECEPTIONIST
+  THERAPIST
+  ACCOUNTANT
 }
 
 enum MemberStatus {
@@ -85,6 +87,7 @@ model User {
   fullName        String
   isEmailVerified Boolean   @default(false)
   isPhoneVerified Boolean   @default(false)
+  isSuperAdmin    Boolean   @default(false)
   avatarUrl       String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -178,6 +181,7 @@ model Organization {
   deletedAt       DateTime?
 
   members                 OrganizationMember[]
+  tenantRoles             TenantRole[]
   invitations             Invitation[]
   auditLogs               AuditLog[]
   branches                Branch[]
@@ -214,21 +218,45 @@ model Organization {
   @@index([slug])
 }
 
-model OrganizationMember {
-  id          String       @id @default(uuid())
+model TenantRole {
+  id          String   @id @default(uuid())
   tenantId    String
-  userId      String
-  role        UserRole     @default(INSTRUCTOR)
-  status      MemberStatus @default(ACTIVE)
-  branchScope Json?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  name        String
+  slug        String
+  description String?
+  baseRole    UserRole @default(RECEPTIONIST)
+  permissions String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  organization Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members      OrganizationMember[]
+  invitations  Invitation[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+  @@index([tenantId, baseRole])
+}
+
+model OrganizationMember {
+  id           String       @id @default(uuid())
+  tenantId     String
+  userId       String
+  role         UserRole     @default(INSTRUCTOR)
+  customRoleId String?
+  status       MemberStatus @default(ACTIVE)
+  branchScope  Json?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customRole   TenantRole?  @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, userId])
   @@index([tenantId, role])
+  @@index([tenantId, customRoleId])
+  @@index([customRoleId])
   @@index([userId])
 }
 
@@ -237,6 +265,7 @@ model Invitation {
   tenantId        String
   email           String
   role            UserRole         @default(INSTRUCTOR)
+  customRoleId    String?
   tokenHash       String           @unique
   status          InvitationStatus @default(PENDING)
   invitedByUserId String
@@ -246,8 +275,10 @@ model Invitation {
 
   organization  Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   invitedByUser User         @relation("InvitedByUser", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+  customRole    TenantRole?  @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, status])
+  @@index([customRoleId])
   @@index([email])
   @@index([tokenHash])
 }

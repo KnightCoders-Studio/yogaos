@@ -21,11 +21,11 @@ import {
   UpdateMemberStatusRequest,
   UpdateMemberStatusRequestSchema,
 } from '@yogaos/contracts';
-import { UserRole } from '@yogaos/database';
+import { Permissions, resolveEffectivePermissions, UserRoleType } from '@yogaos/permissions';
 import { MembershipsService } from './memberships.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
-import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import { RequirePermission } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 
 @Controller('organizations/members')
@@ -33,7 +33,15 @@ import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-
 export class MembershipsController {
   constructor(private readonly membershipsService: MembershipsService) {}
 
+  private getCallerPermissions(user: AuthenticatedUser) {
+    return (
+      user.effectivePermissions ??
+      resolveEffectivePermissions({ role: (user.activeRole || 'RECEPTIONIST') as UserRoleType })
+    );
+  }
+
   @Get()
+  @RequirePermission(Permissions.STAFF_VIEW)
   async getMembers(@CurrentUser() user: AuthenticatedUser) {
     if (!user.activeTenantId) {
       throw new BadRequestException('Active organization context required');
@@ -47,7 +55,7 @@ export class MembershipsController {
   }
 
   @Post('invite')
-  @RequireRoles(UserRole.OWNER, UserRole.MANAGER)
+  @RequirePermission(Permissions.STAFF_INVITE)
   async invite(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: InviteMemberRequest,
@@ -64,7 +72,8 @@ export class MembershipsController {
       {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
-      }
+      },
+      this.getCallerPermissions(user)
     );
 
     return {
@@ -75,7 +84,7 @@ export class MembershipsController {
   }
 
   @Post('provision')
-  @RequireRoles(UserRole.OWNER, UserRole.MANAGER)
+  @RequirePermission(Permissions.STAFF_INVITE)
   async provision(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: ProvisionMemberRequest,
@@ -92,7 +101,8 @@ export class MembershipsController {
       {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
-      }
+      },
+      this.getCallerPermissions(user)
     );
     return {
       success: true,
@@ -121,7 +131,7 @@ export class MembershipsController {
   }
 
   @Patch(':id')
-  @RequireRoles(UserRole.OWNER, UserRole.MANAGER)
+  @RequirePermission(Permissions.STAFF_INVITE)
   async updateStatus(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') memberId: string,
@@ -140,18 +150,19 @@ export class MembershipsController {
       {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
-      }
+      },
+      this.getCallerPermissions(user)
     );
 
     return {
       success: true,
-      message: 'Member status updated successfully',
+      message: 'Member updated successfully',
       timestamp: new Date().toISOString(),
     };
   }
 
   @Delete(':id')
-  @RequireRoles(UserRole.OWNER)
+  @RequirePermission(Permissions.ORG_MANAGE)
   async removeMember(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') memberId: string,

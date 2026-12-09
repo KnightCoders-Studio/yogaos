@@ -8,3 +8,7 @@ export const RequireRoles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, rol
 export const PERMISSION_KEY = 'permission';
 export const RequirePermission = (permission: PermissionType) =>
   SetMetadata(PERMISSION_KEY, permission);
+
+export const ANY_PERMISSION_KEY = 'any_permission';
+export const RequireAnyPermission = (...permissions: PermissionType[]) =>
+  SetMetadata(ANY_PERMISSION_KEY, permissions);

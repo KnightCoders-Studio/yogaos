@@ -1,20 +1,24 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { UserRole } from '@yogaos/database';
+import { PermissionType } from '@yogaos/permissions';
 
 export interface AuthenticatedUser {
   id: string;
   email: string;
   fullName: string;
   phone?: string | null;
+  isSuperAdmin?: boolean;
   activeTenantId?: string | null;
   activeRole?: UserRole | null;
+  customRoleId?: string | null;
+  customRoleName?: string | null;
+  effectivePermissions?: PermissionType[];
   sessionId: string;
 }
 
 export const CurrentUser = createParamDecorator(
-  (data: keyof AuthenticatedUser | undefined, ctx: ExecutionContext) => {
+  (data: unknown, ctx: ExecutionContext): AuthenticatedUser | undefined => {
     const request = ctx.switchToHttp().getRequest();
-    const user = request.user as AuthenticatedUser;
-    return data ? user?.[data] : user;
+    return request.user;
   }
 );

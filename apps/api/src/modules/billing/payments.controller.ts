@@ -13,10 +13,14 @@ import {
   RecordPaymentSchema,
   PaymentListQuerySchema,
 } from '@yogaos/contracts';
+import { Permissions } from '@yogaos/permissions';
 import { PaymentsService } from './payments.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
-import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import {
+  RequirePermission,
+  RequireAnyPermission,
+} from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 
 @Controller('billing/payments')
@@ -25,7 +29,7 @@ export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
   @Get()
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: any
@@ -43,7 +47,7 @@ export class PaymentsController {
   }
 
   @Get(':id')
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async get(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -60,7 +64,7 @@ export class PaymentsController {
   }
 
   @Get('student/:studentId')
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async getStudentPayments(
     @CurrentUser() user: AuthenticatedUser,
     @Param('studentId') studentId: string
@@ -77,7 +81,7 @@ export class PaymentsController {
   }
 
   @Post()
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequirePermission(Permissions.BILLING_RECORD_PAYMENT)
   async record(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: RecordPaymentRequest
