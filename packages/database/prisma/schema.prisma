@@ -96,6 +96,7 @@ model User {
   credentials              UserCredential[]
   sessions                 Session[]
   resetTokens              PasswordResetToken[]
+  emailLoginChallenges     EmailLoginChallenge[]
   memberships              OrganizationMember[]
   sentInvitations          Invitation[]              @relation("InvitedByUser")
   auditLogs                AuditLog[]
@@ -142,6 +143,22 @@ model PasswordResetToken {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([tokenHash])
+}
+
+model EmailLoginChallenge {
+  id         String    @id @default(uuid())
+  userId     String
+  tokenHash  String    @unique
+  ipAddress  String
+  userAgent  String?
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
   @@index([tokenHash])
 }
 
@@ -466,6 +483,7 @@ model StudentHealthDisclaimer {
   healthNotesCiphertext String // AES-256-GCM encrypted detailed narrative
   healthNotesIv         String // 12-byte IV hex string
   healthNotesTag        String // 16-byte GCM authentication tag hex string
+  keyVersion            Int      @default(1) // 1 = legacy SHA-256 key, >=2 = 32-byte random Base64 / HKDF production key
   hasPregnancyAlert     Boolean  @default(false)
   consentSigned         Boolean  @default(true)
   consentTimestamp      DateTime @default(now())

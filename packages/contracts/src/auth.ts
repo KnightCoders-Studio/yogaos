@@ -86,3 +86,8 @@ export const ResetPasswordRequestSchema = z.object({
   newPassword: z.string().min(8, 'Password must be at least 8 characters long'),
 });
 export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
+
+export const VerifyLoginChallengeRequestSchema = z.object({
+  token: z.string().min(16, 'Invalid login verification token'),
+});
+export type VerifyLoginChallengeRequest = z.infer<typeof VerifyLoginChallengeRequestSchema>;

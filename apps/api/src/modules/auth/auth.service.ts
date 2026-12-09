@@ -1,10 +1,13 @@
 import {
   Injectable,
+  Optional,
   ConflictException,
   UnauthorizedException,
   ForbiddenException,
   NotFoundException,
   BadRequestException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { prisma } from '@yogaos/database';
 import {
@@ -17,15 +20,28 @@ import {
   ResetPasswordRequest,
 } from '@yogaos/contracts';
 import { resolveEffectivePermissions, UserRoleType } from '@yogaos/permissions';
+import { getLogger } from '@yogaos/logger';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import { LoginHardeningService } from './login-hardening.service.js';
+
+// Precomputed valid bcrypt(12) hash used for constant-time comparison when email does not exist
+const DUMMY_BCRYPT_HASH =
+  '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9gQ2pS7J6S2F5J7n0sX1pY3wR7K9n3u';
+
+const logger = getLogger('AuthService');
 
 @Injectable()
 export class AuthService {
+  private readonly loginHardening: LoginHardeningService;
+
   constructor(
     private readonly crypto: CryptoService,
-    private readonly audit: AuditService
-  ) {}
+    private readonly audit: AuditService,
+    @Optional() loginHardening?: LoginHardeningService
+  ) {
+    this.loginHardening = loginHardening || new LoginHardeningService();
+  }
 
   async register(
     data: RegisterRequest,
@@ -94,8 +110,24 @@ export class AuthService {
     data: LoginRequest,
     meta: { ip?: string; userAgent?: string } = {}
   ): Promise<AuthResponse> {
+    const normalizedEmail = data.email.trim().toLowerCase();
+    const clientIp = meta.ip || 'unknown';
+
+    if (await this.loginHardening.checkAcctIpBlocked(normalizedEmail, clientIp)) {
+      await this.audit.log({
+        action: 'AUTH_LOGIN_RATE_LIMITED_ACCT_IP',
+        resourceType: 'User',
+        ipAddress: clientIp,
+        userAgent: meta.userAgent,
+      });
+      throw new HttpException(
+        'Too many failed sign-in attempts from this location. Please try again later.',
+        HttpStatus.TOO_MANY_REQUESTS
+      );
+    }
+
     const user = await prisma.user.findUnique({
-      where: { email: data.email.toLowerCase() },
+      where: { email: normalizedEmail },
       include: {
         credentials: {
           where: { type: 'PASSWORD' },
@@ -112,12 +144,13 @@ export class AuthService {
     });
 
     if (!user || user.credentials.length === 0) {
+      await this.crypto.comparePassword(data.password, DUMMY_BCRYPT_HASH);
+      await this.loginHardening.recordFailedAttempt(normalizedEmail, clientIp);
       await this.audit.log({
         action: 'AUTH_LOGIN_FAILED',
         resourceType: 'User',
-        ipAddress: meta.ip,
+        ipAddress: clientIp,
         userAgent: meta.userAgent,
-        details: { email: data.email },
       });
       throw new UnauthorizedException('Invalid email or password');
     }
@@ -126,12 +159,13 @@ export class AuthService {
     const passwordMatch = await this.crypto.comparePassword(data.password, credential.secretHash);
 
     if (!passwordMatch) {
+      await this.loginHardening.recordFailedAttempt(normalizedEmail, clientIp);
       await this.audit.log({
         userId: user.id,
         action: 'AUTH_LOGIN_FAILED',
         resourceType: 'User',
         resourceId: user.id,
-        ipAddress: meta.ip,
+        ipAddress: clientIp,
         userAgent: meta.userAgent,
       });
       throw new UnauthorizedException('Invalid email or password');
@@ -140,6 +174,69 @@ export class AuthService {
     if (user.deletedAt) {
       throw new UnauthorizedException('Account has been deactivated');
     }
+
+    // Global distributed spray step-up check: never block normal trusted IP logins
+    if (await this.loginHardening.isGlobalSprayActive(normalizedEmail)) {
+      const now = new Date();
+      const trustedSession = await prisma.session.findFirst({
+        where: {
+          userId: user.id,
+          ipAddress: clientIp,
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        select: { id: true },
+      });
+
+      const recentChallenge = trustedSession
+        ? null
+        : await prisma.emailLoginChallenge.findFirst({
+            where: {
+              userId: user.id,
+              ipAddress: clientIp,
+              consumedAt: { gte: new Date(now.getTime() - 30 * 60 * 1000) },
+            },
+            select: { id: true },
+          });
+
+      if (!trustedSession && !recentChallenge) {
+        const rawChallengeToken = this.crypto.generateRandomToken();
+        const tokenHash = this.crypto.hashToken(rawChallengeToken);
+        await prisma.emailLoginChallenge.create({
+          data: {
+            userId: user.id,
+            tokenHash,
+            ipAddress: clientIp,
+            userAgent: meta.userAgent || null,
+            expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+          },
+        });
+
+        await this.audit.log({
+          userId: user.id,
+          action: 'AUTH_LOGIN_STEP_UP_ISSUED',
+          resourceType: 'EmailLoginChallenge',
+          ipAddress: clientIp,
+          userAgent: meta.userAgent,
+        });
+
+        logger.info(
+          { userId: user.id, ipAddress: clientIp },
+          '[SANDBOX EMAIL] Login verification challenge issued for unrecognized IP'
+        );
+
+        const isDev = process.env.NODE_ENV !== 'production';
+        throw new UnauthorizedException({
+          statusCode: HttpStatus.UNAUTHORIZED,
+          code: 'EMAIL_STEP_UP_REQUIRED',
+          message:
+            'Additional email verification is required for this sign-in location. Check your email for the single-use verification link.',
+          ...(isDev ? { challengeToken: rawChallengeToken } : {}),
+        });
+      }
+    }
+
+    await this.loginHardening.clearAcctIpFailures(normalizedEmail, clientIp);
 
     const sessionToken = this.crypto.generateRandomToken();
     const tokenHash = this.crypto.hashToken(sessionToken);
@@ -151,7 +248,7 @@ export class AuthService {
         tokenHash,
         activeTenantId,
         userAgent: meta.userAgent || null,
-        ipAddress: meta.ip || null,
+        ipAddress: clientIp === 'unknown' ? null : clientIp,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
       },
     });
@@ -162,7 +259,7 @@ export class AuthService {
       action: 'AUTH_LOGIN_SUCCESS',
       resourceType: 'User',
       resourceId: user.id,
-      ipAddress: meta.ip,
+      ipAddress: clientIp,
       userAgent: meta.userAgent,
     });
 
@@ -171,6 +268,39 @@ export class AuthService {
       token: sessionToken,
       activeTenantId,
       memberships: user.memberships.map((m) => this.mapMembershipSummary(m)),
+    };
+  }
+
+  async verifyLoginChallenge(
+    token: string,
+    meta: { ip?: string; userAgent?: string } = {}
+  ): Promise<{ verified: boolean; message: string }> {
+    const tokenHash = this.crypto.hashToken(token);
+    const challenge = await prisma.emailLoginChallenge.findUnique({
+      where: { tokenHash },
+    });
+
+    if (!challenge || challenge.consumedAt || challenge.expiresAt < new Date()) {
+      throw new BadRequestException('Login verification link is invalid or has expired');
+    }
+
+    await prisma.emailLoginChallenge.update({
+      where: { id: challenge.id },
+      data: { consumedAt: new Date() },
+    });
+
+    await this.audit.log({
+      userId: challenge.userId,
+      action: 'AUTH_LOGIN_STEP_UP_VERIFIED',
+      resourceType: 'EmailLoginChallenge',
+      resourceId: challenge.id,
+      ipAddress: meta.ip,
+      userAgent: meta.userAgent,
+    });
+
+    return {
+      verified: true,
+      message: 'Sign-in location verified. You may now sign in again from your device.',
     };
   }
 

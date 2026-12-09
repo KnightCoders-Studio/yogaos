@@ -317,8 +317,8 @@ To ship the production default-secret safeguard immediately alongside `p24-harde
 - [ ] `EmailLoginChallenge` table + per-`(account + IP)` lockout + global email step-up tested with zero enumeration and zero lockout on victim's IP (`TRUST_PROXY` documented).
 - [ ] `StudentConsent` (`THERAPY_RECORDS`) required before therapy note creation; `TherapistAssignment` changes audited and `shareHistory = false` blocks pre-handoff notes unless explicitly granted; `Organization.allowOwnerTherapyNoteAccess` defaults `false` (`true` requires mandatory `reason` + audit log).
 
-#### Version B (Recommended Reduced `P25c` — Therapy Notes & `TherapistAssignment` Moved to `P31/P32`)
-- [ ] `keyVersion = 1` maps cleanly to legacy SHA-256 `CryptoService` derivation for existing dev/test rows; `NODE_ENV=production` requires `v2+` 32-byte Base64 / HKDF keys and 0 unrotated `v1` rows before go-live.
-- [ ] Production startup rejects `.env.example` `JWT_SECRET`, `ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, and `REDIS_PASSWORD` (unless merged earlier via §6 standalone commit).
-- [ ] `EmailLoginChallenge` table + per-`(account + IP)` lockout + global email step-up tested with zero enumeration and zero lockout on victim's IP (`TRUST_PROXY` documented).
-- [ ] `TherapyCaseNote`, `TherapistAssignment` (`shareHistory`, `THERAPY_RECORDS` consent), and `Organization.allowOwnerTherapyNoteAccess` explicitly tracked cleanly in `P31/P32` backlog alongside Appointments & Therapist Dashboard.
+#### Version B (Selected & Verified on `p25c` — Therapy Notes & `TherapistAssignment` Moved to `P31/P32`)
+- [x] `keyVersion = 1` maps cleanly to legacy SHA-256 `CryptoService` derivation for existing dev/test rows; `NODE_ENV=production` requires `v2+` 32-byte Base64 / HKDF keys and 0 unrotated `v1` rows before go-live.
+- [x] Production startup rejects `.env.example` `JWT_SECRET`, `ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, and `REDIS_PASSWORD` (`assertProductionSecretsSafe()` in `main.ts` + `CryptoService`).
+- [x] `EmailLoginChallenge` table + per-`(account + IP)` lockout + global email step-up tested with zero enumeration and zero lockout on victim's IP (`TRUST_PROXY` documented).
+- [x] `TherapyCaseNote`, `TherapistAssignment` (`shareHistory`, `THERAPY_RECORDS` consent), and `Organization.allowOwnerTherapyNoteAccess` explicitly tracked cleanly in `P31/P32` backlog alongside Appointments & Therapist Dashboard.

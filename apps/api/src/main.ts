@@ -8,6 +8,7 @@ import { getEnv } from '@yogaos/config';
 import { getLogger } from '@yogaos/logger';
 import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { assertProductionSecretsSafe } from './common/security/production-secret-guard.js';
 
 const logger = getLogger('Bootstrap');
 
@@ -33,6 +34,7 @@ export function resolveTrustProxy(raw?: string): boolean | string | string[] {
 
 async function bootstrap() {
   const env = getEnv();
+  assertProductionSecretsSafe(process.env);
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
