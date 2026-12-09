@@ -37,6 +37,11 @@ import {
   TerminalStateError,
 } from './conductor-state-machine.js';
 import { randomUUID } from 'crypto';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  applyBranchFilter,
+} from '../../common/utils/branch-scope.util.js';
 
 function determineContentMode(step: any): ConductorContentMode {
   if (step.demoVideoMedia || step.demoVideoMediaId) {
@@ -75,7 +80,8 @@ export class ConductorService {
     tenantId: string,
     input: InitConductorSessionInput,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorSessionState> {
     const { sessionInstanceId, sequenceVersionId, clientSessionUuid } = input;
 
@@ -98,6 +104,8 @@ export class ConductorService {
     if (!sessionInstance) {
       throw new NotFoundException(`Class session instance '${sessionInstanceId}' not found.`);
     }
+
+    assertBranchAllowed(sessionInstance.branchId, branchScope);
 
     if (sessionInstance.status === 'CANCELLED') {
       throw new BadRequestException('Cannot conduct a cancelled class session.');
@@ -221,7 +229,8 @@ export class ConductorService {
     tenantId: string,
     sessionInstanceId: string,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorSessionState> {
     const conductorSession = await prisma.conductorSession.findFirst({
       where: { sessionInstanceId, tenantId },
@@ -243,6 +252,8 @@ export class ConductorService {
       throw new NotFoundException(`Conductor session for class instance '${sessionInstanceId}' not found.`);
     }
 
+    assertBranchAllowed(conductorSession.sessionInstance.branchId, branchScope);
+
     // Authorization
     if (
       userRole === UserRole.INSTRUCTOR &&
@@ -262,7 +273,8 @@ export class ConductorService {
     tenantId: string,
     sessionInstanceId: string,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorSessionMediaManifest> {
     // 1. Fetch ClassSessionInstance with tenant check
     const sessionInstance = await prisma.classSessionInstance.findFirst({
@@ -284,6 +296,8 @@ export class ConductorService {
     if (!sessionInstance) {
       throw new NotFoundException(`Class session instance '${sessionInstanceId}' not found.`);
     }
+
+    assertBranchAllowed(sessionInstance.branchId, branchScope);
 
     // 2. Authorization
     if (
@@ -376,7 +390,8 @@ export class ConductorService {
     sessionInstanceId: string,
     input: PrepareConductorSessionInput,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorSessionState> {
     const { clientEventUuid, status, verifiedAssetsCount, totalBytesVerified, verificationErrors, storageAvailableBytes } = input;
 
@@ -400,6 +415,8 @@ export class ConductorService {
     if (!conductorSession) {
       throw new NotFoundException(`Conductor session for class instance '${sessionInstanceId}' not found.`);
     }
+
+    assertBranchAllowed(conductorSession.sessionInstance.branchId, branchScope);
 
     // 2. Authorization
     if (
@@ -509,7 +526,8 @@ export class ConductorService {
     sessionInstanceId: string,
     input: ConductorActionInput,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorSessionState> {
     const { action, clientEventUuid, clientTimestamp, deltaSeconds, currentStepIndex: clientStepIndex } = input;
 
@@ -533,6 +551,8 @@ export class ConductorService {
     if (!conductorSession) {
       throw new NotFoundException(`Conductor session for class instance '${sessionInstanceId}' not found.`);
     }
+
+    assertBranchAllowed(conductorSession.sessionInstance.branchId, branchScope);
 
     // 2. Authorization
     if (
@@ -766,13 +786,21 @@ export class ConductorService {
    * Mark stale/abandoned sessions (> 30 mins inactivity without heartbeat) as INTERRUPTED_ABANDONED.
    * Invariant: Abandoned sessions are NEVER marked COMPLETED.
    */
-  async checkAbandonedSessions(tenantId: string, timeoutMinutes = 30): Promise<number> {
+  async checkAbandonedSessions(
+    tenantId: string,
+    timeoutMinutes = 30,
+    branchScope?: BranchScopeContext
+  ): Promise<number> {
     const cutoff = new Date(Date.now() - timeoutMinutes * 60 * 1000);
+    const sessionBranchFilter = applyBranchFilter('branchId', undefined, branchScope);
 
     const staleSessions = await prisma.conductorSession.findMany({
       where: {
         tenantId,
         status: { in: ['READY', 'OFFLINE_READY', 'RUNNING', 'PAUSED'] },
+        ...(Object.keys(sessionBranchFilter).length > 0
+          ? { sessionInstance: sessionBranchFilter }
+          : {}),
         OR: [
           { lastHeartbeatAt: { lt: cutoff } },
           { lastHeartbeatAt: null, updatedAt: { lt: cutoff } },
@@ -817,7 +845,8 @@ export class ConductorService {
     sessionInstanceId: string,
     input: ConductorBatchSyncInput,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorBatchSyncResponse> {
     const { events, sessionStateSnapshot } = input;
 
@@ -841,6 +870,8 @@ export class ConductorService {
     if (!conductorSession) {
       throw new NotFoundException(`Conductor session for class instance '${sessionInstanceId}' not found.`);
     }
+
+    assertBranchAllowed(conductorSession.sessionInstance.branchId, branchScope);
 
     // 2. Authorization: OWNER, MANAGER, or assigned INSTRUCTOR
     if (
@@ -979,9 +1010,16 @@ export class ConductorService {
     tenantId: string,
     sessionInstanceId: string,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorRecoveryResponse> {
-    const sessionState = await this.getSession(tenantId, sessionInstanceId, userId, userRole);
+    const sessionState = await this.getSession(
+      tenantId,
+      sessionInstanceId,
+      userId,
+      userRole,
+      branchScope
+    );
 
     const isUnfinished =
       sessionState.status === 'RUNNING' ||
@@ -1018,7 +1056,8 @@ export class ConductorService {
     sessionInstanceId: string,
     input: ConductorRecoverSessionInput,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorSessionState> {
     const { action, reason, clientEventUuid, clientTimestamp } = input;
 
@@ -1041,6 +1080,8 @@ export class ConductorService {
     if (!conductorSession) {
       throw new NotFoundException(`Conductor session for class instance '${sessionInstanceId}' not found.`);
     }
+
+    assertBranchAllowed(conductorSession.sessionInstance.branchId, branchScope);
 
     if (
       userRole === UserRole.INSTRUCTOR &&
@@ -1138,9 +1179,15 @@ export class ConductorService {
     tenantId: string,
     filters: ConductorSessionHistoryFilter,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorSessionHistoryResponse> {
     const where: any = { tenantId };
+
+    const sessionBranchFilter = applyBranchFilter('branchId', filters.branchId, branchScope);
+    if (Object.keys(sessionBranchFilter).length > 0) {
+      where.sessionInstance = sessionBranchFilter;
+    }
 
     if (filters.status) {
       where.status = filters.status;
@@ -1222,7 +1269,8 @@ export class ConductorService {
     tenantId: string,
     sessionInstanceId: string,
     userId: string,
-    userRole: UserRole
+    userRole: UserRole,
+    branchScope?: BranchScopeContext
   ): Promise<ConductorExecutionEventDetail[]> {
     const conductorSession = await prisma.conductorSession.findFirst({
       where: { sessionInstanceId, tenantId },
@@ -1232,6 +1280,8 @@ export class ConductorService {
     if (!conductorSession) {
       throw new NotFoundException(`Conductor session for class instance '${sessionInstanceId}' not found.`);
     }
+
+    assertBranchAllowed(conductorSession.sessionInstance.branchId, branchScope);
 
     if (
       userRole === UserRole.INSTRUCTOR &&

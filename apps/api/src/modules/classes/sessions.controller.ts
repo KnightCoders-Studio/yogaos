@@ -23,11 +23,13 @@ import {
 import { SessionsService } from './sessions.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('classes/sessions')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class SessionsController {
   constructor(private readonly sessionsService: SessionsService) {}
 
@@ -110,7 +112,11 @@ export class SessionsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = SessionCalendarQuerySchema.parse(query);
-    const sessions = await this.sessionsService.getSessions(user.activeTenantId, validated);
+    const sessions = await this.sessionsService.getSessions(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: sessions,
@@ -126,7 +132,11 @@ export class SessionsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const session = await this.sessionsService.getSession(user.activeTenantId, id);
+    const session = await this.sessionsService.getSession(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: session,
@@ -149,7 +159,8 @@ export class SessionsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -174,7 +185,8 @@ export class SessionsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

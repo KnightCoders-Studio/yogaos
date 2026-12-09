@@ -23,11 +23,13 @@ import { StudentMembershipsService } from './student-memberships.service.js';
 import { CreditLedgerService } from './credit-ledger.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('memberships/student-memberships')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class StudentMembershipsController {
   constructor(
     private readonly membershipsService: StudentMembershipsService,
@@ -44,7 +46,11 @@ export class StudentMembershipsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = StudentMembershipListQuerySchema.parse(query);
-    const memberships = await this.membershipsService.getMemberships(user.activeTenantId, validated);
+    const memberships = await this.membershipsService.getMemberships(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: memberships,
@@ -61,7 +67,11 @@ export class StudentMembershipsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const membership = await this.membershipsService.getMembership(user.activeTenantId, id);
+    const membership = await this.membershipsService.getMembership(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: membership,
@@ -82,7 +92,8 @@ export class StudentMembershipsController {
     const membership = await this.membershipsService.assignMembership(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -106,7 +117,8 @@ export class StudentMembershipsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -127,7 +139,8 @@ export class StudentMembershipsController {
     const membership = await this.membershipsService.unfreezeMembership(
       user.activeTenantId,
       id,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -151,7 +164,8 @@ export class StudentMembershipsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -175,7 +189,8 @@ export class StudentMembershipsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

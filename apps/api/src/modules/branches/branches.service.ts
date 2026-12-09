@@ -11,16 +11,26 @@ import {
   BranchDetails,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertAllBranchesAccess,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class BranchesService {
   constructor(private readonly audit: AuditService) {}
 
-  async getBranches(tenantId: string): Promise<BranchDetails[]> {
+  async getBranches(
+    tenantId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<BranchDetails[]> {
     const branches = await prisma.branch.findMany({
       where: {
         tenantId,
         deletedAt: null,
+        ...applyBranchFilter('id', undefined, branchScope),
       },
       include: {
         _count: {
@@ -50,7 +60,11 @@ export class BranchesService {
     }));
   }
 
-  async getBranch(tenantId: string, branchId: string): Promise<BranchDetails> {
+  async getBranch(
+    tenantId: string,
+    branchId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<BranchDetails> {
     const branch = await prisma.branch.findUnique({
       where: { id: branchId },
       include: {
@@ -63,6 +77,8 @@ export class BranchesService {
     if (!branch || branch.tenantId !== tenantId || branch.deletedAt) {
       throw new NotFoundException('Branch not found');
     }
+
+    assertBranchAllowed(branch.id, branchScope);
 
     return {
       id: branch.id,
@@ -87,8 +103,10 @@ export class BranchesService {
   async createBranch(
     tenantId: string,
     data: CreateBranchRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<BranchDetails> {
+    assertAllBranchesAccess(branchScope, 'Creating a new branch');
     const existing = await prisma.branch.findUnique({
       where: {
         tenantId_slug: {
@@ -126,6 +144,7 @@ export class BranchesService {
 
     await this.audit.log({
       tenantId,
+      branchId: branch.id,
       userId,
       action: 'BRANCH_CREATE',
       resourceType: 'Branch',
@@ -157,7 +176,8 @@ export class BranchesService {
     tenantId: string,
     branchId: string,
     data: UpdateBranchRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<BranchDetails> {
     const branch = await prisma.branch.findUnique({
       where: { id: branchId },
@@ -166,6 +186,8 @@ export class BranchesService {
     if (!branch || branch.tenantId !== tenantId || branch.deletedAt) {
       throw new NotFoundException('Branch not found');
     }
+
+    assertBranchAllowed(branch.id, branchScope);
 
     if (data.slug && data.slug.toLowerCase() !== branch.slug) {
       const existing = await prisma.branch.findUnique({
@@ -205,6 +227,7 @@ export class BranchesService {
 
     await this.audit.log({
       tenantId,
+      branchId,
       userId,
       action: 'BRANCH_UPDATE',
       resourceType: 'Branch',
@@ -232,7 +255,13 @@ export class BranchesService {
     };
   }
 
-  async deleteBranch(tenantId: string, branchId: string, userId: string): Promise<void> {
+  async deleteBranch(
+    tenantId: string,
+    branchId: string,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<void> {
+    assertAllBranchesAccess(branchScope, 'Deleting a branch');
     const branch = await prisma.branch.findUnique({
       where: { id: branchId },
       include: {

@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   prisma,
@@ -25,6 +26,12 @@ import type {
 import { AuditService } from '../../common/services/audit.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
 import { PaymentsService } from '../billing/payments.service.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertAllBranchesAccess,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 function getMonthRange(startStr?: string, endStr?: string): { start: Date; end: Date } {
   if (startStr && endStr) {
@@ -110,18 +117,32 @@ export class PayrollService {
   async getOverview(
     tenantId: string,
     periodStartStr?: string,
-    periodEndStr?: string
+    periodEndStr?: string,
+    branchScope?: BranchScopeContext,
+    branchId?: string
   ): Promise<PayrollOverviewResponse> {
     const { start, end } = getMonthRange(periodStartStr, periodEndStr);
+    const scope = resolveEffectiveBranchScope(branchScope);
+    const sessionBranchFilter = applyBranchFilter('branchId', branchId, scope);
+    const homeBranchFilter = applyBranchFilter('homeBranchId', branchId, scope);
+
+    const memberWhere: any = {
+      tenantId,
+      status: 'ACTIVE',
+      role: { in: ['INSTRUCTOR', 'MANAGER', 'OWNER'] },
+    };
+    if (!scope.allBranches || branchId) {
+      const targetIds = branchId ? [branchId] : scope.allowedBranchIds;
+      memberWhere.OR = [
+        { allBranches: true },
+        { branchAccesses: { some: { branchId: { in: targetIds } } } },
+      ];
+    }
 
     const [members, profiles, sessions, payouts, students, invoices, payments, memberships] =
       await Promise.all([
         prisma.organizationMember.findMany({
-          where: {
-            tenantId,
-            status: 'ACTIVE',
-            role: { in: ['INSTRUCTOR', 'MANAGER', 'OWNER'] },
-          },
+          where: memberWhere,
           include: {
             user: { select: { id: true, fullName: true, email: true } },
           },
@@ -135,6 +156,7 @@ export class PayrollService {
             tenantId,
             status: { not: 'CANCELLED' },
             startTimestamp: { gte: start, lte: end },
+            ...sessionBranchFilter,
           },
           select: {
             id: true,
@@ -153,7 +175,7 @@ export class PayrollService {
           take: 100,
         }),
         prisma.student.findMany({
-          where: { tenantId, deletedAt: null },
+          where: { tenantId, deletedAt: null, ...homeBranchFilter },
           include: {
             homeBranch: { select: { name: true } },
           },
@@ -161,18 +183,24 @@ export class PayrollService {
           take: 250,
         }),
         prisma.taxInvoice.findMany({
-          where: { tenantId, status: { not: InvoiceStatus.VOID } },
+          where: { tenantId, status: { not: InvoiceStatus.VOID }, ...sessionBranchFilter },
           orderBy: { issueDate: 'desc' },
         }),
         prisma.paymentTransaction.findMany({
-          where: { tenantId, status: 'COMPLETED' },
+          where: { tenantId, status: 'COMPLETED', ...sessionBranchFilter },
           orderBy: { paidAt: 'desc' },
         }),
         prisma.studentMembership.findMany({
-          where: { tenantId },
+          where: { tenantId, ...homeBranchFilter },
           orderBy: { createdAt: 'desc' },
         }),
       ]);
+
+    const scopedMemberIds = new Set(members.map((m) => m.userId));
+    const scopedPayouts =
+      !scope.allBranches || branchId
+        ? payouts.filter((p) => scopedMemberIds.has(p.instructorId))
+        : payouts;
 
     const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
 
@@ -200,7 +228,7 @@ export class PayrollService {
         totalHours
       );
 
-      const teacherPayoutsInPeriod = payouts.filter(
+      const teacherPayoutsInPeriod = scopedPayouts.filter(
         (p) =>
           p.instructorId === m.userId &&
           p.status !== PayrollStatus.CANCELLED &&
@@ -288,7 +316,7 @@ export class PayrollService {
     // Sort students with pending dues first
     studentFees.sort((a, b) => b.pendingDue - a.pendingDue || b.totalPaid - a.totalPaid);
 
-    const mappedPayouts = payouts.map((p) => this.mapPayout(p));
+    const mappedPayouts = scopedPayouts.map((p) => this.mapPayout(p));
     const totalPaidToTeachers = mappedPayouts
       .filter((p) => p.status === 'PAID')
       .reduce((sum, p) => sum + p.netAmount, 0);
@@ -320,11 +348,65 @@ export class PayrollService {
     };
   }
 
+  private async assertInstructorBranchScope(
+    tenantId: string,
+    instructorId: string,
+    branchScope?: BranchScopeContext,
+    period?: { start: Date; end: Date }
+  ): Promise<void> {
+    const scope = resolveEffectiveBranchScope(branchScope);
+    if (scope.allBranches) {
+      return;
+    }
+
+    const instMember = await prisma.organizationMember.findFirst({
+      where: { tenantId, userId: instructorId, status: 'ACTIVE' },
+      include: { branchAccesses: { select: { branchId: true } } },
+    });
+
+    if (!instMember) {
+      throw new NotFoundException('Instructor not found in studio');
+    }
+
+    if (instMember.allBranches) {
+      assertAllBranchesAccess(
+        branchScope,
+        'Payroll actions for organization-wide instructors'
+      );
+    }
+
+    const allowed = new Set(scope.allowedBranchIds);
+    const memberBranches = instMember.branchAccesses.map((b) => b.branchId);
+    if (memberBranches.length === 0 || memberBranches.some((bId) => !allowed.has(bId))) {
+      throw new ForbiddenException(
+        'Instructor belongs to branches outside your authorized branch scope'
+      );
+    }
+
+    if (period) {
+      const outsideSessions = await prisma.classSessionInstance.count({
+        where: {
+          tenantId,
+          instructorId,
+          status: { not: 'CANCELLED' },
+          startTimestamp: { gte: period.start, lte: period.end },
+          branchId: { notIn: scope.allowedBranchIds },
+        },
+      });
+      if (outsideSessions > 0) {
+        throw new ForbiddenException(
+          'Multi-branch instructor payouts require full branch access'
+        );
+      }
+    }
+  }
+
   async updateTeacherCompensation(
     tenantId: string,
     instructorId: string,
     data: UpdateInstructorCompensationRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ) {
     const member = await prisma.organizationMember.findFirst({
       where: {
@@ -338,6 +420,8 @@ export class PayrollService {
     if (!member) {
       throw new NotFoundException('Active team member / instructor not found in this studio');
     }
+
+    await this.assertInstructorBranchScope(tenantId, instructorId, branchScope);
 
     const existing = await prisma.instructorProfile.findUnique({
       where: { tenantId_userId: { tenantId, userId: instructorId } },
@@ -388,7 +472,8 @@ export class PayrollService {
   async createTeacherPayout(
     tenantId: string,
     data: CreateTeacherPayoutRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ): Promise<TeacherPayoutDetails> {
     const start = new Date(data.periodStart);
     const end = new Date(data.periodEnd);
@@ -404,6 +489,9 @@ export class PayrollService {
       throw new NotFoundException('Instructor not found in studio');
     }
 
+    await this.assertInstructorBranchScope(tenantId, data.instructorId, branchScope, { start, end });
+    const sessionBranchFilter = applyBranchFilter('branchId', undefined, branchScope);
+
     const [profile, sessions] = await Promise.all([
       prisma.instructorProfile.findUnique({
         where: { tenantId_userId: { tenantId, userId: data.instructorId } },
@@ -414,6 +502,7 @@ export class PayrollService {
           instructorId: data.instructorId,
           status: { not: 'CANCELLED' },
           startTimestamp: { gte: start, lte: end },
+          ...sessionBranchFilter,
         },
         select: { status: true, startTimestamp: true, endTimestamp: true },
       }),
@@ -480,7 +569,8 @@ export class PayrollService {
     tenantId: string,
     payoutId: string,
     data: MarkTeacherPayoutPaidRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ): Promise<TeacherPayoutDetails> {
     const existing = await prisma.teacherPayout.findFirst({
       where: { id: payoutId, tenantId },
@@ -489,6 +579,13 @@ export class PayrollService {
     if (!existing) {
       throw new NotFoundException('Teacher payout record not found');
     }
+
+    await this.assertInstructorBranchScope(
+      tenantId,
+      existing.instructorId,
+      branchScope,
+      { start: existing.periodStart, end: existing.periodEnd }
+    );
     if (existing.status === PayrollStatus.PAID) {
       throw new BadRequestException('This payout is already marked as PAID');
     }
@@ -527,8 +624,12 @@ export class PayrollService {
     return this.mapPayout(updated);
   }
 
-  async getMyPayroll(tenantId: string, userId: string): Promise<MyInstructorPayrollResponse> {
-    const overview = await this.getOverview(tenantId);
+  async getMyPayroll(
+    tenantId: string,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<MyInstructorPayrollResponse> {
+    const overview = await this.getOverview(tenantId, undefined, undefined, branchScope);
     const compensation = overview.teachers.find((t) => t.instructorId === userId) || null;
     const payouts = overview.payouts.filter((p) => p.instructorId === userId);
     return { compensation, payouts };
@@ -537,7 +638,8 @@ export class PayrollService {
   async createStudentFeeChallan(
     tenantId: string,
     data: CreateStudentFeeChallanRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ) {
     return this.invoicesService.createInvoice(
       tenantId,
@@ -556,14 +658,16 @@ export class PayrollService {
           },
         ],
       },
-      callerUserId
+      callerUserId,
+      branchScope
     );
   }
 
   async collectStudentFee(
     tenantId: string,
     data: CollectStudentFeeRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ) {
     return this.paymentsService.recordPayment(
       tenantId,
@@ -576,7 +680,8 @@ export class PayrollService {
         notes: data.notes || 'Collected via Student Fee Ledger',
         idempotencyKey: `fee-${data.studentId}-${Date.now()}`,
       },
-      callerUserId
+      callerUserId,
+      branchScope
     );
   }
 }

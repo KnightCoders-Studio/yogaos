@@ -11,6 +11,10 @@ import {
   BookingDetails,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class WaitlistService {
@@ -19,7 +23,8 @@ export class WaitlistService {
   async joinWaitlist(
     tenantId: string,
     data: JoinWaitlistRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<WaitlistEntryDetails> {
     // 1. Validate student
     const student = await prisma.student.findFirst({
@@ -39,6 +44,7 @@ export class WaitlistService {
     if (!session) {
       throw new NotFoundException(`Class session with ID ${data.sessionInstanceId} not found`);
     }
+    assertBranchAllowed(session.branchId, branchScope);
     if (session.status === 'CANCELLED' || session.status === 'COMPLETED') {
       throw new BadRequestException(`Cannot join waitlist for ${session.status.toLowerCase()} session`);
     }
@@ -148,13 +154,21 @@ export class WaitlistService {
     };
   }
 
-  async cancelWaitlist(tenantId: string, id: string, userId: string): Promise<void> {
+  async cancelWaitlist(
+    tenantId: string,
+    id: string,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<void> {
     const entry = await prisma.waitlistEntry.findFirst({
       where: { id, tenantId },
+      include: { session: { select: { branchId: true } } },
     });
     if (!entry) {
       throw new NotFoundException(`Waitlist entry with ID ${id} not found`);
     }
+
+    assertBranchAllowed(entry.session?.branchId, branchScope);
 
     if (entry.status === WaitlistStatus.CANCELLED) {
       return;
@@ -167,6 +181,7 @@ export class WaitlistService {
 
     await this.audit.log({
       tenantId,
+      branchId: entry.session?.branchId ?? null,
       userId,
       action: 'WAITLIST_CANCELLED',
       resourceType: 'WaitlistEntry',
@@ -181,7 +196,8 @@ export class WaitlistService {
   async promoteWaitlistEntry(
     tenantId: string,
     id: string,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<BookingDetails> {
     const entry = await prisma.waitlistEntry.findFirst({
       where: { id, tenantId },
@@ -203,6 +219,8 @@ export class WaitlistService {
     if (!entry) {
       throw new NotFoundException(`Waitlist entry with ID ${id} not found`);
     }
+
+    assertBranchAllowed(entry.session.branchId, branchScope);
 
     if (entry.status !== WaitlistStatus.WAITING) {
       throw new BadRequestException(`Waitlist entry is not waiting (current status: ${entry.status})`);

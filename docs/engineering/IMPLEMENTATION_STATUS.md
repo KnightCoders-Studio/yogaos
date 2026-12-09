@@ -1,18 +1,18 @@
 # YogaOS — Implementation Status & Milestone Tracker
 
 **Document Reference:** `docs/engineering/IMPLEMENTATION_STATUS.md`  
-**Version:** 1.13.0 (Phase 8 Baseline + P25a-1 RBAC & Custom Tenant Roles)  
-**Current Engineering Phase:** Phase 8 Extended — `P25a-1` Verified (`P25a-2` Branch Scoping Next)  
+**Version:** 1.14.0 (Phase 8 Baseline + P25a-1 & P25a-2 RBAC, Custom Roles & Branch Scoping)  
+**Current Engineering Phase:** Phase 8 Extended — `P25a-2` Verified (`P25b` Blocked on EmailProvider; `P25c` Next)  
 
 ---
 
 ## 1. Executive Implementation Dashboard
 
 ```
-Overall Progress: [████████████████████] V1–V1.5 Baseline + P25a-1 Verified | P25a-2 Next
-Phases Completed: 8 / 8 + P25a-1
-Quality Gates Passed: 10 / 10 (Gates 1–9 + Gate 10 P25a-1 RBAC & Custom Roles)
-Prisma Migrations: 19 (P07 through P25a-1)
+Overall Progress: [████████████████████] V1–V1.5 Baseline + P25a-1 + P25a-2 Verified
+Phases Completed: 8 / 8 + P25a-1 + P25a-2
+Quality Gates Passed: 11 / 11 (Gates 1–9 + Gate 10 P25a-1 + Gate 11 P25a-2 Branch Scoping)
+Prisma Migrations: 20 (P07 through P25a-2)
 ```
 
 | Phase | Phase Name | Prompts | Status | Quality Gate Status |
@@ -243,6 +243,20 @@ Prisma Migrations: 19 (P07 through P25a-1)
     1. Apply migration `pnpm --filter @yogaos/database exec prisma migrate deploy` and run `pnpm db:generate`.
     2. Start API + Web and log in as Studio `OWNER`, navigate to `/settings` -> **Custom Roles** tab, create a custom role (e.g., `Billing Desk` based on `RECEPTIONIST` with `billing:view_financials`), and assign it to a staff member under **Team & Staff**.
     3. Sign in as that staff member in another browser/tab and verify immediate (`0s` delay) access/revocation on permission edits without logging out, and verify `ACCOUNTANT` cannot view health alerts/disclaimers (`403` on health endpoints, redacted student responses).
+* **Gate 11: Branch Scoping & Worker Branch Context (`P25a-2`)** — Status: **PASSED (Verified on `p25a-2`)**
+  - [x] **Schema & Legacy Backfill Migration (`20261210010000_p25a2_branch_scoping_and_audit_branch`):** Added `OrganizationMember.allBranches` (`@default(true)`), `OrganizationMemberBranch` join table, `Invitation.allBranches`/`allowedBranchIds`, `AuditLog.branchId`, and an idempotent SQL backfill migrating valid non-empty legacy `OrganizationMember.branchScope (Json?)` arrays into `OrganizationMemberBranch` while ignoring invalid/cross-tenant branch IDs (plus clean `prisma migrate diff` verification).
+  - [x] **Core Guard, Context & Audit (`AuthGuard`, `BranchScopeGuard`, `TenantContextService`, `AuditService`):** `AuthGuard` loads `branchAccesses` per request and enforces `allBranches: true` for `OWNER`; `BranchScopeGuard` + `@RequireAllBranches()` reject disallowed `?branchId`/body/param branch selectors and restrict org-wide settings (`tax-settings`, `gateways`); `GET /v1/audit-logs` (`@RequirePermission(Permissions.AUDIT_VIEW)`) filters by `AuditLog.branchId` with non-`OWNER`/`allBranches` scope; `MembershipsService` validates branch ownership and prevents branch privilege escalation.
+  - [x] **3-Batch Backend Module Scoping:**
+    - **Batch 1:** `branches`, `rooms`, `students`, `leads`.
+    - **Batch 2:** `classes` (`batches`, `sessions`), `bookings` (`bookings`, `waitlist`, `attendance`), `student-plans` (`plans`, `student-memberships`, `eligibility`, `credit-ledger`).
+    - **Batch 3:** `billing` (`invoices`, `payments`, `refunds`, `creditNotes`, `collections-summary`, `reminders`, `renewals`, `tax-settings`, `gateways`), `payroll`, `dashboard`, `conductor`.
+  - [x] **Worker Context Isolation (`apps/workers`):** Added `workerContext` (`AsyncLocalStorage`) + `buildWorkerBranchContext` in `apps/workers/src/worker-context.ts` and updated `BillingAutomationWorker` so pending reminders and expired membership sweeps execute per resolved `{ tenantId, branchId }` context without cross-tenant or cross-branch leakage.
+  - [x] **Minimal UI & Client (`@yogaos/api-client`, `apps/web`):** Added branch-scope badge and **Branch Access** selector (`All Branches` vs branch checkboxes, disabled on `OWNER`) in `/settings` **Team & Staff Members**, plus **Add Teacher / Staff** and **Invite Staff** modals, and `getAuditLogs` in `@yogaos/api-client`.
+  - [x] **Verified Tests & Build:** `pnpm build` (`10/10`), `pnpm typecheck` (`17/17`), `pnpm lint` (`17/17`), `prisma migrate status` (`20 migrations`, schema up to date), `@yogaos/workers` (`2/2`), `@yogaos/permissions` (`7/7`), `@yogaos/api` (**32 test files passed, 330 tests passed**, 0 failed, 0 skipped, including `p25a2-branch-scoping-batch1.spec.ts`, `p25a2-branch-scoping-batch2.spec.ts`, `p25a2-branch-scoping-batch3.spec.ts`).
+  - **How to Test P25a-2 Manually:**
+    1. Ensure Postgres (`5434`) and Redis (`6380`) are up (`docker compose --env-file .env -f infrastructure/docker/docker-compose.yml up -d`), run `pnpm --filter @yogaos/database exec prisma migrate deploy && pnpm db:generate`.
+    2. Sign in as Studio `OWNER`, open `/settings` -> **Team & Staff Members**, click **Branches** on a non-`OWNER` staff account (`MANAGER` / `INSTRUCTOR` / `RECEPTIONIST` / `ACCOUNTANT`), uncheck **All Branches**, and select only Branch A.
+    3. Sign in as that staff user in another browser/session and verify `/dashboard`, `/students`, `/classes`, `/bookings`, `/billing`, `/payroll`, and `/conductor` only display Branch A data and reject explicit `?branchId=<branchB>` requests (`403`).
 
 ---
-*End of Implementation Status & Milestone Tracker — Synced at P25a-1.*
+*End of Implementation Status & Milestone Tracker — Synced at P25a-2.*

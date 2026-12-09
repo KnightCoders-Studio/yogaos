@@ -24,12 +24,19 @@ import {
   ReconciliationQuery,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertAllBranchesAccess,
+  assertBranchAllowed,
+  applyBranchFilter,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class GatewaysService {
   constructor(private readonly audit: AuditService) {}
 
-  async getConfigs(tenantId: string) {
+  async getConfigs(tenantId: string, branchScope?: BranchScopeContext) {
+    assertAllBranchesAccess(branchScope, 'Viewing payment gateway configuration');
     const configs = await prisma.paymentGatewayConfig.findMany({
       where: { tenantId },
     });
@@ -53,8 +60,10 @@ export class GatewaysService {
   async upsertConfig(
     tenantId: string,
     data: UpsertPaymentGatewayConfigInput,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ) {
+    assertAllBranchesAccess(branchScope, 'Updating payment gateway configuration');
     const existing = await prisma.paymentGatewayConfig.findUnique({
       where: {
         tenantId_provider: {
@@ -122,7 +131,8 @@ export class GatewaysService {
   async initiateCheckout(
     tenantId: string,
     data: InitiateCheckoutInput,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<CheckoutSessionDetails> {
     const invoice = await prisma.taxInvoice.findFirst({
       where: {
@@ -137,6 +147,8 @@ export class GatewaysService {
     if (!invoice) {
       throw new NotFoundException(`Invoice ${data.invoiceId} not found`);
     }
+
+    assertBranchAllowed(invoice.branchId ?? invoice.student.homeBranchId, branchScope);
 
     if (invoice.status === InvoiceStatus.PAID) {
       throw new BadRequestException('Invoice is already fully paid');
@@ -579,7 +591,12 @@ export class GatewaysService {
     };
   }
 
-  async getWebhookEvents(tenantId: string, query: WebhookEventQuery) {
+  async getWebhookEvents(
+    tenantId: string,
+    query: WebhookEventQuery,
+    branchScope?: BranchScopeContext
+  ) {
+    assertAllBranchesAccess(branchScope, 'Viewing gateway webhook logs');
     const where: any = { tenantId };
     if (query.provider) where.provider = query.provider;
     if (query.status) where.status = query.status;
@@ -620,7 +637,8 @@ export class GatewaysService {
   async reconcilePayment(
     tenantId: string,
     data: ReconcilePaymentInput,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ) {
     const payment = await prisma.paymentTransaction.findFirst({
       where: { id: data.paymentTransactionId, tenantId },
@@ -631,6 +649,8 @@ export class GatewaysService {
         `Payment transaction ${data.paymentTransactionId} not found`
       );
     }
+
+    assertBranchAllowed(payment.branchId, branchScope);
 
     const updated = await prisma.paymentTransaction.update({
       where: { id: payment.id },
@@ -645,6 +665,7 @@ export class GatewaysService {
 
     await this.audit.log({
       tenantId,
+      branchId: payment.branchId ?? undefined,
       userId,
       action: 'PAYMENT_RECONCILED',
       resourceType: 'PAYMENT_TRANSACTION',
@@ -659,10 +680,15 @@ export class GatewaysService {
     return updated;
   }
 
-  async getReconciliationList(tenantId: string, query: ReconciliationQuery) {
+  async getReconciliationList(
+    tenantId: string,
+    query: ReconciliationQuery,
+    branchScope?: BranchScopeContext
+  ) {
     const where: any = {
       tenantId,
       gatewayOrderId: { not: null },
+      ...applyBranchFilter('branchId', query.branchId, branchScope),
     };
 
     if (query.status) where.reconciliationStatus = query.status;

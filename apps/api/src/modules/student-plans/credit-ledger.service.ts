@@ -10,6 +10,11 @@ import {
   ManualCreditAdjustmentRequest,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class CreditLedgerService {
@@ -19,16 +24,20 @@ export class CreditLedgerService {
     tenantId: string,
     studentMembershipId: string,
     data: ManualCreditAdjustmentRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<CreditLedgerEntryDetails> {
     const entry = await prisma.$transaction(async (tx) => {
       const membership = await tx.studentMembership.findFirst({
         where: { id: studentMembershipId, tenantId, deletedAt: null },
+        include: { student: { select: { homeBranchId: true } } },
       });
 
       if (!membership) {
         throw new NotFoundException(`Student membership with ID ${studentMembershipId} not found`);
       }
+
+      assertBranchAllowed(membership.homeBranchId ?? membership.student.homeBranchId, branchScope);
 
       if (membership.remainingCredits === null) {
         throw new BadRequestException('Cannot adjust credits for an unlimited time-based membership');
@@ -197,11 +206,25 @@ export class CreditLedgerService {
 
   async getLedgerEntries(
     tenantId: string,
-    query: CreditLedgerListQuery = {}
+    query: CreditLedgerListQuery = {},
+    branchScope?: BranchScopeContext
   ): Promise<CreditLedgerEntryDetails[]> {
+    const scope = resolveEffectiveBranchScope(branchScope);
     const where: any = {
       tenantId,
     };
+
+    if (!scope.allBranches) {
+      where.membership = {
+        OR: [
+          { homeBranchId: { in: scope.allowedBranchIds } },
+          {
+            homeBranchId: null,
+            student: { homeBranchId: { in: scope.allowedBranchIds } },
+          },
+        ],
+      };
+    }
 
     if (query.studentMembershipId) {
       where.studentMembershipId = query.studentMembershipId;

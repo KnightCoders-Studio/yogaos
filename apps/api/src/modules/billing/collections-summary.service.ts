@@ -1,10 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { prisma, PaymentStatus } from '@yogaos/database';
 import { DailyCollectionSummary } from '@yogaos/contracts';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class CollectionsSummaryService {
-  async getDailySummary(tenantId: string, dateStr?: string): Promise<DailyCollectionSummary> {
+  async getDailySummary(
+    tenantId: string,
+    dateStr?: string,
+    branchScope?: BranchScopeContext,
+    branchId?: string
+  ): Promise<DailyCollectionSummary> {
+    const scope = resolveEffectiveBranchScope(branchScope);
+    const paymentBranchWhere = applyBranchFilter('branchId', branchId, scope);
     const targetDate = dateStr ? new Date(dateStr) : new Date();
     const startOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0);
     const endOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
@@ -12,6 +24,7 @@ export class CollectionsSummaryService {
     const payments = await prisma.paymentTransaction.findMany({
       where: {
         tenantId,
+        ...paymentBranchWhere,
         paidAt: {
           gte: startOfDay,
           lte: endOfDay,
@@ -20,14 +33,19 @@ export class CollectionsSummaryService {
       },
     });
 
-    const refunds = await prisma.refundRecord.findMany({
-      where: {
-        tenantId,
-        createdAt: {
-          gte: startOfDay,
-          lte: endOfDay,
-        },
+    const refundWhere: any = {
+      tenantId,
+      createdAt: {
+        gte: startOfDay,
+        lte: endOfDay,
       },
+    };
+    if (!scope.allBranches || branchId) {
+      refundWhere.payment = paymentBranchWhere;
+    }
+
+    const refunds = await prisma.refundRecord.findMany({
+      where: refundWhere,
     });
 
     const byMode: Record<string, number> = {

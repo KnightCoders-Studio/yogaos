@@ -290,17 +290,17 @@ To ship the production default-secret safeguard immediately alongside `p24-harde
 
 ## 7. Acceptance Checklists
 
-### `P25a-1` Checklist
-- [ ] Prisma `UserRole` adds only `THERAPIST` and `ACCOUNTANT` (`STUDENT` stays on `StudentPortalSession`; `SUPER_ADMIN` stays off `UserRole` & `OrganizationMember` via `User.isSuperAdmin`, with `/v1/admin` deferred to P44).
-- [ ] `ACCOUNTANT` blocked (`403` / redacted DTOs) from `student:health_view` and `therapy:*`.
-- [ ] Custom role builder blocks privilege escalation; `OWNER` cannot be edited/deleted; last `OWNER` cannot be downgraded/removed (`409`).
-- [ ] Permission edits apply immediately (`0s` delay).
+### `P25a-1` Checklist *(Verified on `p25a-1` -> merged into `main`)*
+- [x] Prisma `UserRole` adds only `THERAPIST` and `ACCOUNTANT` (`STUDENT` stays on `StudentPortalSession`; `SUPER_ADMIN` stays off `UserRole` & `OrganizationMember` via `User.isSuperAdmin`, with `/v1/admin` deferred to P44).
+- [x] `ACCOUNTANT` blocked (`403` / redacted DTOs) from `student:health_view` and `therapy:*`.
+- [x] Custom role builder blocks privilege escalation; `OWNER` cannot be edited/deleted; last `OWNER` cannot be downgraded/removed (`409`).
+- [x] Permission edits apply immediately (`0s` delay).
 
-### `P25a-2` Checklist
-- [ ] Legacy `OrganizationMember.branchScope` JSON backfill tested (`null`, `[]`, valid branches, cross-tenant invalid branch IDs); all existing members default to `allBranches = true`.
-- [ ] `audit:view` filters branch-scoped `AuditLog.branchId` entries properly.
-- [ ] Batch 1 (`branches`, `rooms`, `students`, `leads`), Batch 2 (`classes`, `bookings`, `student-plans`, `memberships`), and Batch 3 (`billing`, `payroll`, `dashboard`, `conductor`, `audit`) each pass cross-branch + cross-tenant isolation tests.
-- [ ] Worker flows (`apps/workers`) carry explicit `{ tenantId, branchId? }` context per job/record.
+### `P25a-2` Checklist *(Verified on `p25a-2`)*
+- [x] Legacy `OrganizationMember.branchScope` JSON backfill tested (`null`, `[]`, valid branches, cross-tenant invalid branch IDs); all existing members default to `allBranches = true`.
+- [x] `audit:view` filters branch-scoped `AuditLog.branchId` entries properly.
+- [x] Batch 1 (`branches`, `rooms`, `students`, `leads`), Batch 2 (`classes`, `bookings`, `student-plans`, `memberships`), and Batch 3 (`billing`, `payroll`, `dashboard`, `conductor`, `audit`) each pass cross-branch + cross-tenant isolation tests.
+- [x] Worker flows (`apps/workers`) carry explicit `{ tenantId, branchId? }` context per job/record.
 
 ### `P25b` Checklist *(Blocked on Real `EmailProvider` Selection)*
 - [ ] `EmailProvider` interface + `SandboxEmailProvider` + real provider adapter implemented; `sandbox` blocked in production.

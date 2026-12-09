@@ -19,6 +19,11 @@ import { InvoicesService } from './invoices.service.js';
 import { PaymentsService } from './payments.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { autoEnrollMembershipInBatchSessions } from '../student-plans/course-enrollment.helper.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  applyBranchFilter,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class RenewalsService {
@@ -28,7 +33,11 @@ export class RenewalsService {
     private readonly audit: AuditService
   ) {}
 
-  async getUpcomingRenewals(tenantId: string, query: UpcomingRenewalsQuery) {
+  async getUpcomingRenewals(
+    tenantId: string,
+    query: UpcomingRenewalsQuery,
+    branchScope?: BranchScopeContext
+  ) {
     const now = new Date();
     const futureDate = new Date(
       now.getTime() + (query.daysAhead ?? 7) * 24 * 60 * 60 * 1000
@@ -37,11 +46,8 @@ export class RenewalsService {
     const where: any = {
       tenantId,
       deletedAt: null,
+      ...applyBranchFilter('homeBranchId', query.branchId, branchScope),
     };
-
-    if (query.branchId) {
-      where.homeBranchId = query.branchId;
-    }
 
     if (query.status) {
       where.renewalStatus = query.status;
@@ -141,7 +147,8 @@ export class RenewalsService {
   async renewMembership(
     tenantId: string,
     data: RenewMembershipInput,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<MembershipRenewalResult> {
     const existing = await prisma.studentMembership.findFirst({
       where: {
@@ -160,6 +167,8 @@ export class RenewalsService {
         `Student membership with ID ${data.studentMembershipId} not found`
       );
     }
+
+    assertBranchAllowed(existing.homeBranchId ?? existing.student?.homeBranchId, branchScope);
 
     if (existing.renewalStatus === MembershipRenewalStatus.RENEWED) {
       throw new ConflictException(
@@ -306,7 +315,8 @@ export class RenewalsService {
             },
           ],
         },
-        userId
+        userId,
+        branchScope
       );
       invoiceId = invoice.id;
 
@@ -325,7 +335,8 @@ export class RenewalsService {
             notes: `Immediate payment collection for renewal ${newMembership.id}`,
             idempotencyKey: data.idempotencyKey,
           },
-          userId
+          userId,
+          branchScope
         );
         paymentTransactionId = payment.id;
       }
@@ -336,6 +347,7 @@ export class RenewalsService {
 
     await this.audit.log({
       tenantId,
+      branchId: (existing.homeBranchId ?? existing.student?.homeBranchId) ?? undefined,
       userId,
       action: 'MEMBERSHIP_RENEWED',
       resourceType: 'STUDENT_MEMBERSHIP',

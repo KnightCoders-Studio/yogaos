@@ -4,13 +4,18 @@ import {
 } from '@nestjs/common';
 import { prisma, MembershipStatus } from '@yogaos/database';
 import { MembershipEligibilityResult } from '@yogaos/contracts';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class EligibilityService {
   async checkEligibility(
     tenantId: string,
     studentId: string,
-    sessionInstanceId: string
+    sessionInstanceId: string,
+    branchScope?: BranchScopeContext
   ): Promise<MembershipEligibilityResult> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionInstanceId, tenantId },
@@ -22,6 +27,8 @@ export class EligibilityService {
     if (!session) {
       throw new NotFoundException(`Session with ID ${sessionInstanceId} not found`);
     }
+
+    assertBranchAllowed(session.branchId, branchScope);
 
     const now = new Date();
     const activeMemberships = await prisma.studentMembership.findMany({

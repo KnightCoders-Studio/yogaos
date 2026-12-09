@@ -21,11 +21,13 @@ import {
 import { RoomsService } from './rooms.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('rooms')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class RoomsController {
   constructor(private readonly roomsService: RoomsService) {}
 
@@ -37,7 +39,11 @@ export class RoomsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const rooms = await this.roomsService.getRooms(user.activeTenantId, branchId);
+    const rooms = await this.roomsService.getRooms(
+      user.activeTenantId,
+      branchId,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: rooms,
@@ -50,7 +56,11 @@ export class RoomsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const room = await this.roomsService.getRoom(user.activeTenantId, id);
+    const room = await this.roomsService.getRoom(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: room,
@@ -72,7 +82,8 @@ export class RoomsController {
     const room = await this.roomsService.createRoom(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -96,7 +107,8 @@ export class RoomsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -115,6 +127,11 @@ export class RoomsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    await this.roomsService.deleteRoom(user.activeTenantId, id, user.id);
+    await this.roomsService.deleteRoom(
+      user.activeTenantId,
+      id,
+      user.id,
+      extractUserBranchScope(user)
+    );
   }
 }

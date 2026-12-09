@@ -21,6 +21,10 @@ import {
 import { AuditService } from '../../common/services/audit.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
 import { classifyBookingOutcome, resolveLiveRoomUrl } from '../students/student-tracking.util.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class AttendanceService {
@@ -37,7 +41,8 @@ export class AttendanceService {
     tenantId: string,
     bookingId: string,
     data: MarkAttendanceRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<AttendanceRecordDetails> {
     const booking = await prisma.booking.findFirst({
       where: { id: bookingId, tenantId },
@@ -50,6 +55,8 @@ export class AttendanceService {
     if (!booking) {
       throw new NotFoundException(`Booking with ID ${bookingId} not found`);
     }
+
+    assertBranchAllowed(booking.session.branchId, branchScope);
 
     if (booking.session.status === 'CANCELLED') {
       throw new BadRequestException('Cannot mark attendance for a cancelled session');
@@ -202,7 +209,8 @@ export class AttendanceService {
     tenantId: string,
     bookingId: string,
     userId: string,
-    data: CheckOutAttendanceRequest = {}
+    data: CheckOutAttendanceRequest = {},
+    branchScope?: BranchScopeContext
   ): Promise<AttendanceRecordDetails> {
     const booking = await prisma.booking.findFirst({
       where: { id: bookingId, tenantId },
@@ -219,6 +227,8 @@ export class AttendanceService {
     if (!booking || !booking.attendance) {
       throw new BadRequestException('Student must check in before checking out.');
     }
+
+    assertBranchAllowed(booking.session.branchId, branchScope);
 
     const now = new Date();
     const attendedMinutes = Math.max(
@@ -287,7 +297,8 @@ export class AttendanceService {
   async completeSessionAttendance(
     tenantId: string,
     sessionId: string,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<{ completedCount: number }> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionId, tenantId },
@@ -302,6 +313,8 @@ export class AttendanceService {
     if (!session) {
       throw new NotFoundException(`Class session with ID ${sessionId} not found`);
     }
+
+    assertBranchAllowed(session.branchId, branchScope);
 
     const now = new Date();
     const totalSessionMins = Math.max(
@@ -341,7 +354,11 @@ export class AttendanceService {
     return { completedCount };
   }
 
-  async getSessionRoster(tenantId: string, sessionId: string): Promise<SessionRoster> {
+  async getSessionRoster(
+    tenantId: string,
+    sessionId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionRoster> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionId, tenantId },
       include: {
@@ -388,6 +405,8 @@ export class AttendanceService {
     if (!session) {
       throw new NotFoundException(`Class session with ID ${sessionId} not found`);
     }
+
+    assertBranchAllowed(session.branchId, branchScope);
 
     const activeBookings = session.bookings.filter(
       (b) => b.status === BookingStatus.BOOKED || b.status === BookingStatus.ATTENDED
@@ -587,8 +606,19 @@ export class AttendanceService {
   async finalizeMissedAttendance(
     tenantId: string,
     sessionId: string,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<{ markedCount: number }> {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId },
+      select: { branchId: true },
+    });
+    if (!session) {
+      throw new NotFoundException(`Class session with ID ${sessionId} not found`);
+    }
+
+    assertBranchAllowed(session.branchId, branchScope);
+
     const unchecked = await prisma.booking.findMany({
       where: {
         tenantId,
@@ -603,7 +633,8 @@ export class AttendanceService {
         tenantId,
         b.id,
         { status: 'NO_SHOW', checkInMethod: 'FRONT_DESK_ROSTER', notes: 'Marked missed / no-show' },
-        userId
+        userId,
+        branchScope
       );
     }
 

@@ -19,11 +19,13 @@ import {
 import { ConductorService } from './conductor.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('conductor')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class ConductorController {
   constructor(private readonly conductorService: ConductorService) {}
 
@@ -41,7 +43,8 @@ export class ConductorController {
       user.activeTenantId,
       validated,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -63,7 +66,8 @@ export class ConductorController {
       user.activeTenantId,
       sessionInstanceId,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -85,7 +89,8 @@ export class ConductorController {
       user.activeTenantId,
       sessionInstanceId,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -110,7 +115,8 @@ export class ConductorController {
       sessionInstanceId,
       validated,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -135,7 +141,8 @@ export class ConductorController {
       sessionInstanceId,
       validated,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -150,7 +157,11 @@ export class ConductorController {
     if (!user.activeTenantId) {
       throw new BadRequestException('Organization context is required.');
     }
-    const count = await this.conductorService.checkAbandonedSessions(user.activeTenantId);
+    const count = await this.conductorService.checkAbandonedSessions(
+      user.activeTenantId,
+      30,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: { abandonedCount: count },
@@ -174,7 +185,8 @@ export class ConductorController {
       sessionInstanceId,
       validated,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -196,7 +208,8 @@ export class ConductorController {
       user.activeTenantId,
       sessionInstanceId,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -221,7 +234,8 @@ export class ConductorController {
       sessionInstanceId,
       validated,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -244,7 +258,8 @@ export class ConductorController {
       user.activeTenantId,
       validated,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -266,7 +281,8 @@ export class ConductorController {
       user.activeTenantId,
       sessionInstanceId,
       user.id,
-      user.activeRole!
+      user.activeRole!,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

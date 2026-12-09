@@ -13,6 +13,11 @@ import {
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import { autoEnrollMembershipInBatchSessions } from './course-enrollment.helper.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class StudentMembershipsService {
@@ -21,7 +26,8 @@ export class StudentMembershipsService {
   async assignMembership(
     tenantId: string,
     data: AssignStudentMembershipRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentMembershipDetails> {
     const student = await prisma.student.findFirst({
       where: { id: data.studentId, tenantId, deletedAt: null },
@@ -30,6 +36,8 @@ export class StudentMembershipsService {
       throw new NotFoundException(`Student with ID ${data.studentId} not found`);
     }
 
+    assertBranchAllowed(student.homeBranchId, branchScope);
+
     const plan = await prisma.membershipPlan.findFirst({
       where: { id: data.membershipPlanId, tenantId, deletedAt: null, isActive: true },
     });
@@ -37,7 +45,12 @@ export class StudentMembershipsService {
       throw new NotFoundException(`Active membership plan with ID ${data.membershipPlanId} not found`);
     }
 
+    if (plan.homeBranchId !== null) {
+      assertBranchAllowed(plan.homeBranchId, branchScope);
+    }
+
     if (data.homeBranchId) {
+      assertBranchAllowed(data.homeBranchId, branchScope);
       const branch = await prisma.branch.findFirst({
         where: { id: data.homeBranchId, tenantId, deletedAt: null },
       });
@@ -141,13 +154,14 @@ export class StudentMembershipsService {
     tenantId: string,
     id: string,
     data: FreezeMembershipRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentMembershipDetails> {
     const membership = await prisma.studentMembership.findFirst({
       where: { id, tenantId, deletedAt: null },
       include: {
         plan: true,
-        student: { select: { fullName: true, mobilePhone: true } },
+        student: { select: { fullName: true, mobilePhone: true, homeBranchId: true } },
         homeBranch: { select: { name: true } },
       },
     });
@@ -155,6 +169,8 @@ export class StudentMembershipsService {
     if (!membership) {
       throw new NotFoundException(`Student membership with ID ${id} not found`);
     }
+
+    assertBranchAllowed(membership.homeBranchId ?? membership.student.homeBranchId, branchScope);
 
     if (membership.status === MembershipStatus.FROZEN) {
       throw new BadRequestException('Membership is already frozen');
@@ -209,13 +225,14 @@ export class StudentMembershipsService {
   async unfreezeMembership(
     tenantId: string,
     id: string,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentMembershipDetails> {
     const membership = await prisma.studentMembership.findFirst({
       where: { id, tenantId, deletedAt: null },
       include: {
         plan: true,
-        student: { select: { fullName: true, mobilePhone: true } },
+        student: { select: { fullName: true, mobilePhone: true, homeBranchId: true } },
         homeBranch: { select: { name: true } },
       },
     });
@@ -223,6 +240,8 @@ export class StudentMembershipsService {
     if (!membership) {
       throw new NotFoundException(`Student membership with ID ${id} not found`);
     }
+
+    assertBranchAllowed(membership.homeBranchId ?? membership.student.homeBranchId, branchScope);
 
     if (membership.status !== MembershipStatus.FROZEN || !membership.frozenAt) {
       throw new BadRequestException('Membership is not currently frozen');
@@ -278,15 +297,19 @@ export class StudentMembershipsService {
     tenantId: string,
     id: string,
     data: CancelMembershipRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentMembershipDetails> {
     const membership = await prisma.studentMembership.findFirst({
       where: { id, tenantId, deletedAt: null },
+      include: { student: { select: { homeBranchId: true } } },
     });
 
     if (!membership) {
       throw new NotFoundException(`Student membership with ID ${id} not found`);
     }
+
+    assertBranchAllowed(membership.homeBranchId ?? membership.student.homeBranchId, branchScope);
 
     const updated = await prisma.studentMembership.update({
       where: { id },
@@ -319,12 +342,24 @@ export class StudentMembershipsService {
 
   async getMemberships(
     tenantId: string,
-    query: StudentMembershipListQuery = {}
+    query: StudentMembershipListQuery = {},
+    branchScope?: BranchScopeContext
   ): Promise<StudentMembershipDetails[]> {
+    const scope = resolveEffectiveBranchScope(branchScope);
     const where: any = {
       tenantId,
       deletedAt: null,
     };
+
+    if (!scope.allBranches) {
+      where.OR = [
+        { homeBranchId: { in: scope.allowedBranchIds } },
+        {
+          homeBranchId: null,
+          student: { homeBranchId: { in: scope.allowedBranchIds } },
+        },
+      ];
+    }
 
     if (query.studentId) {
       where.studentId = query.studentId;
@@ -352,11 +387,15 @@ export class StudentMembershipsService {
     return items.map((m) => this.mapToDto(m));
   }
 
-  async getMembership(tenantId: string, id: string): Promise<StudentMembershipDetails> {
+  async getMembership(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext
+  ): Promise<StudentMembershipDetails> {
     const membership = await prisma.studentMembership.findFirst({
       where: { id, tenantId, deletedAt: null },
       include: {
-        student: { select: { fullName: true, mobilePhone: true } },
+        student: { select: { fullName: true, mobilePhone: true, homeBranchId: true } },
         homeBranch: { select: { name: true } },
         batch: { select: { name: true } },
       },
@@ -365,6 +404,8 @@ export class StudentMembershipsService {
     if (!membership) {
       throw new NotFoundException(`Student membership with ID ${id} not found`);
     }
+
+    assertBranchAllowed(membership.homeBranchId ?? membership.student.homeBranchId, branchScope);
 
     return this.mapToDto(membership);
   }

@@ -20,11 +20,13 @@ import {
 import { BranchesService } from './branches.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard, RequireAllBranches } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('branches')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class BranchesController {
   constructor(private readonly branchesService: BranchesService) {}
 
@@ -33,7 +35,10 @@ export class BranchesController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const branches = await this.branchesService.getBranches(user.activeTenantId);
+    const branches = await this.branchesService.getBranches(
+      user.activeTenantId,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: branches,
@@ -46,7 +51,11 @@ export class BranchesController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const branch = await this.branchesService.getBranch(user.activeTenantId, id);
+    const branch = await this.branchesService.getBranch(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: branch,
@@ -57,6 +66,7 @@ export class BranchesController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @RequireRoles('OWNER', 'MANAGER')
+  @RequireAllBranches()
   async create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateBranchRequest
@@ -68,7 +78,8 @@ export class BranchesController {
     const branch = await this.branchesService.createBranch(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -92,7 +103,8 @@ export class BranchesController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -104,6 +116,7 @@ export class BranchesController {
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequireRoles('OWNER')
+  @RequireAllBranches()
   async delete(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -111,6 +124,11 @@ export class BranchesController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    await this.branchesService.deleteBranch(user.activeTenantId, id, user.id);
+    await this.branchesService.deleteBranch(
+      user.activeTenantId,
+      id,
+      user.id,
+      extractUserBranchScope(user)
+    );
   }
 }

@@ -27,6 +27,7 @@ import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { RequirePermission } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('organizations/members')
 @UseGuards(AuthGuard, RolesGuard)
@@ -73,7 +74,8 @@ export class MembershipsController {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       },
-      this.getCallerPermissions(user)
+      this.getCallerPermissions(user),
+      extractUserBranchScope(user)
     );
 
     return {
@@ -102,7 +104,8 @@ export class MembershipsController {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       },
-      this.getCallerPermissions(user)
+      this.getCallerPermissions(user),
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -151,7 +154,8 @@ export class MembershipsController {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
       },
-      this.getCallerPermissions(user)
+      this.getCallerPermissions(user),
+      extractUserBranchScope(user)
     );
 
     return {

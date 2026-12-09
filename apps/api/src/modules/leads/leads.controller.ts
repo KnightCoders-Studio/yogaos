@@ -23,11 +23,13 @@ import {
 import { LeadsService } from './leads.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('leads')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class LeadsController {
   constructor(private readonly leadsService: LeadsService) {}
 
@@ -40,7 +42,11 @@ export class LeadsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = LeadListQuerySchema.parse(query);
-    const result = await this.leadsService.getLeads(user.activeTenantId, validated);
+    const result = await this.leadsService.getLeads(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: result,
@@ -56,7 +62,11 @@ export class LeadsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const lead = await this.leadsService.getLead(user.activeTenantId, id);
+    const lead = await this.leadsService.getLead(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: lead,
@@ -78,7 +88,8 @@ export class LeadsController {
     const lead = await this.leadsService.createLead(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -102,7 +113,8 @@ export class LeadsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -126,7 +138,8 @@ export class LeadsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

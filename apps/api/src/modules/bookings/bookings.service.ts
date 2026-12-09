@@ -23,6 +23,12 @@ import { AuditService } from '../../common/services/audit.service.js';
 import { EligibilityService } from '../student-plans/eligibility.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
 import { resolveLiveRoomUrl } from '../students/student-tracking.util.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertBranchAllowed,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class BookingsService {
@@ -88,7 +94,8 @@ export class BookingsService {
     tenantId: string,
     data: CreateBookingRequest,
     userId: string,
-    options?: { requireActivePass?: boolean }
+    options?: { requireActivePass?: boolean },
+    branchScope?: BranchScopeContext
   ): Promise<BookingDetails> {
     // 1. Validate student exists in tenant and is ACTIVE
     const student = await prisma.student.findFirst({
@@ -114,6 +121,7 @@ export class BookingsService {
     if (!session) {
       throw new NotFoundException(`Class session with ID ${data.sessionInstanceId} not found`);
     }
+    assertBranchAllowed(session.branchId, branchScope);
     if (session.status === 'CANCELLED') {
       throw new BadRequestException('Cannot book into a cancelled session');
     }
@@ -326,7 +334,8 @@ export class BookingsService {
     tenantId: string,
     id: string,
     data: CancelBookingRequest = {},
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<BookingDetails> {
     const existing = await prisma.booking.findFirst({
       where: { id, tenantId },
@@ -359,6 +368,8 @@ export class BookingsService {
     if (!existing) {
       throw new NotFoundException(`Booking with ID ${id} not found`);
     }
+
+    assertBranchAllowed(existing.session.branchId, branchScope);
 
     if (existing.status === BookingStatus.CANCELLED) {
       return this.mapBookingToDetails(existing);
@@ -477,7 +488,11 @@ export class BookingsService {
     return this.mapBookingToDetails(updated);
   }
 
-  async getBooking(tenantId: string, id: string): Promise<BookingDetails> {
+  async getBooking(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext
+  ): Promise<BookingDetails> {
     const booking = await prisma.booking.findFirst({
       where: { id, tenantId },
       include: {
@@ -510,21 +525,28 @@ export class BookingsService {
       throw new NotFoundException(`Booking with ID ${id} not found`);
     }
 
+    assertBranchAllowed(booking.session.branchId, branchScope);
+
     return this.mapBookingToDetails(booking);
   }
 
   async getBookings(
     tenantId: string,
-    query: BookingListQuery = { page: 1, limit: 50 }
+    query: BookingListQuery = { page: 1, limit: 50 },
+    branchScope?: BranchScopeContext
   ): Promise<{ bookings: BookingDetails[]; total: number; page: number; limit: number }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 50));
     const skip = (page - 1) * limit;
 
+    const scope = resolveEffectiveBranchScope(branchScope);
     const where: any = { tenantId };
     if (query.sessionInstanceId) where.sessionInstanceId = query.sessionInstanceId;
     if (query.studentId) where.studentId = query.studentId;
     if (query.status) where.status = query.status as BookingStatus;
+    if (!scope.allBranches) {
+      where.session = applyBranchFilter('branchId', undefined, scope);
+    }
 
     const [total, bookings] = await Promise.all([
       prisma.booking.count({ where }),
@@ -565,7 +587,11 @@ export class BookingsService {
     return { bookings: mapped, total, page, limit };
   }
 
-  async getStudentBookings(tenantId: string, studentId: string): Promise<BookingDetails[]> {
+  async getStudentBookings(
+    tenantId: string,
+    studentId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<BookingDetails[]> {
     const student = await prisma.student.findFirst({
       where: { id: studentId, tenantId, deletedAt: null },
     });
@@ -573,8 +599,14 @@ export class BookingsService {
       throw new NotFoundException(`Student with ID ${studentId} not found`);
     }
 
+    const scope = resolveEffectiveBranchScope(branchScope);
+    const where: any = { tenantId, studentId };
+    if (!scope.allBranches) {
+      where.session = applyBranchFilter('branchId', undefined, scope);
+    }
+
     const bookings = await prisma.booking.findMany({
-      where: { tenantId, studentId },
+      where,
       include: {
         session: {
           include: {

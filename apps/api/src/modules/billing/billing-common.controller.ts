@@ -16,14 +16,16 @@ import { CollectionsSummaryService } from './collections-summary.service.js';
 import { RefundsService } from './refunds.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard, RequireAllBranches } from '../../common/guards/branch-scope.guard.js';
 import {
   RequireRoles,
   RequireAnyPermission,
 } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('billing')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class BillingCommonController {
   constructor(
     private readonly taxSettingsService: TaxSettingsService,
@@ -35,12 +37,18 @@ export class BillingCommonController {
   @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async getCreditNotes(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('invoiceId') invoiceId?: string
+    @Query('invoiceId') invoiceId?: string,
+    @Query('branchId') branchId?: string
   ) {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const notes = await this.refundsService.getCreditNotes(user.activeTenantId, invoiceId);
+    const notes = await this.refundsService.getCreditNotes(
+      user.activeTenantId,
+      invoiceId,
+      extractUserBranchScope(user),
+      branchId
+    );
     return {
       success: true,
       data: notes,
@@ -68,6 +76,7 @@ export class BillingCommonController {
 
   @Patch('settings/tax')
   @RequireRoles('OWNER', 'MANAGER')
+  @RequireAllBranches()
   async updateTaxSettings(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: any
@@ -79,7 +88,8 @@ export class BillingCommonController {
     const updated = await this.taxSettingsService.updateTaxSettings(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -92,12 +102,18 @@ export class BillingCommonController {
   @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async getDailySummary(
     @CurrentUser() user: AuthenticatedUser,
-    @Query('date') date?: string
+    @Query('date') date?: string,
+    @Query('branchId') branchId?: string
   ) {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const summary = await this.collectionsSummaryService.getDailySummary(user.activeTenantId, date);
+    const summary = await this.collectionsSummaryService.getDailySummary(
+      user.activeTenantId,
+      date,
+      extractUserBranchScope(user),
+      branchId
+    );
     return {
       success: true,
       data: summary,

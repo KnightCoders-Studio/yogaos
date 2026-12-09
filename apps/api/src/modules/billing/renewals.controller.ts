@@ -14,11 +14,13 @@ import {
 import { RenewalsService } from './renewals.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('billing/renewals')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class RenewalsController {
   constructor(private readonly renewalsService: RenewalsService) {}
 
@@ -34,7 +36,8 @@ export class RenewalsController {
     const validated = UpcomingRenewalsQuerySchema.parse(query);
     const result = await this.renewalsService.getUpcomingRenewals(
       user.activeTenantId,
-      validated
+      validated,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -56,7 +59,8 @@ export class RenewalsController {
     const result = await this.renewalsService.renewMembership(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

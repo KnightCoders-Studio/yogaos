@@ -20,11 +20,13 @@ import {
 import { PlansService } from './plans.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('memberships/plans')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class PlansController {
   constructor(private readonly plansService: PlansService) {}
 
@@ -38,7 +40,11 @@ export class PlansController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = MembershipPlanListQuerySchema.parse(query);
-    const plans = await this.plansService.getPlans(user.activeTenantId, validated);
+    const plans = await this.plansService.getPlans(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: plans,
@@ -55,7 +61,11 @@ export class PlansController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const plan = await this.plansService.getPlan(user.activeTenantId, id);
+    const plan = await this.plansService.getPlan(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: plan,
@@ -73,7 +83,12 @@ export class PlansController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = CreateMembershipPlanSchema.parse(body);
-    const plan = await this.plansService.createPlan(user.activeTenantId, validated, user.id);
+    const plan = await this.plansService.createPlan(
+      user.activeTenantId,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: plan,
@@ -92,7 +107,13 @@ export class PlansController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = UpdateMembershipPlanSchema.parse(body);
-    const plan = await this.plansService.updatePlan(user.activeTenantId, id, validated, user.id);
+    const plan = await this.plansService.updatePlan(
+      user.activeTenantId,
+      id,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: plan,
@@ -109,7 +130,12 @@ export class PlansController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const result = await this.plansService.archivePlan(user.activeTenantId, id, user.id);
+    const result = await this.plansService.archivePlan(
+      user.activeTenantId,
+      id,
+      user.id,
+      extractUserBranchScope(user)
+    );
     return {
       ...result,
       timestamp: new Date().toISOString(),

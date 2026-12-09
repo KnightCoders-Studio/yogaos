@@ -27,14 +27,16 @@ import { Permissions } from '@yogaos/permissions';
 import { PayrollService } from './payroll.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import {
   RequireRoles,
   RequirePermission,
 } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('payroll')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class PayrollController {
   constructor(private readonly payrollService: PayrollService) {}
 
@@ -43,7 +45,8 @@ export class PayrollController {
   async getOverview(
     @CurrentUser() user: AuthenticatedUser,
     @Query('periodStart') periodStart?: string,
-    @Query('periodEnd') periodEnd?: string
+    @Query('periodEnd') periodEnd?: string,
+    @Query('branchId') branchId?: string
   ) {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
@@ -51,7 +54,9 @@ export class PayrollController {
     const data = await this.payrollService.getOverview(
       user.activeTenantId,
       periodStart,
-      periodEnd
+      periodEnd,
+      extractUserBranchScope(user),
+      branchId
     );
     return {
       success: true,
@@ -66,7 +71,11 @@ export class PayrollController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const data = await this.payrollService.getMyPayroll(user.activeTenantId, user.id);
+    const data = await this.payrollService.getMyPayroll(
+      user.activeTenantId,
+      user.id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data,
@@ -89,7 +98,8 @@ export class PayrollController {
       user.activeTenantId,
       instructorId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -112,7 +122,8 @@ export class PayrollController {
     const payout = await this.payrollService.createTeacherPayout(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -137,7 +148,8 @@ export class PayrollController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -160,7 +172,8 @@ export class PayrollController {
     const invoice = await this.payrollService.createStudentFeeChallan(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -183,7 +196,8 @@ export class PayrollController {
     const receipt = await this.payrollService.collectStudentFee(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

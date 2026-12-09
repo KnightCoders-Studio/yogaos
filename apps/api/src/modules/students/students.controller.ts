@@ -30,14 +30,16 @@ import { Permissions } from '@yogaos/permissions';
 import { StudentsService } from './students.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import {
   RequirePermission,
   RequireAnyPermission,
 } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('students')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
 
@@ -59,6 +61,7 @@ export class StudentsController {
     const result = await this.studentsService.getStudents(user.activeTenantId, validated, {
       role: user.activeRole,
       effectivePermissions: user.effectivePermissions,
+      branchScope: extractUserBranchScope(user),
     });
     return {
       success: true,
@@ -86,7 +89,8 @@ export class StudentsController {
       id,
       user.activeRole || 'RECEPTIONIST',
       user.id,
-      user.effectivePermissions
+      user.effectivePermissions,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -114,7 +118,8 @@ export class StudentsController {
       {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
-      }
+      },
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -138,7 +143,8 @@ export class StudentsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -164,7 +170,8 @@ export class StudentsController {
       id,
       validated,
       user.id,
-      { ip: req.ip }
+      { ip: req.ip },
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -193,7 +200,8 @@ export class StudentsController {
       {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
-      }
+      },
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -210,7 +218,11 @@ export class StudentsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const timeline = await this.studentsService.getStudentTimeline(user.activeTenantId, id);
+    const timeline = await this.studentsService.getStudentTimeline(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: timeline,
@@ -226,7 +238,11 @@ export class StudentsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const tracking = await this.studentsService.getStudentTracking(user.activeTenantId, id);
+    const tracking = await this.studentsService.getStudentTracking(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: tracking,
@@ -249,7 +265,8 @@ export class StudentsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

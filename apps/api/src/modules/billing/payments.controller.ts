@@ -17,14 +17,16 @@ import { Permissions } from '@yogaos/permissions';
 import { PaymentsService } from './payments.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import {
   RequirePermission,
   RequireAnyPermission,
 } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('billing/payments')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
@@ -38,7 +40,11 @@ export class PaymentsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = PaymentListQuerySchema.parse(query);
-    const payments = await this.paymentsService.getPayments(user.activeTenantId, validated);
+    const payments = await this.paymentsService.getPayments(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: payments,
@@ -55,7 +61,11 @@ export class PaymentsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const payment = await this.paymentsService.getPayment(user.activeTenantId, id);
+    const payment = await this.paymentsService.getPayment(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: payment,
@@ -72,7 +82,11 @@ export class PaymentsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const payments = await this.paymentsService.getStudentPayments(user.activeTenantId, studentId);
+    const payments = await this.paymentsService.getStudentPayments(
+      user.activeTenantId,
+      studentId,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: payments,
@@ -93,7 +107,8 @@ export class PaymentsController {
     const payment = await this.paymentsService.recordPayment(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

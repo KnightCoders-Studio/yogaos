@@ -114,6 +114,7 @@ export type CreateBillingReminderInput = z.infer<typeof CreateBillingReminderSch
 
 export const BillingReminderQuerySchema = z.object({
   studentId: z.string().uuid().optional(),
+  branchId: z.string().uuid().optional(),
   studentMembershipId: z.string().uuid().optional(),
   invoiceId: z.string().uuid().optional(),
   reminderType: ReminderTypeEnum.optional(),
@@ -195,6 +196,7 @@ export type ReconcilePaymentInput = z.infer<typeof ReconcilePaymentSchema>;
 export const ReconciliationQuerySchema = z.object({
   status: ReconciliationStatusEnum.optional(),
   provider: PaymentGatewayProviderEnum.optional(),
+  branchId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).default(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
 });

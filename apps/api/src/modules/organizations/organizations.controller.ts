@@ -73,6 +73,8 @@ export class OrganizationsController {
         currentCustomRoleId: user.customRoleId ?? null,
         currentCustomRoleName: user.customRoleName ?? null,
         effectivePermissions: user.effectivePermissions ?? [],
+        allBranches: user.activeRole === 'OWNER' ? true : user.allBranches ?? true,
+        allowedBranchIds: user.allowedBranchIds ?? [],
       },
       timestamp: new Date().toISOString(),
     };

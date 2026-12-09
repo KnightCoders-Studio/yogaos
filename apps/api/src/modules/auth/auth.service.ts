@@ -105,6 +105,7 @@ export class AuthService {
           include: {
             organization: true,
             customRole: true,
+            branchAccesses: { select: { branchId: true } },
           },
         },
       },
@@ -201,7 +202,11 @@ export class AuthService {
       include: {
         memberships: {
           where: { status: 'ACTIVE' },
-          include: { organization: true, customRole: true },
+          include: {
+            organization: true,
+            customRole: true,
+            branchAccesses: { select: { branchId: true } },
+          },
         },
       },
     });
@@ -383,9 +388,15 @@ export class AuthService {
     role: string;
     customRoleId?: string | null;
     customRole?: { name: string; permissions: string[] } | null;
+    allBranches?: boolean;
+    branchAccesses?: Array<{ branchId: string }>;
     status: string;
     organization: { name: string; slug: string };
   }): MembershipSummary {
+    const allBranches = membership.role === 'OWNER' ? true : membership.allBranches ?? true;
+    const allowedBranchIds = allBranches
+      ? []
+      : (membership.branchAccesses?.map((b) => b.branchId) ?? []);
     return {
       id: membership.id,
       tenantId: membership.tenantId,
@@ -398,6 +409,8 @@ export class AuthService {
         role: membership.role as UserRoleType,
         customRolePermissions: membership.customRole?.permissions ?? null,
       }),
+      allBranches,
+      allowedBranchIds,
       status: membership.status as any,
     };
   }
