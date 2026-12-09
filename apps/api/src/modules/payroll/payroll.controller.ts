@@ -23,10 +23,14 @@ import {
   CollectStudentFeeRequest,
   CollectStudentFeeSchema,
 } from '@yogaos/contracts';
+import { Permissions } from '@yogaos/permissions';
 import { PayrollService } from './payroll.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
-import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import {
+  RequireRoles,
+  RequirePermission,
+} from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 
 @Controller('payroll')
@@ -35,7 +39,7 @@ export class PayrollController {
   constructor(private readonly payrollService: PayrollService) {}
 
   @Get('overview')
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequirePermission(Permissions.PAYROLL_VIEW)
   async getOverview(
     @CurrentUser() user: AuthenticatedUser,
     @Query('periodStart') periodStart?: string,
@@ -57,7 +61,7 @@ export class PayrollController {
   }
 
   @Get('my-payouts')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST')
   async getMyPayouts(@CurrentUser() user: AuthenticatedUser) {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
@@ -71,7 +75,7 @@ export class PayrollController {
   }
 
   @Patch('teachers/:instructorId/compensation')
-  @RequireRoles('OWNER', 'MANAGER')
+  @RequirePermission(Permissions.PAYROLL_MANAGE)
   async updateTeacherCompensation(
     @CurrentUser() user: AuthenticatedUser,
     @Param('instructorId') instructorId: string,
@@ -96,7 +100,7 @@ export class PayrollController {
 
   @Post('teachers/payouts')
   @HttpCode(HttpStatus.CREATED)
-  @RequireRoles('OWNER', 'MANAGER')
+  @RequirePermission(Permissions.PAYROLL_MANAGE)
   async createTeacherPayout(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateTeacherPayoutRequest
@@ -119,7 +123,7 @@ export class PayrollController {
 
   @Post('teachers/payouts/:id/pay')
   @HttpCode(HttpStatus.OK)
-  @RequireRoles('OWNER', 'MANAGER')
+  @RequirePermission(Permissions.PAYROLL_MANAGE)
   async markPayoutPaid(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -144,7 +148,7 @@ export class PayrollController {
 
   @Post('students/fee-challan')
   @HttpCode(HttpStatus.CREATED)
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequirePermission(Permissions.BILLING_RECORD_PAYMENT)
   async createFeeChallan(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateStudentFeeChallanRequest
@@ -167,7 +171,7 @@ export class PayrollController {
 
   @Post('students/collect')
   @HttpCode(HttpStatus.CREATED)
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequirePermission(Permissions.BILLING_RECORD_PAYMENT)
   async collectStudentFee(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CollectStudentFeeRequest

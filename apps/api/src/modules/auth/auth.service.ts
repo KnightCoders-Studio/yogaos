@@ -16,6 +16,7 @@ import {
   ForgotPasswordRequest,
   ResetPasswordRequest,
 } from '@yogaos/contracts';
+import { resolveEffectivePermissions, UserRoleType } from '@yogaos/permissions';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 
@@ -103,6 +104,7 @@ export class AuthService {
           where: { status: 'ACTIVE' },
           include: {
             organization: true,
+            customRole: true,
           },
         },
       },
@@ -199,7 +201,7 @@ export class AuthService {
       include: {
         memberships: {
           where: { status: 'ACTIVE' },
-          include: { organization: true },
+          include: { organization: true, customRole: true },
         },
       },
     });
@@ -361,6 +363,7 @@ export class AuthService {
     avatarUrl?: string | null;
     isEmailVerified: boolean;
     isPhoneVerified: boolean;
+    isSuperAdmin?: boolean;
   }): UserProfile {
     return {
       id: user.id,
@@ -370,6 +373,7 @@ export class AuthService {
       avatarUrl: user.avatarUrl || null,
       isEmailVerified: user.isEmailVerified,
       isPhoneVerified: user.isPhoneVerified,
+      isSuperAdmin: user.isSuperAdmin ?? false,
     };
   }
 
@@ -377,6 +381,8 @@ export class AuthService {
     id: string;
     tenantId: string;
     role: string;
+    customRoleId?: string | null;
+    customRole?: { name: string; permissions: string[] } | null;
     status: string;
     organization: { name: string; slug: string };
   }): MembershipSummary {
@@ -386,6 +392,12 @@ export class AuthService {
       organizationName: membership.organization.name,
       organizationSlug: membership.organization.slug,
       role: membership.role as any,
+      customRoleId: membership.customRoleId ?? null,
+      customRoleName: membership.customRole?.name ?? null,
+      effectivePermissions: resolveEffectivePermissions({
+        role: membership.role as UserRoleType,
+        customRolePermissions: membership.customRole?.permissions ?? null,
+      }),
       status: membership.status as any,
     };
   }

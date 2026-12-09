@@ -14,6 +14,9 @@ import {
   InviteMemberRequest,
   ProvisionMemberRequest,
   UpdateMemberStatusRequest,
+  CreateTenantRoleRequest,
+  UpdateTenantRoleRequest,
+  TenantRoleDetails,
   PublicStudioInfo,
   PublicTrialInquiryRequest,
   CreateBranchRequest,
@@ -319,7 +322,7 @@ export class ApiClient {
     });
   }
 
-  async acceptInvite(token: string): Promise<{ tenantId: string; role: string }> {
+  async acceptInvite(token: string): Promise<{ tenantId: string; role: string; customRoleId?: string | null }> {
     return this.request('/organizations/members/accept-invite', {
       method: 'POST',
       body: JSON.stringify({ token }),
@@ -335,6 +338,38 @@ export class ApiClient {
 
   async removeMember(memberId: string): Promise<void> {
     return this.request(`/organizations/members/${memberId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getPermissionCatalog(): Promise<{
+    catalog: Array<{ key: string; group: string; label: string; description: string; sensitive?: boolean }>;
+    defaultRolePermissions: Record<string, string[]>;
+    callerPermissions: string[];
+  }> {
+    return this.request('/organizations/roles/permissions');
+  }
+
+  async listTenantRoles(): Promise<TenantRoleDetails[]> {
+    return this.request<TenantRoleDetails[]>('/organizations/roles');
+  }
+
+  async createTenantRole(data: CreateTenantRoleRequest): Promise<TenantRoleDetails> {
+    return this.request<TenantRoleDetails>('/organizations/roles', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateTenantRole(roleId: string, data: UpdateTenantRoleRequest): Promise<TenantRoleDetails> {
+    return this.request<TenantRoleDetails>(`/organizations/roles/${roleId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteTenantRole(roleId: string): Promise<void> {
+    return this.request(`/organizations/roles/${roleId}`, {
       method: 'DELETE',
     });
   }

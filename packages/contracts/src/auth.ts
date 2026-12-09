@@ -1,7 +1,23 @@
 import { z } from 'zod';
 
-export const UserRoleSchema = z.enum(['OWNER', 'MANAGER', 'INSTRUCTOR', 'RECEPTIONIST']);
+export const UserRoleSchema = z.enum([
+  'OWNER',
+  'MANAGER',
+  'INSTRUCTOR',
+  'RECEPTIONIST',
+  'THERAPIST',
+  'ACCOUNTANT',
+]);
 export type UserRole = z.infer<typeof UserRoleSchema>;
+
+export const BaseCustomRoleSchema = z.enum([
+  'MANAGER',
+  'INSTRUCTOR',
+  'RECEPTIONIST',
+  'THERAPIST',
+  'ACCOUNTANT',
+]);
+export type BaseCustomRole = z.infer<typeof BaseCustomRoleSchema>;
 
 export const MemberStatusSchema = z.enum(['INVITED', 'ACTIVE', 'SUSPENDED']);
 export type MemberStatus = z.infer<typeof MemberStatusSchema>;
@@ -28,6 +44,7 @@ export const UserProfileSchema = z.object({
   avatarUrl: z.string().nullable().optional(),
   isEmailVerified: z.boolean(),
   isPhoneVerified: z.boolean(),
+  isSuperAdmin: z.boolean().optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
@@ -37,6 +54,9 @@ export const MembershipSummarySchema = z.object({
   organizationName: z.string(),
   organizationSlug: z.string(),
   role: UserRoleSchema,
+  customRoleId: z.string().uuid().nullable().optional(),
+  customRoleName: z.string().nullable().optional(),
+  effectivePermissions: z.array(z.string()).optional(),
   status: MemberStatusSchema,
 });
 export type MembershipSummary = z.infer<typeof MembershipSummarySchema>;

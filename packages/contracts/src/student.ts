@@ -107,7 +107,7 @@ export const StudentSummarySchema = z.object({
   mobilePhone: z.string(),
   email: z.string().nullable(),
   status: StudentStatusEnum,
-  hasHealthAlert: z.boolean(),
+  hasHealthAlert: z.boolean().optional(),
   cautionBadge: z.string().optional(), // Non-clinical caution badge for front desk
   createdAt: z.string(),
 });
@@ -130,9 +130,9 @@ export const StudentDetailsSchema = z.object({
   status: StudentStatusEnum,
   billingAddress: z.record(z.any()).optional().nullable(),
   billingStateCode: z.string().nullable(),
-  hasHealthAlert: z.boolean(),
+  hasHealthAlert: z.boolean().optional(),
   cautionBadge: z.string().optional(),
-  healthDisclaimer: StudentHealthDisclaimerDetailsSchema.optional().nullable(), // Null for RECEPTIONIST
+  healthDisclaimer: StudentHealthDisclaimerDetailsSchema.optional().nullable(), // Null for RECEPTIONIST / omitted for ACCOUNTANT
   consents: z.array(StudentConsentDetailsSchema).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

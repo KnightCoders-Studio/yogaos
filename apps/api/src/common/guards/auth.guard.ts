@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { FastifyRequest } from 'fastify';
 import { prisma } from '@yogaos/database';
+import { resolveEffectivePermissions, UserRoleType } from '@yogaos/permissions';
 import { CryptoService } from '../services/crypto.service.js';
 import { TenantContextService } from '../context/tenant-context.js';
 import { AuthenticatedUser } from '../decorators/current-user.decorator.js';
@@ -52,6 +53,9 @@ export class AuthGuard implements CanActivate {
               where: {
                 status: 'ACTIVE',
               },
+              include: {
+                customRole: true,
+              },
             },
           },
         },
@@ -86,13 +90,24 @@ export class AuthGuard implements CanActivate {
       activeTenantId = activeMembership.tenantId;
     }
 
+    const effectivePermissions = activeMembership
+      ? resolveEffectivePermissions({
+          role: activeMembership.role as UserRoleType,
+          customRolePermissions: activeMembership.customRole?.permissions ?? null,
+        })
+      : [];
+
     const authenticatedUser: AuthenticatedUser = {
       id: session.user.id,
       email: session.user.email,
       fullName: session.user.fullName,
       phone: session.user.phone,
+      isSuperAdmin: session.user.isSuperAdmin,
       activeTenantId: activeMembership?.tenantId || null,
       activeRole: activeMembership?.role || null,
+      customRoleId: activeMembership?.customRoleId || null,
+      customRoleName: activeMembership?.customRole?.name || null,
+      effectivePermissions,
       sessionId: session.id,
     };
 
@@ -104,6 +119,9 @@ export class AuthGuard implements CanActivate {
         userId: session.user.id,
         tenantId: activeMembership?.tenantId,
         userRole: activeMembership?.role,
+        customRoleId: activeMembership?.customRoleId || null,
+        effectivePermissions,
+        isSuperAdmin: session.user.isSuperAdmin,
         sessionId: session.id,
       },
       () => {}

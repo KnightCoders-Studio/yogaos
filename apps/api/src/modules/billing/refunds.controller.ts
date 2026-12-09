@@ -11,10 +11,14 @@ import {
   ProcessRefundSchema,
   RefundListQuerySchema,
 } from '@yogaos/contracts';
+import { Permissions } from '@yogaos/permissions';
 import { RefundsService } from './refunds.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
-import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import {
+  RequirePermission,
+  RequireAnyPermission,
+} from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 
 @Controller('billing/refunds')
@@ -23,7 +27,7 @@ export class RefundsController {
   constructor(private readonly refundsService: RefundsService) {}
 
   @Post()
-  @RequireRoles('OWNER', 'MANAGER')
+  @RequirePermission(Permissions.BILLING_ISSUE_REFUND)
   async processRefund(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: any
@@ -45,7 +49,7 @@ export class RefundsController {
   }
 
   @Get()
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: any

@@ -10,12 +10,16 @@ import {
 import {
   UpdateOrganizationTaxSettingsSchema,
 } from '@yogaos/contracts';
+import { Permissions } from '@yogaos/permissions';
 import { TaxSettingsService } from './tax-settings.service.js';
 import { CollectionsSummaryService } from './collections-summary.service.js';
 import { RefundsService } from './refunds.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
-import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import {
+  RequireRoles,
+  RequireAnyPermission,
+} from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 
 @Controller('billing')
@@ -28,7 +32,7 @@ export class BillingCommonController {
   ) {}
 
   @Get('credit-notes')
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async getCreditNotes(
     @CurrentUser() user: AuthenticatedUser,
     @Query('invoiceId') invoiceId?: string
@@ -45,7 +49,11 @@ export class BillingCommonController {
   }
 
   @Get('settings/tax')
-  @RequireRoles('OWNER', 'MANAGER')
+  @RequireAnyPermission(
+    Permissions.ORG_MANAGE,
+    Permissions.BILLING_VIEW_FINANCIALS,
+    Permissions.BILLING_EXPORT_REPORTS
+  )
   async getTaxSettings(@CurrentUser() user: AuthenticatedUser) {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
@@ -81,7 +89,7 @@ export class BillingCommonController {
   }
 
   @Get('summary/daily')
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
   async getDailySummary(
     @CurrentUser() user: AuthenticatedUser,
     @Query('date') date?: string

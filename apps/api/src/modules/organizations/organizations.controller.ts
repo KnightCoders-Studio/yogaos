@@ -70,6 +70,9 @@ export class OrganizationsController {
       data: {
         ...org,
         currentUserRole: user.activeRole,
+        currentCustomRoleId: user.customRoleId ?? null,
+        currentCustomRoleName: user.customRoleName ?? null,
+        effectivePermissions: user.effectivePermissions ?? [],
       },
       timestamp: new Date().toISOString(),
     };

@@ -18,6 +18,7 @@ import {
   CreateStudentNoteRequest,
   StudentTrackingResponse,
 } from '@yogaos/contracts';
+import { Permissions, hasPermission } from '@yogaos/permissions';
 import { computeStudentTracking } from './student-tracking.util.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
@@ -31,7 +32,8 @@ export class StudentsService {
 
   async getStudents(
     tenantId: string,
-    query: StudentListQuery = { page: 1, limit: 20 }
+    query: StudentListQuery = { page: 1, limit: 20 },
+    callerContext?: { role?: string | null; effectivePermissions?: readonly string[] }
   ): Promise<{ students: StudentSummary[]; total: number; page: number; limit: number }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
@@ -74,6 +76,13 @@ export class StudentsService {
       }),
     ]);
 
+    const omitHealthAlert =
+      callerContext?.role === 'ACCOUNTANT' ||
+      (!!callerContext?.effectivePermissions &&
+        !callerContext.effectivePermissions.includes(Permissions.STUDENT_HEALTH_VIEW) &&
+        !callerContext.effectivePermissions.includes(Permissions.BOOKING_CREATE) &&
+        !callerContext.effectivePermissions.includes(Permissions.ATTENDANCE_CHECK_IN));
+
     const mapped: StudentSummary[] = students.map((s) => ({
       id: s.id,
       tenantId: s.tenantId,
@@ -83,8 +92,12 @@ export class StudentsService {
       mobilePhone: s.mobilePhone,
       email: s.email,
       status: s.status as any,
-      hasHealthAlert: s.hasHealthAlert,
-      cautionBadge: s.hasHealthAlert ? 'Physical Restriction Flagged' : undefined,
+      ...(omitHealthAlert
+        ? {}
+        : {
+            hasHealthAlert: s.hasHealthAlert,
+            cautionBadge: s.hasHealthAlert ? 'Physical Restriction Flagged' : undefined,
+          }),
       createdAt: s.createdAt.toISOString(),
     }));
 
@@ -100,7 +113,8 @@ export class StudentsService {
     tenantId: string,
     studentId: string,
     callerRole: string,
-    callerUserId: string
+    callerUserId: string,
+    callerPermissions?: readonly string[]
   ): Promise<StudentDetails> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
@@ -119,17 +133,30 @@ export class StudentsService {
       throw new NotFoundException('Student not found');
     }
 
-    // Role-based privacy redaction
-    const isFrontDesk = callerRole === 'RECEPTIONIST';
+    // Role & permission-based privacy redaction:
+    // ACCOUNTANT (and strictly billing-only callers) must NEVER receive health flags or disclaimers.
+    const isAccountant = callerRole === 'ACCOUNTANT';
+    const omitHealthCompletely =
+      isAccountant ||
+      (!!callerPermissions &&
+        !callerPermissions.includes(Permissions.STUDENT_HEALTH_VIEW) &&
+        callerRole !== 'RECEPTIONIST' &&
+        !callerPermissions.includes(Permissions.BOOKING_CREATE) &&
+        !callerPermissions.includes(Permissions.ATTENDANCE_CHECK_IN));
+
+    const canViewHealth =
+      !isAccountant &&
+      (callerPermissions
+        ? callerPermissions.includes(Permissions.STUDENT_HEALTH_VIEW)
+        : hasPermission(callerRole as any, Permissions.STUDENT_HEALTH_VIEW));
+
     let healthDisclaimerDetails: any = null;
 
     if (student.healthDisclaimer) {
-      if (isFrontDesk) {
-        // Front desk sees only non-clinical caution badge. Detailed text is completely stripped.
+      if (!canViewHealth) {
         healthDisclaimerDetails = null;
       } else {
-        // Authorized roles: OWNER, MANAGER, INSTRUCTOR
-        // Decrypt sensitive narrative
+        // Authorized roles/permissions holding STUDENT_HEALTH_VIEW: OWNER, MANAGER, INSTRUCTOR, THERAPIST, or granted custom role
         try {
           const decryptedNotes = this.crypto.decryptAesGcm(
             student.healthDisclaimer.healthNotesCiphertext,
@@ -187,8 +214,12 @@ export class StudentsService {
       status: student.status as any,
       billingAddress: student.billingAddress as any,
       billingStateCode: student.billingStateCode,
-      hasHealthAlert: student.hasHealthAlert,
-      cautionBadge: student.hasHealthAlert ? 'Physical Restriction Flagged' : undefined,
+      ...(omitHealthCompletely
+        ? {}
+        : {
+            hasHealthAlert: student.hasHealthAlert,
+            cautionBadge: student.hasHealthAlert ? 'Physical Restriction Flagged' : undefined,
+          }),
       healthDisclaimer: healthDisclaimerDetails,
       consents: student.consents.map((c) => ({
         id: c.id,
