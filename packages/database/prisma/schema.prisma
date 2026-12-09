@@ -1009,6 +1009,7 @@ model TaxInvoice {
   @@unique([tenantId, invoiceNumber])
   @@index([tenantId, studentId, status])
   @@index([tenantId, issueDate])
+  @@index([tenantId, membershipPlanId])
 }
 
 model InvoiceLineItem {
