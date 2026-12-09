@@ -11,7 +11,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
 const logger = getLogger('Bootstrap');
 
-export function resolveTrustProxy(raw?: string): boolean | number | string | string[] {
+export function resolveTrustProxy(raw?: string): boolean | string | string[] {
   if (!raw) {
     return false;
   }
@@ -21,10 +21,6 @@ export function resolveTrustProxy(raw?: string): boolean | number | string | str
   }
   if (trimmed.toLowerCase() === 'true') {
     return true;
-  }
-  const asNumber = Number(trimmed);
-  if (!Number.isNaN(asNumber) && Number.isInteger(asNumber) && asNumber >= 0) {
-    return asNumber;
   }
   if (trimmed.includes(',')) {
     return trimmed

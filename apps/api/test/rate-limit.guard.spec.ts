@@ -126,8 +126,9 @@ describe('RateLimitGuard (Redis sliding window + fallback)', () => {
 
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
     expect(warnSpy).toHaveBeenCalledTimes(1);
-    await expect(guard.canActivate(ctx)).resolves.toBe(true);
-    await expect(guard.canActivate(ctx)).rejects.toThrow(HttpException);
+    // Subsequent calls within the 15s circuit-breaker cooldown use synchronous memory fallback
+    expect(guard.canActivate(ctx)).toBe(true);
+    expect(() => guard.canActivate(ctx)).toThrow(HttpException);
     expect(headers['Retry-After']).toBeDefined();
   });
 

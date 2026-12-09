@@ -52,6 +52,7 @@ describe('RateLimitGuard Real Redis Integration Tests (Lua Sliding Window)', () 
     });
 
     try {
+      probe.on('error', () => undefined);
       await probe.connect();
       const pong = await probe.ping();
       if (pong === 'PONG') {
