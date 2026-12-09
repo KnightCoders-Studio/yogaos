@@ -5,6 +5,10 @@ import {
   UpdateOrganizationTaxSettingsRequest,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertAllBranchesAccess,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class TaxSettingsService {
@@ -36,8 +40,10 @@ export class TaxSettingsService {
   async updateTaxSettings(
     tenantId: string,
     data: UpdateOrganizationTaxSettingsRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<OrganizationTaxSettings> {
+    assertAllBranchesAccess(branchScope, 'Updating studio tax settings');
     const org = await prisma.organization.findUnique({
       where: { id: tenantId },
     });

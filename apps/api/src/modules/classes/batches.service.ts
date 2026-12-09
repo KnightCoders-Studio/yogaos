@@ -16,6 +16,11 @@ import { ConflictValidationService } from './conflict-validation.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { parseLocalTimeToUtc, getUtcSessionDate } from './timezone.util.js';
 import { autoEnrollNewBatchSessionsForMemberships } from '../student-plans/course-enrollment.helper.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class BatchesService {
@@ -26,7 +31,8 @@ export class BatchesService {
 
   async getBatches(
     tenantId: string,
-    query: BatchListQuery = { page: 1, limit: 50 }
+    query: BatchListQuery = { page: 1, limit: 50 },
+    branchScope?: BranchScopeContext
   ): Promise<{ batches: BatchDetails[]; total: number; page: number; limit: number }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 50));
@@ -35,9 +41,8 @@ export class BatchesService {
     const where: any = {
       tenantId,
       deletedAt: null,
+      ...applyBranchFilter('branchId', query.branchId, branchScope),
     };
-
-    if (query.branchId) where.branchId = query.branchId;
     if (query.classTypeId) where.classTypeId = query.classTypeId;
     if (query.instructorId) where.instructorId = query.instructorId;
     if (query.status) where.status = query.status as BatchStatus;
@@ -106,7 +111,11 @@ export class BatchesService {
     };
   }
 
-  async getBatch(tenantId: string, id: string): Promise<BatchDetails> {
+  async getBatch(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext
+  ): Promise<BatchDetails> {
     const b = await prisma.classBatch.findUnique({
       where: { id },
       include: {
@@ -121,6 +130,8 @@ export class BatchesService {
     if (!b || b.tenantId !== tenantId || b.deletedAt) {
       throw new NotFoundException('Batch not found');
     }
+
+    assertBranchAllowed(b.branchId, branchScope);
 
     return {
       id: b.id,
@@ -157,8 +168,10 @@ export class BatchesService {
   async createBatch(
     tenantId: string,
     data: CreateBatchRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<BatchDetails> {
+    assertBranchAllowed(data.branchId, branchScope);
     // 1. Validate start and end times
     if (data.startTime >= data.endTime) {
       throw new BadRequestException('Start time must be strictly before end time.');
@@ -241,6 +254,7 @@ export class BatchesService {
 
     await this.audit.log({
       tenantId,
+      branchId: batch.branchId,
       userId,
       action: 'BATCH_CREATE',
       resourceType: 'ClassBatch',
@@ -255,14 +269,15 @@ export class BatchesService {
       await this.generateBatchSessionsInternal(tenantId, batch.id, targetUpToDate);
     }
 
-    return this.getBatch(tenantId, batch.id);
+    return this.getBatch(tenantId, batch.id, branchScope);
   }
 
   async updateBatch(
     tenantId: string,
     id: string,
     data: UpdateBatchRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<BatchDetails> {
     const batch = await prisma.classBatch.findUnique({
       where: { id },
@@ -270,6 +285,11 @@ export class BatchesService {
 
     if (!batch || batch.tenantId !== tenantId || batch.deletedAt) {
       throw new NotFoundException('Batch not found');
+    }
+
+    assertBranchAllowed(batch.branchId, branchScope);
+    if (data.branchId) {
+      assertBranchAllowed(data.branchId, branchScope);
     }
 
     const targetRoomId = data.roomId || batch.roomId;
@@ -341,6 +361,7 @@ export class BatchesService {
 
     await this.audit.log({
       tenantId,
+      branchId: updated.branchId,
       userId,
       action: 'BATCH_UPDATE',
       resourceType: 'ClassBatch',
@@ -348,10 +369,15 @@ export class BatchesService {
       details: data,
     });
 
-    return this.getBatch(tenantId, id);
+    return this.getBatch(tenantId, id, branchScope);
   }
 
-  async archiveBatch(tenantId: string, id: string, userId: string): Promise<void> {
+  async archiveBatch(
+    tenantId: string,
+    id: string,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<void> {
     const batch = await prisma.classBatch.findUnique({
       where: { id },
     });
@@ -359,6 +385,8 @@ export class BatchesService {
     if (!batch || batch.tenantId !== tenantId || batch.deletedAt) {
       throw new NotFoundException('Batch not found');
     }
+
+    assertBranchAllowed(batch.branchId, branchScope);
 
     // Set batch status to ARCHIVED and cancel future SCHEDULED sessions
     await prisma.$transaction(async (tx) => {
@@ -494,13 +522,24 @@ export class BatchesService {
     tenantId: string,
     batchId: string,
     upToDateStr: string,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<{ generatedCount: number; message: string }> {
+    const batch = await prisma.classBatch.findUnique({
+      where: { id: batchId },
+      select: { tenantId: true, branchId: true, deletedAt: true },
+    });
+    if (!batch || batch.tenantId !== tenantId || batch.deletedAt) {
+      throw new NotFoundException('Batch not found');
+    }
+    assertBranchAllowed(batch.branchId, branchScope);
+
     const upToDate = new Date(upToDateStr);
     const result = await this.generateBatchSessionsInternal(tenantId, batchId, upToDate);
 
     await this.audit.log({
       tenantId,
+      branchId: batch.branchId,
       userId,
       action: 'SESSIONS_GENERATED',
       resourceType: 'ClassBatch',

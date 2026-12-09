@@ -43,6 +43,8 @@ export default function StudioSettingsPage() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<UserRole>('INSTRUCTOR');
   const [inviteCustomRoleId, setInviteCustomRoleId] = useState<string>('');
+  const [inviteAllBranches, setInviteAllBranches] = useState(true);
+  const [inviteBranchIds, setInviteBranchIds] = useState<string[]>([]);
   const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
 
   // Direct Teacher/Staff Provisioning modal state
@@ -53,7 +55,15 @@ export default function StudioSettingsPage() {
   const [provPassword, setProvPassword] = useState('');
   const [provRole, setProvRole] = useState<UserRole>('INSTRUCTOR');
   const [provCustomRoleId, setProvCustomRoleId] = useState<string>('');
+  const [provAllBranches, setProvAllBranches] = useState(true);
+  const [provBranchIds, setProvBranchIds] = useState<string[]>([]);
   const [provSubmitting, setProvSubmitting] = useState(false);
+
+  // Member Branch Access modal state
+  const [branchModalMember, setBranchModalMember] = useState<OrganizationMemberDetails | null>(null);
+  const [memberAllBranches, setMemberAllBranches] = useState(true);
+  const [memberBranchIds, setMemberBranchIds] = useState<string[]>([]);
+  const [memberBranchSaving, setMemberBranchSaving] = useState(false);
 
   // Custom Role modal state
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -220,20 +230,33 @@ export default function StudioSettingsPage() {
     }
   };
 
+  const toggleBranchSelection = (branchId: string, selected: string[], setter: (ids: string[]) => void) => {
+    setter(selected.includes(branchId) ? selected.filter((id) => id !== branchId) : [...selected, branchId]);
+  };
+
   const handleInviteStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       setError(null);
       setGeneratedInviteLink(null);
+      const isOwner = inviteRole === 'OWNER';
+      if (!isOwner && !inviteAllBranches && inviteBranchIds.length === 0) {
+        setError('Select at least one branch or enable All Branches access.');
+        return;
+      }
       const res = await client.inviteMember({
         email: inviteEmail.trim(),
         role: inviteRole,
-        customRoleId: inviteRole === 'OWNER' ? null : inviteCustomRoleId || null,
+        customRoleId: isOwner ? null : inviteCustomRoleId || null,
+        allBranches: isOwner ? true : inviteAllBranches,
+        allowedBranchIds: isOwner || inviteAllBranches ? [] : inviteBranchIds,
       });
       const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
       setGeneratedInviteLink(`${origin}/accept-invite?token=${res.inviteToken}`);
       setInviteEmail('');
       setInviteCustomRoleId('');
+      setInviteAllBranches(true);
+      setInviteBranchIds([]);
       setMessage(`Invitation created for ${inviteEmail.trim()} (${inviteRole}). Share the invite link below.`);
     } catch (err: any) {
       setError(err.message || 'Failed to send invitation');
@@ -245,13 +268,21 @@ export default function StudioSettingsPage() {
     try {
       setProvSubmitting(true);
       setError(null);
+      const isOwner = provRole === 'OWNER';
+      if (!isOwner && !provAllBranches && provBranchIds.length === 0) {
+        setError('Select at least one branch or enable All Branches access.');
+        setProvSubmitting(false);
+        return;
+      }
       await client.provisionMember({
         fullName: provFullName.trim(),
         email: provEmail.trim(),
         phone: provPhone.trim() || undefined,
         password: provPassword,
         role: provRole,
-        customRoleId: provRole === 'OWNER' ? null : provCustomRoleId || null,
+        customRoleId: isOwner ? null : provCustomRoleId || null,
+        allBranches: isOwner ? true : provAllBranches,
+        allowedBranchIds: isOwner || provAllBranches ? [] : provBranchIds,
       });
       setMessage(
         `${provRole} account created for ${provFullName.trim()} (${provEmail.trim()}). They can now log in immediately at /login.`
@@ -263,11 +294,47 @@ export default function StudioSettingsPage() {
       setProvPassword('');
       setProvRole('INSTRUCTOR');
       setProvCustomRoleId('');
+      setProvAllBranches(true);
+      setProvBranchIds([]);
       loadData();
     } catch (err: any) {
       setError(err.message || 'Failed to create teacher/staff account');
     } finally {
       setProvSubmitting(false);
+    }
+  };
+
+  const openBranchModal = (member: OrganizationMemberDetails) => {
+    setError(null);
+    setBranchModalMember(member);
+    setMemberAllBranches(member.role === 'OWNER' ? true : member.allBranches !== false);
+    setMemberBranchIds(member.allowedBranchIds ? [...member.allowedBranchIds] : []);
+  };
+
+  const handleSaveMemberBranches = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!branchModalMember) return;
+    const isOwner = branchModalMember.role === 'OWNER';
+    if (!isOwner && !memberAllBranches && memberBranchIds.length === 0) {
+      setError('Select at least one branch or enable All Branches access.');
+      return;
+    }
+    try {
+      setMemberBranchSaving(true);
+      setError(null);
+      await client.updateMemberStatus(branchModalMember.id, {
+        status: branchModalMember.status,
+        role: branchModalMember.role,
+        allBranches: isOwner ? true : memberAllBranches,
+        allowedBranchIds: isOwner || memberAllBranches ? [] : memberBranchIds,
+      });
+      setMessage(`Updated branch access for ${branchModalMember.user.fullName}`);
+      setBranchModalMember(null);
+      loadData(true);
+    } catch (err: any) {
+      setError(err.message || 'Failed to update branch access');
+    } finally {
+      setMemberBranchSaving(false);
     }
   };
 
@@ -730,6 +797,13 @@ export default function StudioSettingsPage() {
                           {m.customRoleName && (
                             <Badge variant="outline">{m.customRoleName}</Badge>
                           )}
+                          <Badge variant={m.role === 'OWNER' || m.allBranches !== false ? 'success' : 'outline'}>
+                            {m.role === 'OWNER' || m.allBranches !== false
+                              ? 'All Branches'
+                              : (m.allowedBranchIds || [])
+                                  .map((id) => branches.find((b) => b.id === id)?.name || 'Branch')
+                                  .join(', ') || 'Scoped'}
+                          </Badge>
                           {m.userId === user?.id && (
                             <Badge variant="outline">You</Badge>
                           )}
@@ -765,6 +839,16 @@ export default function StudioSettingsPage() {
                             ))}
                           </select>
                         )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={m.role === 'OWNER'}
+                          onClick={() => openBranchModal(m)}
+                          title={m.role === 'OWNER' ? 'Owners always have access to all branches' : 'Manage branch scope'}
+                          className="h-7 px-2 text-xs"
+                        >
+                          Branches
+                        </Button>
                         {m.userId !== user?.id && (
                           <>
                             <Button
@@ -962,6 +1046,32 @@ export default function StudioSettingsPage() {
                     className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
                   />
                 </div>
+                {provRole !== 'OWNER' && branches.length > 0 && (
+                  <div className="col-span-2 rounded border border-stone-200 p-2.5 space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={provAllBranches}
+                        onChange={(e) => setProvAllBranches(e.target.checked)}
+                      />
+                      All Branches Access
+                    </label>
+                    {!provAllBranches && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                        {branches.map((b) => (
+                          <label key={b.id} className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={provBranchIds.includes(b.id)}
+                              onChange={() => toggleBranchSelection(b.id, provBranchIds, setProvBranchIds)}
+                            />
+                            {b.name}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-3">
                 <Button type="button" variant="outline" size="sm" onClick={() => setShowProvisionModal(false)}>
@@ -1032,6 +1142,32 @@ export default function StudioSettingsPage() {
                   </select>
                 </div>
               )}
+              {inviteRole !== 'OWNER' && branches.length > 0 && (
+                <div className="rounded border border-stone-200 p-2.5 space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={inviteAllBranches}
+                      onChange={(e) => setInviteAllBranches(e.target.checked)}
+                    />
+                    All Branches Access
+                  </label>
+                  {!inviteAllBranches && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-1">
+                      {branches.map((b) => (
+                        <label key={b.id} className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={inviteBranchIds.includes(b.id)}
+                            onChange={() => toggleBranchSelection(b.id, inviteBranchIds, setInviteBranchIds)}
+                          />
+                          {b.name}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {generatedInviteLink && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs space-y-1.5">
                   <p className="font-semibold text-emerald-900">Invite Link Ready (Share with staff):</p>
@@ -1050,6 +1186,77 @@ export default function StudioSettingsPage() {
                 </Button>
                 <Button type="submit" variant="primary" size="sm">
                   Create Invite
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Member Branch Access Modal */}
+      {branchModalMember && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-stone-900">
+            <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100 mb-1">
+              Branch Access — {branchModalMember.user.fullName}
+            </h2>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mb-4">
+              Choose whether this staff member can access all studio branches or only specific locations.
+            </p>
+            <form onSubmit={handleSaveMemberBranches} className="space-y-3">
+              <div className="space-y-2 rounded border border-stone-200 dark:border-stone-700 p-3">
+                <label className="flex items-center gap-2 text-sm font-medium text-stone-800 dark:text-stone-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={branchModalMember.role === 'OWNER'}
+                    checked={branchModalMember.role === 'OWNER' || memberAllBranches}
+                    onChange={(e) => setMemberAllBranches(e.target.checked)}
+                  />
+                  All Branches (Full studio access)
+                </label>
+                {branchModalMember.role !== 'OWNER' && !memberAllBranches && (
+                  <div className="space-y-1.5 pt-2 border-t border-stone-200 dark:border-stone-700">
+                    <p className="text-xs font-medium text-stone-600 dark:text-stone-400">
+                      Allowed Branches *
+                    </p>
+                    {branches.length === 0 ? (
+                      <p className="text-xs text-stone-500">No branches configured yet.</p>
+                    ) : (
+                      branches.map((b) => (
+                        <label
+                          key={b.id}
+                          className="flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={memberBranchIds.includes(b.id)}
+                            onChange={() =>
+                              toggleBranchSelection(b.id, memberBranchIds, setMemberBranchIds)
+                            }
+                          />
+                          {b.name}
+                        </label>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setBranchModalMember(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={memberBranchSaving || branchModalMember.role === 'OWNER'}
+                >
+                  {memberBranchSaving ? 'Saving...' : 'Save Branch Access'}
                 </Button>
               </div>
             </form>

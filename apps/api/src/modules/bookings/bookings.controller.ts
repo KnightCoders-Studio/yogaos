@@ -28,11 +28,13 @@ import { WaitlistService } from './waitlist.service.js';
 import { AttendanceService } from './attendance.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('bookings')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class BookingsController {
   constructor(
     private readonly bookingsService: BookingsService,
@@ -50,7 +52,11 @@ export class BookingsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = BookingListQuerySchema.parse(query);
-    const result = await this.bookingsService.getBookings(user.activeTenantId, validated);
+    const result = await this.bookingsService.getBookings(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: result,
@@ -67,7 +73,11 @@ export class BookingsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const bookings = await this.bookingsService.getStudentBookings(user.activeTenantId, studentId);
+    const bookings = await this.bookingsService.getStudentBookings(
+      user.activeTenantId,
+      studentId,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: bookings,
@@ -84,7 +94,11 @@ export class BookingsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const roster = await this.attendanceService.getSessionRoster(user.activeTenantId, sessionId);
+    const roster = await this.attendanceService.getSessionRoster(
+      user.activeTenantId,
+      sessionId,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: roster,
@@ -101,7 +115,11 @@ export class BookingsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const booking = await this.bookingsService.getBooking(user.activeTenantId, id);
+    const booking = await this.bookingsService.getBooking(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: booking,
@@ -123,7 +141,9 @@ export class BookingsController {
     const created = await this.bookingsService.createBooking(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      undefined,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -148,7 +168,8 @@ export class BookingsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -171,7 +192,8 @@ export class BookingsController {
     const entry = await this.waitlistService.joinWaitlist(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -190,7 +212,12 @@ export class BookingsController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    await this.waitlistService.cancelWaitlist(user.activeTenantId, id, user.id);
+    await this.waitlistService.cancelWaitlist(
+      user.activeTenantId,
+      id,
+      user.id,
+      extractUserBranchScope(user)
+    );
   }
 
   @Post('waitlist/:id/promote')
@@ -206,7 +233,8 @@ export class BookingsController {
     const booking = await this.waitlistService.promoteWaitlistEntry(
       user.activeTenantId,
       id,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -231,7 +259,8 @@ export class BookingsController {
       user.activeTenantId,
       id,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -256,7 +285,8 @@ export class BookingsController {
       user.activeTenantId,
       id,
       user.id,
-      validated
+      validated,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -278,7 +308,8 @@ export class BookingsController {
     const result = await this.attendanceService.completeSessionAttendance(
       user.activeTenantId,
       sessionId,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -300,7 +331,8 @@ export class BookingsController {
     const result = await this.attendanceService.finalizeMissedAttendance(
       user.activeTenantId,
       sessionId,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

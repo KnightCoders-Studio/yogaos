@@ -15,11 +15,13 @@ import {
 import { RemindersService } from './reminders.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('billing/reminders')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class RemindersController {
   constructor(private readonly remindersService: RemindersService) {}
 
@@ -35,7 +37,8 @@ export class RemindersController {
     const validated = BillingReminderQuerySchema.parse(query);
     const result = await this.remindersService.getReminders(
       user.activeTenantId,
-      validated
+      validated,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -57,7 +60,8 @@ export class RemindersController {
     const result = await this.remindersService.createReminder(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -78,7 +82,8 @@ export class RemindersController {
     const result = await this.remindersService.dispatchReminder(
       user.activeTenantId,
       id,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -99,7 +104,8 @@ export class RemindersController {
     const result = await this.remindersService.retryReminder(
       user.activeTenantId,
       id,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -115,7 +121,8 @@ export class RemindersController {
       throw new BadRequestException('No active organization context selected');
     }
     const result = await this.remindersService.scanAndGenerateReminders(
-      user.activeTenantId
+      user.activeTenantId,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

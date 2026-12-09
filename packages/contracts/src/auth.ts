@@ -57,6 +57,8 @@ export const MembershipSummarySchema = z.object({
   customRoleId: z.string().uuid().nullable().optional(),
   customRoleName: z.string().nullable().optional(),
   effectivePermissions: z.array(z.string()).optional(),
+  allBranches: z.boolean().optional(),
+  allowedBranchIds: z.array(z.string().uuid()).optional(),
   status: MemberStatusSchema,
 });
 export type MembershipSummary = z.infer<typeof MembershipSummarySchema>;

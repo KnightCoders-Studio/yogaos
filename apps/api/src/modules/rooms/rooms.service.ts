@@ -11,18 +11,25 @@ import {
   RoomDetails,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class RoomsService {
   constructor(private readonly audit: AuditService) {}
 
-  async getRooms(tenantId: string, branchId?: string): Promise<RoomDetails[]> {
+  async getRooms(
+    tenantId: string,
+    branchId?: string,
+    branchScope?: BranchScopeContext
+  ): Promise<RoomDetails[]> {
     const whereClause: any = {
       tenantId,
+      ...applyBranchFilter('branchId', branchId, branchScope),
     };
-    if (branchId) {
-      whereClause.branchId = branchId;
-    }
 
     const rooms = await prisma.room.findMany({
       where: whereClause,
@@ -48,7 +55,11 @@ export class RoomsService {
     }));
   }
 
-  async getRoom(tenantId: string, roomId: string): Promise<RoomDetails> {
+  async getRoom(
+    tenantId: string,
+    roomId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<RoomDetails> {
     const room = await prisma.room.findUnique({
       where: { id: roomId },
       include: {
@@ -61,6 +72,8 @@ export class RoomsService {
     if (!room || room.tenantId !== tenantId) {
       throw new NotFoundException('Room not found');
     }
+
+    assertBranchAllowed(room.branchId, branchScope);
 
     return {
       id: room.id,
@@ -79,8 +92,10 @@ export class RoomsService {
   async createRoom(
     tenantId: string,
     data: CreateRoomRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<RoomDetails> {
+    assertBranchAllowed(data.branchId, branchScope);
     // 1. Validate branch exists and belongs to THIS tenant (Cross-tenant branch prevention)
     const branch = await prisma.branch.findUnique({
       where: { id: data.branchId },
@@ -113,6 +128,7 @@ export class RoomsService {
 
     await this.audit.log({
       tenantId,
+      branchId: room.branchId,
       userId,
       action: 'ROOM_CREATE',
       resourceType: 'Room',
@@ -138,7 +154,8 @@ export class RoomsService {
     tenantId: string,
     roomId: string,
     data: UpdateRoomRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<RoomDetails> {
     const room = await prisma.room.findUnique({
       where: { id: roomId },
@@ -147,6 +164,8 @@ export class RoomsService {
     if (!room || room.tenantId !== tenantId) {
       throw new NotFoundException('Room not found');
     }
+
+    assertBranchAllowed(room.branchId, branchScope);
 
     if (data.maxMatCapacity !== undefined && data.maxMatCapacity < 1) {
       throw new BadRequestException('Room capacity must be at least 1 mat');
@@ -169,6 +188,7 @@ export class RoomsService {
 
     await this.audit.log({
       tenantId,
+      branchId: room.branchId,
       userId,
       action: 'ROOM_UPDATE',
       resourceType: 'Room',
@@ -190,7 +210,12 @@ export class RoomsService {
     };
   }
 
-  async deleteRoom(tenantId: string, roomId: string, userId: string): Promise<void> {
+  async deleteRoom(
+    tenantId: string,
+    roomId: string,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<void> {
     const room = await prisma.room.findUnique({
       where: { id: roomId },
     });
@@ -199,12 +224,15 @@ export class RoomsService {
       throw new NotFoundException('Room not found');
     }
 
+    assertBranchAllowed(room.branchId, branchScope);
+
     await prisma.room.delete({
       where: { id: roomId },
     });
 
     await this.audit.log({
       tenantId,
+      branchId: room.branchId,
       userId,
       action: 'ROOM_DELETE',
       resourceType: 'Room',

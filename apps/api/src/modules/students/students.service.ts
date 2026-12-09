@@ -22,6 +22,11 @@ import { Permissions, hasPermission } from '@yogaos/permissions';
 import { computeStudentTracking } from './student-tracking.util.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class StudentsService {
@@ -33,7 +38,11 @@ export class StudentsService {
   async getStudents(
     tenantId: string,
     query: StudentListQuery = { page: 1, limit: 20 },
-    callerContext?: { role?: string | null; effectivePermissions?: readonly string[] }
+    callerContext?: {
+      role?: string | null;
+      effectivePermissions?: readonly string[];
+      branchScope?: BranchScopeContext;
+    }
   ): Promise<{ students: StudentSummary[]; total: number; page: number; limit: number }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
@@ -44,7 +53,29 @@ export class StudentsService {
       deletedAt: null,
     };
 
-    if (query.branchId) {
+    const scope = resolveEffectiveBranchScope(callerContext?.branchScope);
+    if (!scope.allBranches) {
+      if (query.branchId) {
+        assertBranchAllowed(query.branchId, scope);
+        where.homeBranchId = query.branchId;
+      } else {
+        where.AND = [
+          {
+            OR: [
+              { homeBranchId: { in: scope.allowedBranchIds } },
+              {
+                bookings: {
+                  some: {
+                    session: { branchId: { in: scope.allowedBranchIds } },
+                    status: { not: 'CANCELLED' },
+                  },
+                },
+              },
+            ],
+          },
+        ];
+      }
+    } else if (query.branchId) {
       where.homeBranchId = query.branchId;
     }
 
@@ -114,7 +145,8 @@ export class StudentsService {
     studentId: string,
     callerRole: string,
     callerUserId: string,
-    callerPermissions?: readonly string[]
+    callerPermissions?: readonly string[],
+    branchScope?: BranchScopeContext
   ): Promise<StudentDetails> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
@@ -132,6 +164,8 @@ export class StudentsService {
     if (!student || student.tenantId !== tenantId || student.deletedAt) {
       throw new NotFoundException('Student not found');
     }
+
+    assertBranchAllowed(student.homeBranchId, branchScope);
 
     // Role & permission-based privacy redaction:
     // ACCOUNTANT (and strictly billing-only callers) must NEVER receive health flags or disclaimers.
@@ -238,8 +272,10 @@ export class StudentsService {
     tenantId: string,
     data: CreateStudentRequest,
     callerUserId: string,
-    meta: { ip?: string; userAgent?: string } = {}
+    meta: { ip?: string; userAgent?: string } = {},
+    branchScope?: BranchScopeContext
   ): Promise<StudentDetails> {
+    assertBranchAllowed(data.homeBranchId, branchScope);
     // 1. Validate branch exists in this tenant
     const branch = await prisma.branch.findUnique({
       where: { id: data.homeBranchId },
@@ -351,6 +387,7 @@ export class StudentsService {
 
     await this.audit.log({
       tenantId,
+      branchId: student.homeBranchId,
       userId: callerUserId,
       action: 'STUDENT_REGISTER',
       resourceType: 'Student',
@@ -360,14 +397,15 @@ export class StudentsService {
       details: { fullName: student.fullName, homeBranchId: student.homeBranchId },
     });
 
-    return this.getStudent(tenantId, student.id, 'OWNER', callerUserId);
+    return this.getStudent(tenantId, student.id, 'OWNER', callerUserId, undefined, branchScope);
   }
 
   async updateStudent(
     tenantId: string,
     studentId: string,
     data: UpdateStudentRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentDetails> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
@@ -377,7 +415,9 @@ export class StudentsService {
       throw new NotFoundException('Student not found');
     }
 
+    assertBranchAllowed(student.homeBranchId, branchScope);
     if (data.homeBranchId && data.homeBranchId !== student.homeBranchId) {
+      assertBranchAllowed(data.homeBranchId, branchScope);
       const branch = await prisma.branch.findUnique({
         where: { id: data.homeBranchId },
       });
@@ -450,6 +490,7 @@ export class StudentsService {
 
     await this.audit.log({
       tenantId,
+      branchId: updated.homeBranchId,
       userId: callerUserId,
       action: 'STUDENT_UPDATE',
       resourceType: 'Student',
@@ -457,7 +498,7 @@ export class StudentsService {
       details: data,
     });
 
-    return this.getStudent(tenantId, studentId, 'OWNER', callerUserId);
+    return this.getStudent(tenantId, studentId, 'OWNER', callerUserId, undefined, branchScope);
   }
 
   async updateStudentHealth(
@@ -465,7 +506,8 @@ export class StudentsService {
     studentId: string,
     data: StudentHealthDisclaimerInput,
     callerUserId: string,
-    meta: { ip?: string } = {}
+    meta: { ip?: string } = {},
+    branchScope?: BranchScopeContext
   ): Promise<void> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
@@ -474,6 +516,8 @@ export class StudentsService {
     if (!student || student.tenantId !== tenantId || student.deletedAt) {
       throw new NotFoundException('Student not found');
     }
+
+    assertBranchAllowed(student.homeBranchId, branchScope);
 
     const encrypted = this.crypto.encryptAesGcm(data.healthNotes, tenantId);
 
@@ -526,6 +570,7 @@ export class StudentsService {
     // Audit without logging sensitive health text
     await this.audit.log({
       tenantId,
+      branchId: student.homeBranchId,
       userId: callerUserId,
       action: 'STUDENT_HEALTH_UPDATED',
       resourceType: 'StudentHealthDisclaimer',
@@ -539,7 +584,8 @@ export class StudentsService {
     studentId: string,
     data: StudentConsentInput,
     callerUserId?: string,
-    meta: { ip?: string; userAgent?: string } = {}
+    meta: { ip?: string; userAgent?: string } = {},
+    branchScope?: BranchScopeContext
   ): Promise<void> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
@@ -548,6 +594,8 @@ export class StudentsService {
     if (!student || student.tenantId !== tenantId || student.deletedAt) {
       throw new NotFoundException('Student not found');
     }
+
+    assertBranchAllowed(student.homeBranchId, branchScope);
 
     await prisma.$transaction(async (tx) => {
       await tx.studentConsent.create({
@@ -578,7 +626,8 @@ export class StudentsService {
 
   async getStudentTimeline(
     tenantId: string,
-    studentId: string
+    studentId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentActivityDetails[]> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
@@ -587,6 +636,8 @@ export class StudentsService {
     if (!student || student.tenantId !== tenantId || student.deletedAt) {
       throw new NotFoundException('Student not found');
     }
+
+    assertBranchAllowed(student.homeBranchId, branchScope);
 
     const activities = await prisma.studentActivity.findMany({
       where: { tenantId, studentId },
@@ -613,7 +664,8 @@ export class StudentsService {
     tenantId: string,
     studentId: string,
     data: CreateStudentNoteRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentActivityDetails> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
@@ -622,6 +674,8 @@ export class StudentsService {
     if (!student || student.tenantId !== tenantId || student.deletedAt) {
       throw new NotFoundException('Student not found');
     }
+
+    assertBranchAllowed(student.homeBranchId, branchScope);
 
     const activity = await prisma.studentActivity.create({
       data: {
@@ -652,16 +706,19 @@ export class StudentsService {
 
   async getStudentTracking(
     tenantId: string,
-    studentId: string
+    studentId: string,
+    branchScope?: BranchScopeContext
   ): Promise<StudentTrackingResponse> {
     const student = await prisma.student.findUnique({
       where: { id: studentId },
-      select: { id: true, tenantId: true, fullName: true, deletedAt: true },
+      select: { id: true, tenantId: true, homeBranchId: true, fullName: true, deletedAt: true },
     });
 
     if (!student || student.tenantId !== tenantId || student.deletedAt) {
       throw new NotFoundException('Student not found');
     }
+
+    assertBranchAllowed(student.homeBranchId, branchScope);
 
     const bookings = await prisma.booking.findMany({
       where: { tenantId, studentId },

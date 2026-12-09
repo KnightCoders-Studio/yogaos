@@ -245,13 +245,16 @@ model OrganizationMember {
   role         UserRole     @default(INSTRUCTOR)
   customRoleId String?
   status       MemberStatus @default(ACTIVE)
+  allBranches  Boolean      @default(true)
+  /// @deprecated Use allBranches + branchAccesses
   branchScope  Json?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  customRole   TenantRole?  @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+  organization   Organization               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user           User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customRole     TenantRole?                @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+  branchAccesses OrganizationMemberBranch[]
 
   @@unique([tenantId, userId])
   @@index([tenantId, role])
@@ -260,18 +263,33 @@ model OrganizationMember {
   @@index([userId])
 }
 
+model OrganizationMemberBranch {
+  id        String   @id @default(uuid())
+  memberId  String
+  branchId  String
+  createdAt DateTime @default(now())
+
+  member OrganizationMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  branch Branch             @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, branchId])
+  @@index([branchId])
+}
+
 model Invitation {
-  id              String           @id @default(uuid())
-  tenantId        String
-  email           String
-  role            UserRole         @default(INSTRUCTOR)
-  customRoleId    String?
-  tokenHash       String           @unique
-  status          InvitationStatus @default(PENDING)
-  invitedByUserId String
-  expiresAt       DateTime
-  acceptedAt      DateTime?
-  createdAt       DateTime         @default(now())
+  id               String           @id @default(uuid())
+  tenantId         String
+  email            String
+  role             UserRole         @default(INSTRUCTOR)
+  customRoleId     String?
+  allBranches      Boolean          @default(true)
+  allowedBranchIds String[]         @default([])
+  tokenHash        String           @unique
+  status           InvitationStatus @default(PENDING)
+  invitedByUserId  String
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  createdAt        DateTime         @default(now())
 
   organization  Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   invitedByUser User         @relation("InvitedByUser", fields: [invitedByUserId], references: [id], onDelete: Cascade)
@@ -286,6 +304,7 @@ model Invitation {
 model AuditLog {
   id           String   @id @default(uuid())
   tenantId     String?
+  branchId     String?
   userId       String?
   action       String
   resourceType String
@@ -296,9 +315,11 @@ model AuditLog {
   createdAt    DateTime @default(now())
 
   organization Organization? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch       Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
   user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, createdAt])
+  @@index([tenantId, branchId, createdAt])
   @@index([userId])
   @@index([action])
 }
@@ -337,6 +358,8 @@ model Branch {
   studentMemberships StudentMembership[]
   invoices           TaxInvoice[]
   payments           PaymentTransaction[]
+  memberAccesses     OrganizationMemberBranch[]
+  auditLogs          AuditLog[]
 
   @@unique([tenantId, slug])
   @@index([tenantId, stateCode])

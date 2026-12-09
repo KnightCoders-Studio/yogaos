@@ -14,6 +14,12 @@ import {
   BillingReminderQuery,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  applyBranchFilter,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class RemindersService {
@@ -22,7 +28,8 @@ export class RemindersService {
   async createReminder(
     tenantId: string,
     data: CreateBillingReminderInput,
-    userId?: string
+    userId?: string,
+    branchScope?: BranchScopeContext
   ) {
     const student = await prisma.student.findFirst({
       where: { id: data.studentId, tenantId, deletedAt: null },
@@ -31,6 +38,8 @@ export class RemindersService {
     if (!student) {
       throw new NotFoundException(`Student ${data.studentId} not found`);
     }
+
+    assertBranchAllowed(student.homeBranchId, branchScope);
 
     let recipient = data.recipient;
     if (!recipient) {
@@ -96,6 +105,7 @@ export class RemindersService {
     if (userId) {
       await this.audit.log({
         tenantId,
+        branchId: student.homeBranchId ?? undefined,
         userId,
         action: 'BILLING_REMINDER_CREATED',
         resourceType: 'BILLING_REMINDER',
@@ -110,7 +120,7 @@ export class RemindersService {
 
     // If scheduled for now, auto-dispatch
     if (scheduledFor <= new Date()) {
-      return this.dispatchReminder(tenantId, reminder.id, userId);
+      return this.dispatchReminder(tenantId, reminder.id, userId, branchScope);
     }
 
     return reminder;
@@ -119,7 +129,8 @@ export class RemindersService {
   async dispatchReminder(
     tenantId: string,
     reminderId: string,
-    userId?: string
+    userId?: string,
+    branchScope?: BranchScopeContext
   ) {
     const reminder = await prisma.billingReminder.findFirst({
       where: { id: reminderId, tenantId },
@@ -129,6 +140,8 @@ export class RemindersService {
     if (!reminder) {
       throw new NotFoundException(`Reminder ${reminderId} not found`);
     }
+
+    assertBranchAllowed(reminder.student?.homeBranchId, branchScope);
 
     if (reminder.status === NotificationDeliveryStatus.DELIVERED) {
       return reminder;
@@ -157,6 +170,7 @@ export class RemindersService {
     if (userId) {
       await this.audit.log({
         tenantId,
+        branchId: reminder.student?.homeBranchId ?? undefined,
         userId,
         action: 'BILLING_REMINDER_DISPATCHED',
         resourceType: 'BILLING_REMINDER',
@@ -175,15 +189,19 @@ export class RemindersService {
   async retryReminder(
     tenantId: string,
     reminderId: string,
-    userId?: string
+    userId?: string,
+    branchScope?: BranchScopeContext
   ) {
     const reminder = await prisma.billingReminder.findFirst({
       where: { id: reminderId, tenantId },
+      include: { student: { select: { homeBranchId: true } } },
     });
 
     if (!reminder) {
       throw new NotFoundException(`Reminder ${reminderId} not found`);
     }
+
+    assertBranchAllowed(reminder.student?.homeBranchId, branchScope);
 
     const currentMeta = (reminder.metadata as Record<string, any>) || {};
     const retryCount = (currentMeta.retryCount || 0) + 1;
@@ -207,6 +225,7 @@ export class RemindersService {
     if (userId) {
       await this.audit.log({
         tenantId,
+        branchId: reminder.student?.homeBranchId ?? undefined,
         userId,
         action: 'BILLING_REMINDER_RETRIED',
         resourceType: 'BILLING_REMINDER',
@@ -218,11 +237,23 @@ export class RemindersService {
       });
     }
 
-    return this.dispatchReminder(tenantId, reminder.id, userId);
+    return this.dispatchReminder(tenantId, reminder.id, userId, branchScope);
   }
 
-  async getReminders(tenantId: string, query: BillingReminderQuery) {
+  async getReminders(
+    tenantId: string,
+    query: BillingReminderQuery,
+    branchScope?: BranchScopeContext
+  ) {
+    const scope = resolveEffectiveBranchScope(branchScope);
     const where: any = { tenantId };
+
+    if (!scope.allBranches || query.branchId) {
+      where.student = {
+        deletedAt: null,
+        ...applyBranchFilter('homeBranchId', query.branchId, scope),
+      };
+    }
 
     if (query.studentId) where.studentId = query.studentId;
     if (query.studentMembershipId) where.studentMembershipId = query.studentMembershipId;
@@ -279,7 +310,10 @@ export class RemindersService {
     };
   }
 
-  async scanAndGenerateReminders(tenantId: string) {
+  async scanAndGenerateReminders(
+    tenantId: string,
+    branchScope?: BranchScopeContext
+  ) {
     const now = new Date();
     const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const results: any[] = [];
@@ -291,6 +325,7 @@ export class RemindersService {
         deletedAt: null,
         status: 'ACTIVE',
         expiryDate: { gte: now, lte: in7Days },
+        ...applyBranchFilter('homeBranchId', undefined, branchScope),
       },
       include: {
         student: true,
@@ -302,14 +337,19 @@ export class RemindersService {
         (new Date(m.expiryDate).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
       );
       try {
-        const created = await this.createReminder(tenantId, {
-          studentId: m.studentId,
-          studentMembershipId: m.id,
-          reminderType: 'EXPIRY_APPROACHING',
-          channel: 'EMAIL',
-          subject: `Your yoga membership expires in ${daysLeft} days!`,
-          messageBody: `Namaste ${m.student.fullName}, your membership (${m.planNameSnapshot}) will expire in ${daysLeft} days on ${new Date(m.expiryDate).toLocaleDateString()}. Renew today to keep your practice uninterrupted.`,
-        });
+        const created = await this.createReminder(
+          tenantId,
+          {
+            studentId: m.studentId,
+            studentMembershipId: m.id,
+            reminderType: 'EXPIRY_APPROACHING',
+            channel: 'EMAIL',
+            subject: `Your yoga membership expires in ${daysLeft} days!`,
+            messageBody: `Namaste ${m.student.fullName}, your membership (${m.planNameSnapshot}) will expire in ${daysLeft} days on ${new Date(m.expiryDate).toLocaleDateString()}. Renew today to keep your practice uninterrupted.`,
+          },
+          undefined,
+          branchScope
+        );
         results.push(created);
       } catch (err: any) {
         // Ignored or deduplicated
@@ -323,6 +363,7 @@ export class RemindersService {
         status: { in: ['ISSUED', 'PARTIALLY_PAID'] },
         balanceDue: { gt: 0 },
         dueDate: { lt: now },
+        ...applyBranchFilter('branchId', undefined, branchScope),
       },
       include: {
         student: true,
@@ -331,14 +372,19 @@ export class RemindersService {
 
     for (const inv of overdueInvoices) {
       try {
-        const created = await this.createReminder(tenantId, {
-          studentId: inv.studentId,
-          invoiceId: inv.id,
-          reminderType: 'INVOICE_OVERDUE',
-          channel: 'EMAIL',
-          subject: `Payment Reminder: Invoice ${inv.invoiceNumber} is overdue`,
-          messageBody: `Namaste ${inv.customerName}, payment for invoice ${inv.invoiceNumber} (amount due: ₹${inv.balanceDue}) was due on ${inv.dueDate ? new Date(inv.dueDate).toLocaleDateString() : 'recently'}. Please complete payment at your earliest convenience.`,
-        });
+        const created = await this.createReminder(
+          tenantId,
+          {
+            studentId: inv.studentId,
+            invoiceId: inv.id,
+            reminderType: 'INVOICE_OVERDUE',
+            channel: 'EMAIL',
+            subject: `Payment Reminder: Invoice ${inv.invoiceNumber} is overdue`,
+            messageBody: `Namaste ${inv.customerName}, payment for invoice ${inv.invoiceNumber} (amount due: ₹${inv.balanceDue}) was due on ${inv.dueDate ? new Date(inv.dueDate).toLocaleDateString() : 'recently'}. Please complete payment at your earliest convenience.`,
+          },
+          undefined,
+          branchScope
+        );
         results.push(created);
       } catch (err: any) {
         // Ignored or deduplicated

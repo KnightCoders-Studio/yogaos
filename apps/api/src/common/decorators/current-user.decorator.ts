@@ -13,6 +13,8 @@ export interface AuthenticatedUser {
   customRoleId?: string | null;
   customRoleName?: string | null;
   effectivePermissions?: PermissionType[];
+  allBranches?: boolean;
+  allowedBranchIds?: string[];
   sessionId: string;
 }
 

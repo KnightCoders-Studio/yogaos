@@ -32,6 +32,8 @@ export const InviteMemberRequestSchema = z.object({
   email: z.string().email(),
   role: UserRoleSchema,
   customRoleId: z.string().uuid().optional().nullable(),
+  allBranches: z.boolean().optional(),
+  allowedBranchIds: z.array(z.string().uuid()).optional(),
   branchScope: z.array(z.string()).optional(),
 });
 export type InviteMemberRequest = z.infer<typeof InviteMemberRequestSchema>;
@@ -43,6 +45,8 @@ export const ProvisionMemberRequestSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
   role: UserRoleSchema.default('INSTRUCTOR'),
   customRoleId: z.string().uuid().optional().nullable(),
+  allBranches: z.boolean().optional().default(true),
+  allowedBranchIds: z.array(z.string().uuid()).optional(),
 });
 export type ProvisionMemberRequest = z.input<typeof ProvisionMemberRequestSchema>;
 
@@ -60,6 +64,9 @@ export const OrganizationMemberDetailsSchema = z.object({
   customRoleName: z.string().nullable().optional(),
   effectivePermissions: z.array(z.string()).optional(),
   status: MemberStatusSchema,
+  allBranches: z.boolean().optional(),
+  allowedBranchIds: z.array(z.string().uuid()).optional(),
+  /** @deprecated Use allBranches and allowedBranchIds */
   branchScope: z.any().optional(),
   user: UserProfileSchema,
   createdAt: z.string(),
@@ -70,8 +77,19 @@ export const UpdateMemberStatusRequestSchema = z.object({
   status: MemberStatusSchema.optional(),
   role: UserRoleSchema.optional(),
   customRoleId: z.string().uuid().nullable().optional(),
+  allBranches: z.boolean().optional(),
+  allowedBranchIds: z.array(z.string().uuid()).optional(),
 });
 export type UpdateMemberStatusRequest = z.infer<typeof UpdateMemberStatusRequestSchema>;
+
+export const AuditLogListQuerySchema = z.object({
+  branchId: z.string().uuid().optional(),
+  action: z.string().optional(),
+  resourceType: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type AuditLogListQuery = z.input<typeof AuditLogListQuerySchema>;
 
 export const CreateTenantRoleRequestSchema = z.object({
   name: z.string().min(2, 'Role name must be at least 2 characters').max(60),

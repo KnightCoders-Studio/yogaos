@@ -14,6 +14,11 @@ import {
   LeadDetails,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class LeadsService {
@@ -21,7 +26,8 @@ export class LeadsService {
 
   async getLeads(
     tenantId: string,
-    query: LeadListQuery = { page: 1, limit: 20 }
+    query: LeadListQuery = { page: 1, limit: 20 },
+    branchScope?: BranchScopeContext
   ): Promise<{ leads: LeadDetails[]; total: number; page: number; limit: number }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(100, Math.max(1, query.limit || 20));
@@ -29,11 +35,8 @@ export class LeadsService {
 
     const where: any = {
       tenantId,
+      ...applyBranchFilter('branchId', query.branchId, branchScope, false),
     };
-
-    if (query.branchId) {
-      where.branchId = query.branchId;
-    }
 
     if (query.status) {
       where.status = query.status as LeadStatus;
@@ -93,7 +96,11 @@ export class LeadsService {
     };
   }
 
-  async getLead(tenantId: string, leadId: string): Promise<LeadDetails> {
+  async getLead(
+    tenantId: string,
+    leadId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<LeadDetails> {
     const lead = await prisma.lead.findUnique({
       where: { id: leadId },
       include: {
@@ -104,6 +111,8 @@ export class LeadsService {
     if (!lead || lead.tenantId !== tenantId) {
       throw new NotFoundException('Lead not found');
     }
+
+    assertBranchAllowed(lead.branchId, branchScope, false);
 
     return {
       id: lead.id,
@@ -127,8 +136,10 @@ export class LeadsService {
   async createLead(
     tenantId: string,
     data: CreateLeadRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ): Promise<LeadDetails> {
+    assertBranchAllowed(data.branchId ?? null, branchScope, false);
     if (data.branchId) {
       const branch = await prisma.branch.findUnique({
         where: { id: data.branchId },
@@ -158,6 +169,7 @@ export class LeadsService {
 
     await this.audit.log({
       tenantId,
+      branchId: lead.branchId,
       userId: callerUserId,
       action: 'LEAD_CREATE',
       resourceType: 'Lead',
@@ -188,7 +200,8 @@ export class LeadsService {
     tenantId: string,
     leadId: string,
     data: UpdateLeadRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ): Promise<LeadDetails> {
     const lead = await prisma.lead.findUnique({
       where: { id: leadId },
@@ -196,6 +209,11 @@ export class LeadsService {
 
     if (!lead || lead.tenantId !== tenantId) {
       throw new NotFoundException('Lead not found');
+    }
+
+    assertBranchAllowed(lead.branchId, branchScope, false);
+    if (data.branchId !== undefined) {
+      assertBranchAllowed(data.branchId, branchScope, false);
     }
 
     if (data.branchId && data.branchId !== lead.branchId) {
@@ -227,6 +245,7 @@ export class LeadsService {
 
     await this.audit.log({
       tenantId,
+      branchId: updated.branchId,
       userId: callerUserId,
       action: 'LEAD_UPDATE',
       resourceType: 'Lead',
@@ -257,7 +276,8 @@ export class LeadsService {
     tenantId: string,
     leadId: string,
     data: ConvertLeadRequest,
-    callerUserId: string
+    callerUserId: string,
+    branchScope?: BranchScopeContext
   ): Promise<{ studentId: string; message: string }> {
     const lead = await prisma.lead.findUnique({
       where: { id: leadId },
@@ -266,6 +286,9 @@ export class LeadsService {
     if (!lead || lead.tenantId !== tenantId) {
       throw new NotFoundException('Lead not found');
     }
+
+    assertBranchAllowed(lead.branchId, branchScope, false);
+    assertBranchAllowed(data.homeBranchId, branchScope, false);
 
     if (lead.status === 'CONVERTED' && lead.convertedStudentId) {
       throw new ConflictException('This lead has already been converted to a student');
@@ -359,6 +382,7 @@ export class LeadsService {
 
     await this.audit.log({
       tenantId,
+      branchId: data.homeBranchId,
       userId: callerUserId,
       action: 'LEAD_CONVERTED',
       resourceType: 'Lead',

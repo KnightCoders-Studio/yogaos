@@ -19,6 +19,12 @@ import {
 import { NumberingService } from './numbering.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  applyBranchFilter,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class RefundsService {
@@ -31,7 +37,8 @@ export class RefundsService {
   async processRefund(
     tenantId: string,
     data: ProcessRefundRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<RefundRecordDetails> {
     // 1. Idempotency Check
     if (data.idempotencyKey) {
@@ -43,13 +50,18 @@ export class RefundsService {
           },
         },
         include: {
-          student: { select: { fullName: true } },
+          student: { select: { fullName: true, homeBranchId: true } },
+          payment: { select: { branchId: true } },
           processedByUser: { select: { fullName: true } },
           creditNote: { select: { creditNoteNumber: true } },
         },
       });
 
       if (existing) {
+        assertBranchAllowed(
+          existing.payment?.branchId ?? existing.student?.homeBranchId,
+          branchScope
+        );
         return this.mapToDto(existing);
       }
     }
@@ -66,6 +78,9 @@ export class RefundsService {
     if (!payment) {
       throw new NotFoundException(`Payment transaction with ID ${data.paymentTransactionId} not found`);
     }
+
+    const effectiveBranchId = payment.branchId ?? payment.student?.homeBranchId ?? null;
+    assertBranchAllowed(effectiveBranchId, branchScope);
 
     if (
       payment.status !== PaymentStatus.COMPLETED &&
@@ -195,6 +210,7 @@ export class RefundsService {
 
     await this.audit.log({
       tenantId,
+      branchId: effectiveBranchId ?? undefined,
       userId,
       action: 'REFUND_PROCESSED',
       resourceType: 'RefundRecord',
@@ -212,10 +228,19 @@ export class RefundsService {
     return this.mapToDto(result);
   }
 
-  async getRefunds(tenantId: string, query: RefundListQuery = {}): Promise<RefundRecordDetails[]> {
+  async getRefunds(
+    tenantId: string,
+    query: RefundListQuery = {},
+    branchScope?: BranchScopeContext
+  ): Promise<RefundRecordDetails[]> {
+    const scope = resolveEffectiveBranchScope(branchScope);
     const where: any = {
       tenantId,
     };
+
+    if (!scope.allBranches || query.branchId) {
+      where.payment = applyBranchFilter('branchId', query.branchId, scope);
+    }
 
     if (query.studentId) {
       where.studentId = query.studentId;
@@ -243,10 +268,20 @@ export class RefundsService {
     return items.map((r) => this.mapToDto(r));
   }
 
-  async getCreditNotes(tenantId: string, invoiceId?: string): Promise<CreditNoteDetails[]> {
+  async getCreditNotes(
+    tenantId: string,
+    invoiceId?: string,
+    branchScope?: BranchScopeContext,
+    branchId?: string
+  ): Promise<CreditNoteDetails[]> {
+    const scope = resolveEffectiveBranchScope(branchScope);
     const where: any = {
       tenantId,
     };
+
+    if (!scope.allBranches || branchId) {
+      where.invoice = applyBranchFilter('branchId', branchId, scope);
+    }
 
     if (invoiceId) {
       where.invoiceId = invoiceId;

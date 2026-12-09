@@ -14,6 +14,7 @@ import {
   InviteMemberRequest,
   ProvisionMemberRequest,
   UpdateMemberStatusRequest,
+  AuditLogListQuery,
   CreateTenantRoleRequest,
   UpdateTenantRoleRequest,
   TenantRoleDetails,
@@ -340,6 +341,17 @@ export class ApiClient {
     return this.request(`/organizations/members/${memberId}`, {
       method: 'DELETE',
     });
+  }
+
+  async getAuditLogs(query?: AuditLogListQuery): Promise<any> {
+    const params = new URLSearchParams();
+    if (query?.branchId) params.set('branchId', query.branchId);
+    if (query?.action) params.set('action', query.action);
+    if (query?.resourceType) params.set('resourceType', query.resourceType);
+    if (query?.page) params.set('page', String(query.page));
+    if (query?.limit) params.set('limit', String(query.limit));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request(`/audit-logs${qs}`);
   }
 
   async getPermissionCatalog(): Promise<{

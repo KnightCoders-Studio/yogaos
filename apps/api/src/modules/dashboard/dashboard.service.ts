@@ -6,6 +6,11 @@ import {
   IntegrationConnectionStatus,
 } from '@yogaos/contracts';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import {
+  extractUserBranchScope,
+  applyBranchFilter,
+  resolveEffectiveBranchScope,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class DashboardService {
@@ -15,6 +20,9 @@ export class DashboardService {
     user: AuthenticatedUser
   ): Promise<DashboardOperationsData> {
     const now = new Date();
+    const branchScope = resolveEffectiveBranchScope(extractUserBranchScope(user));
+    const sessionBranchFilter = applyBranchFilter('branchId', query.branchId, branchScope);
+    const homeBranchFilter = applyBranchFilter('homeBranchId', query.branchId, branchScope);
     
     // Determine time range
     const startOfDay = query.startDate
@@ -38,19 +46,21 @@ export class DashboardService {
     // 1. Sessions query
     const sessionWhere: any = {
       tenantId,
+      ...sessionBranchFilter,
       startTimestamp: {
         gte: startOfDay,
         lte: endOfDay,
       },
     };
 
-    if (query.branchId) {
-      sessionWhere.branchId = query.branchId;
-    }
-
     if (isInstructor && !isOwnerOrManager) {
       sessionWhere.instructorId = user.id;
     }
+
+    const reminderBranchWhere =
+      !branchScope.allBranches || query.branchId
+        ? { student: { deletedAt: null, ...homeBranchFilter } }
+        : {};
 
     const [
       sessions,
@@ -96,7 +106,7 @@ export class DashboardService {
 
       // Active memberships
       prisma.studentMembership.count({
-        where: { tenantId, status: 'ACTIVE', deletedAt: null },
+        where: { tenantId, status: 'ACTIVE', deletedAt: null, ...homeBranchFilter },
       }),
 
       // Expiring in 7 days
@@ -106,6 +116,7 @@ export class DashboardService {
           status: 'ACTIVE',
           deletedAt: null,
           expiryDate: { gte: now, lte: in7Days },
+          ...homeBranchFilter,
         },
       }),
 
@@ -116,6 +127,7 @@ export class DashboardService {
           status: 'ACTIVE',
           deletedAt: null,
           expiryDate: { gte: now, lte: in3Days },
+          ...homeBranchFilter,
         },
       }),
 
@@ -126,6 +138,7 @@ export class DashboardService {
           status: 'ACTIVE',
           deletedAt: null,
           expiryDate: { gte: startOfDay, lte: endOfDay },
+          ...homeBranchFilter,
         },
       }),
 
@@ -134,6 +147,7 @@ export class DashboardService {
         where: {
           tenantId,
           deletedAt: null,
+          ...homeBranchFilter,
           OR: [
             { status: 'EXPIRED' },
             { status: 'ACTIVE', expiryDate: { lt: now } },
@@ -148,6 +162,7 @@ export class DashboardService {
           status: 'ACTIVE',
           deletedAt: null,
           expiryDate: { gte: now, lte: in7Days },
+          ...homeBranchFilter,
         },
         orderBy: { expiryDate: 'asc' },
         take: 10,
@@ -159,7 +174,7 @@ export class DashboardService {
       // Lead breakdown by status
       prisma.lead.groupBy({
         by: ['status'],
-        where: { tenantId },
+        where: { tenantId, ...sessionBranchFilter },
         _count: { _all: true },
       }),
 
@@ -176,13 +191,13 @@ export class DashboardService {
       // Billing reminder stats
       prisma.billingReminder.groupBy({
         by: ['status'],
-        where: { tenantId },
+        where: { tenantId, ...reminderBranchWhere },
         _count: { _all: true },
       }),
 
       // Recent failed reminders for actionable retry
       prisma.billingReminder.findMany({
-        where: { tenantId, status: 'FAILED' },
+        where: { tenantId, status: 'FAILED', ...reminderBranchWhere },
         orderBy: { createdAt: 'desc' },
         take: 10,
       }),
@@ -192,6 +207,9 @@ export class DashboardService {
         where: {
           tenantId,
           status: { in: ['READY', 'RUNNING', 'PAUSED', 'INTERRUPTED'] },
+          ...(Object.keys(sessionBranchFilter).length > 0
+            ? { sessionInstance: sessionBranchFilter }
+            : {}),
         },
         include: {
           sessionInstance: {
@@ -207,7 +225,13 @@ export class DashboardService {
 
       // Offline ready conductor sessions count
       prisma.conductorSession.count({
-        where: { tenantId, isOfflineReady: true },
+        where: {
+          tenantId,
+          isOfflineReady: true,
+          ...(Object.keys(sessionBranchFilter).length > 0
+            ? { sessionInstance: sessionBranchFilter }
+            : {}),
+        },
       }),
     ]);
 
@@ -222,6 +246,7 @@ export class DashboardService {
               tenantId,
               status: 'COMPLETED',
               paidAt: { gte: startOfDay, lte: endOfDay },
+              ...sessionBranchFilter,
             },
           }),
           prisma.paymentTransaction.aggregate({
@@ -230,6 +255,7 @@ export class DashboardService {
               tenantId,
               status: 'COMPLETED',
               paidAt: { gte: startOfMonth, lte: endOfMonth },
+              ...sessionBranchFilter,
             },
           }),
           prisma.taxInvoice.aggregate({
@@ -239,12 +265,14 @@ export class DashboardService {
               tenantId,
               status: { in: ['ISSUED', 'PARTIALLY_PAID'] },
               dueDate: { lt: now },
+              ...sessionBranchFilter,
             },
           }),
           prisma.taxInvoice.count({
             where: {
               tenantId,
               status: { in: ['ISSUED', 'PARTIALLY_PAID'] },
+              ...sessionBranchFilter,
             },
           }),
         ]);

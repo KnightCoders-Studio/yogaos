@@ -17,14 +17,16 @@ import { Permissions } from '@yogaos/permissions';
 import { InvoicesService } from './invoices.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import {
   RequirePermission,
   RequireAnyPermission,
 } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('billing/invoices')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class InvoicesController {
   constructor(private readonly invoicesService: InvoicesService) {}
 
@@ -38,7 +40,11 @@ export class InvoicesController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = InvoiceListQuerySchema.parse(query);
-    const invoices = await this.invoicesService.getInvoices(user.activeTenantId, validated);
+    const invoices = await this.invoicesService.getInvoices(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: invoices,
@@ -55,7 +61,11 @@ export class InvoicesController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const invoice = await this.invoicesService.getInvoice(user.activeTenantId, id);
+    const invoice = await this.invoicesService.getInvoice(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: invoice,
@@ -76,7 +86,8 @@ export class InvoicesController {
     const invoice = await this.invoicesService.createInvoice(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -102,7 +113,8 @@ export class InvoicesController {
       user.activeTenantId,
       id,
       reason.trim(),
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,

@@ -17,6 +17,11 @@ import {
 import { ConflictValidationService } from './conflict-validation.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { getUtcSessionDate } from './timezone.util.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class SessionsService {
@@ -27,7 +32,8 @@ export class SessionsService {
 
   async getSessions(
     tenantId: string,
-    query: SessionCalendarQuery
+    query: SessionCalendarQuery,
+    branchScope?: BranchScopeContext
   ): Promise<SessionDetails[]> {
     const startWindow = new Date(query.startDate);
     const endWindow = new Date(query.endDate);
@@ -40,9 +46,9 @@ export class SessionsService {
       tenantId,
       startTimestamp: { lt: endWindow },
       endTimestamp: { gt: startWindow },
+      ...applyBranchFilter('branchId', query.branchId, branchScope),
     };
 
-    if (query.branchId) where.branchId = query.branchId;
     if (query.roomId) where.roomId = query.roomId;
     if (query.instructorId) where.instructorId = query.instructorId;
     if (query.classTypeId) where.classTypeId = query.classTypeId;
@@ -88,7 +94,11 @@ export class SessionsService {
     }));
   }
 
-  async getSession(tenantId: string, id: string): Promise<SessionDetails> {
+  async getSession(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionDetails> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id, tenantId },
       include: {
@@ -103,6 +113,8 @@ export class SessionsService {
     if (!session) {
       throw new NotFoundException(`Session instance with ID ${id} not found`);
     }
+
+    assertBranchAllowed(session.branchId, branchScope);
 
     return {
       id: session.id,
@@ -139,7 +151,8 @@ export class SessionsService {
     tenantId: string,
     id: string,
     data: UpdateSessionInstanceRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<SessionDetails> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id, tenantId },
@@ -149,6 +162,8 @@ export class SessionsService {
     if (!session) {
       throw new NotFoundException(`Session instance with ID ${id} not found`);
     }
+
+    assertBranchAllowed(session.branchId, branchScope);
 
     if (session.status === SessionStatus.CANCELLED && data.status !== SessionStatus.SCHEDULED) {
       throw new BadRequestException('Cannot modify a cancelled session unless reactivating it');
@@ -224,6 +239,7 @@ export class SessionsService {
 
     await this.audit.log({
       tenantId,
+      branchId: session.branchId,
       userId,
       action: 'CLASS_SESSION_UPDATED',
       resourceType: 'ClassSessionInstance',
@@ -273,7 +289,8 @@ export class SessionsService {
     tenantId: string,
     id: string,
     data: CancelSessionInstanceRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<SessionDetails> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id, tenantId },
@@ -289,6 +306,8 @@ export class SessionsService {
     if (!session) {
       throw new NotFoundException(`Session instance with ID ${id} not found`);
     }
+
+    assertBranchAllowed(session.branchId, branchScope);
 
     if (session.status === SessionStatus.CANCELLED) {
       return {
@@ -339,6 +358,7 @@ export class SessionsService {
 
     await this.audit.log({
       tenantId,
+      branchId: session.branchId,
       userId,
       action: 'CLASS_SESSION_CANCELLED',
       resourceType: 'ClassSessionInstance',

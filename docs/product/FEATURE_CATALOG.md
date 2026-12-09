@@ -1,8 +1,8 @@
 # YogaOS — Consolidated Feature Catalog & Requirements Matrix
 
 **Document Reference:** `docs/product/FEATURE_CATALOG.md`  
-**Version:** 1.3.0 (Synced at `P25a-1`)  
-**Status:** Active Product Catalog (`P07–P25a-1` Implemented; `P25a-2–P45` Scheduled)  
+**Version:** 1.4.0 (Synced at `P25a-2`)  
+**Status:** Active Product Catalog (`P07–P25a-2` Implemented; `P25b–P45` Scheduled)  
 **Author:** Senior Product Architect & Technical Product Manager  
 
 ---
@@ -61,7 +61,7 @@ Following the P03 baseline review, **CND-08 (Essential Offline Playback & Post-C
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | **STF-01** | Global User Identity & Studio Memberships | Studio Owner / Instructor | Support single global identity with studio-specific memberships. | **P0** | ORG-01 | Users possess one global identity. Affiliation with studios is modeled via `OrganizationMember` records. Invitations link existing global accounts without exposing data across studios. |
 | **STF-02** | Predefined Role Assignment | Studio Owner | Enforce least-privilege security across administrative functions. | **P0** | STF-01 | Assign one of 6 predefined staff roles (`OWNER`, `MANAGER`, `INSTRUCTOR`, `RECEPTIONIST`, `THERAPIST`, `ACCOUNTANT`); system blocks unauthorized routes and strips health/therapy access from `ACCOUNTANT`. |
-| **STF-03** | Branch-Scoped Permissions | Studio Owner | Restrict managers and receptionists to specific physical locations. | **P0** | STF-02, ORG-02 | Staff can only view rosters, schedules, and financials for branches they are explicitly granted access to. |
+| **STF-03** | Branch-Scoped Permissions | Studio Owner | Restrict managers and receptionists to specific physical locations. | **P0** *(Shipped P25a-2)* | STF-02, ORG-02 | Staff granted `OrganizationMemberBranch` access can only view/mutate branches, rosters, schedules, payroll, dashboard KPIs, conductor sessions, audit logs, and billing records for their assigned branches; `OWNER` retains immutable `allBranches`. |
 | **STF-04** | Instructor Profile & Multi-Studio Bio | Instructor | Maintain credentials, styles, and bio across studio affiliations. | **P0** | STF-01 | Instructor can maintain global credentials (RYT certifications) and studio-specific bios, rates, and active availability windows. |
 | **STF-05** | Custom Role & Permission Builder | Studio Owner | Configure bespoke permission sets for specialized staff. | **P1** | STF-02 | `TenantRole` builder in Settings allowing granular permission assignment with privilege-escalation checks, `OWNER` immutability, and immediate propagation. |
 

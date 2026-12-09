@@ -18,6 +18,11 @@ import {
 import { NumberingService } from './numbering.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { autoEnrollMembershipInBatchSessions } from '../student-plans/course-enrollment.helper.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  applyBranchFilter,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class PaymentsService {
@@ -29,7 +34,8 @@ export class PaymentsService {
   async recordPayment(
     tenantId: string,
     data: RecordPaymentRequest,
-    userId: string | null = null
+    userId: string | null = null,
+    branchScope?: BranchScopeContext
   ): Promise<PaymentTransactionDetails> {
     // 1. Idempotency Check
     if (data.idempotencyKey) {
@@ -49,6 +55,7 @@ export class PaymentsService {
       });
 
       if (existing) {
+        assertBranchAllowed(existing.branchId, branchScope);
         return this.mapToDto(existing);
       }
     }
@@ -87,6 +94,7 @@ export class PaymentsService {
     }
 
     const branchId = data.branchId || invoice?.branchId || student.homeBranchId || null;
+    assertBranchAllowed(branchId, branchScope);
     const now = new Date();
 
     // 4. Record Payment in Transaction
@@ -230,6 +238,7 @@ export class PaymentsService {
 
     await this.audit.log({
       tenantId,
+      branchId: branchId ?? undefined,
       userId: userId || undefined,
       action: 'PAYMENT_RECORDED',
       resourceType: 'PaymentTransaction',
@@ -247,9 +256,14 @@ export class PaymentsService {
     return this.mapToDto(transaction);
   }
 
-  async getPayments(tenantId: string, query: PaymentListQuery = {}): Promise<PaymentTransactionDetails[]> {
+  async getPayments(
+    tenantId: string,
+    query: PaymentListQuery = {},
+    branchScope?: BranchScopeContext
+  ): Promise<PaymentTransactionDetails[]> {
     const where: any = {
       tenantId,
+      ...applyBranchFilter('branchId', query.branchId, branchScope),
     };
 
     if (query.studentId) {
@@ -287,7 +301,11 @@ export class PaymentsService {
     return payments.map((p) => this.mapToDto(p));
   }
 
-  async getPayment(tenantId: string, id: string): Promise<PaymentTransactionDetails> {
+  async getPayment(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext
+  ): Promise<PaymentTransactionDetails> {
     const payment = await prisma.paymentTransaction.findFirst({
       where: { id, tenantId },
       include: {
@@ -302,11 +320,24 @@ export class PaymentsService {
       throw new NotFoundException(`Payment with ID ${id} not found`);
     }
 
+    assertBranchAllowed(payment.branchId, branchScope);
+
     return this.mapToDto(payment);
   }
 
-  async getStudentPayments(tenantId: string, studentId: string): Promise<PaymentTransactionDetails[]> {
-    return this.getPayments(tenantId, { studentId });
+  async getStudentPayments(
+    tenantId: string,
+    studentId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<PaymentTransactionDetails[]> {
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, tenantId, deletedAt: null },
+      select: { homeBranchId: true },
+    });
+    if (student) {
+      assertBranchAllowed(student.homeBranchId, branchScope);
+    }
+    return this.getPayments(tenantId, { studentId }, branchScope);
   }
 
   private mapToDto(p: any): PaymentTransactionDetails {

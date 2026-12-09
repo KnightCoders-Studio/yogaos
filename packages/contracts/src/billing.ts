@@ -172,6 +172,7 @@ export type TaxInvoiceDetails = z.infer<typeof TaxInvoiceDetailsSchema>;
 
 export const InvoiceListQuerySchema = z.object({
   studentId: z.string().uuid().optional(),
+  branchId: z.string().uuid().optional(),
   status: InvoiceStatusEnum.optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
@@ -233,6 +234,7 @@ export type PaymentTransactionDetails = z.infer<typeof PaymentTransactionDetails
 
 export const PaymentListQuerySchema = z.object({
   studentId: z.string().uuid().optional(),
+  branchId: z.string().uuid().optional(),
   invoiceId: z.string().uuid().optional(),
   paymentMode: PaymentModeEnum.optional(),
   status: PaymentStatusEnum.optional(),
@@ -284,6 +286,7 @@ export type RefundRecordDetails = z.infer<typeof RefundRecordDetailsSchema>;
 
 export const RefundListQuerySchema = z.object({
   studentId: z.string().uuid().optional(),
+  branchId: z.string().uuid().optional(),
   paymentTransactionId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),

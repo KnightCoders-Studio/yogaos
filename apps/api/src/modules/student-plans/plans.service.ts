@@ -15,6 +15,11 @@ import {
   mapPlanCourseMetadata,
   normalizeYogaTopics,
 } from './course-enrollment.helper.js';
+import {
+  BranchScopeContext,
+  applyBranchFilter,
+  assertBranchAllowed,
+} from '../../common/utils/branch-scope.util.js';
 
 const PLAN_BATCH_INCLUDE = {
   homeBranch: { select: { name: true } },
@@ -37,8 +42,10 @@ export class PlansService {
   async createPlan(
     tenantId: string,
     data: CreateMembershipPlanRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<MembershipPlanDetails> {
+    assertBranchAllowed(data.homeBranchId ?? null, branchScope, false);
     if (data.homeBranchId) {
       const branch = await prisma.branch.findFirst({
         where: { id: data.homeBranchId, tenantId, deletedAt: null },
@@ -55,6 +62,7 @@ export class PlansService {
       if (!batch) {
         throw new NotFoundException(`Class batch with ID ${data.batchId} not found`);
       }
+      assertBranchAllowed(batch.branchId, branchScope);
     }
 
     if (data.planType === 'COURSE_PACKAGE' && !data.batchId) {
@@ -117,7 +125,8 @@ export class PlansService {
     tenantId: string,
     id: string,
     data: UpdateMembershipPlanRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<MembershipPlanDetails> {
     const existing = await prisma.membershipPlan.findFirst({
       where: { id, tenantId, deletedAt: null },
@@ -125,6 +134,11 @@ export class PlansService {
 
     if (!existing) {
       throw new NotFoundException(`Membership plan with ID ${id} not found`);
+    }
+
+    assertBranchAllowed(existing.homeBranchId, branchScope, false);
+    if (data.homeBranchId !== undefined) {
+      assertBranchAllowed(data.homeBranchId, branchScope, false);
     }
 
     if (data.homeBranchId) {
@@ -143,6 +157,7 @@ export class PlansService {
       if (!batch) {
         throw new NotFoundException(`Class batch with ID ${data.batchId} not found`);
       }
+      assertBranchAllowed(batch.branchId, branchScope);
     }
 
     const updated = await prisma.membershipPlan.update({
@@ -197,7 +212,8 @@ export class PlansService {
   async archivePlan(
     tenantId: string,
     id: string,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<{ success: boolean; message: string }> {
     const existing = await prisma.membershipPlan.findFirst({
       where: { id, tenantId, deletedAt: null },
@@ -206,6 +222,8 @@ export class PlansService {
     if (!existing) {
       throw new NotFoundException(`Membership plan with ID ${id} not found`);
     }
+
+    assertBranchAllowed(existing.homeBranchId, branchScope, false);
 
     await prisma.membershipPlan.update({
       where: { id },
@@ -230,10 +248,15 @@ export class PlansService {
     };
   }
 
-  async getPlans(tenantId: string, query: MembershipPlanListQuery = {}): Promise<MembershipPlanDetails[]> {
+  async getPlans(
+    tenantId: string,
+    query: MembershipPlanListQuery = {},
+    branchScope?: BranchScopeContext
+  ): Promise<MembershipPlanDetails[]> {
     const where: any = {
       tenantId,
       deletedAt: null,
+      ...applyBranchFilter('homeBranchId', undefined, branchScope, true),
     };
 
     if (query.planType) {
@@ -262,7 +285,11 @@ export class PlansService {
     return plans.map((p) => this.mapToDto(p));
   }
 
-  async getPlan(tenantId: string, id: string): Promise<MembershipPlanDetails> {
+  async getPlan(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext
+  ): Promise<MembershipPlanDetails> {
     const plan = await prisma.membershipPlan.findFirst({
       where: { id, tenantId, deletedAt: null },
       include: PLAN_BATCH_INCLUDE,
@@ -270,6 +297,10 @@ export class PlansService {
 
     if (!plan) {
       throw new NotFoundException(`Membership plan with ID ${id} not found`);
+    }
+
+    if (plan.homeBranchId !== null) {
+      assertBranchAllowed(plan.homeBranchId, branchScope);
     }
 
     return this.mapToDto(plan);

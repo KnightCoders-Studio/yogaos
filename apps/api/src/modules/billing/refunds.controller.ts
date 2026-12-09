@@ -15,14 +15,16 @@ import { Permissions } from '@yogaos/permissions';
 import { RefundsService } from './refunds.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
+import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import {
   RequirePermission,
   RequireAnyPermission,
 } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
 @Controller('billing/refunds')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class RefundsController {
   constructor(private readonly refundsService: RefundsService) {}
 
@@ -39,7 +41,8 @@ export class RefundsController {
     const refund = await this.refundsService.processRefund(
       user.activeTenantId,
       validated,
-      user.id
+      user.id,
+      extractUserBranchScope(user)
     );
     return {
       success: true,
@@ -58,7 +61,11 @@ export class RefundsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = RefundListQuerySchema.parse(query);
-    const refunds = await this.refundsService.getRefunds(user.activeTenantId, validated);
+    const refunds = await this.refundsService.getRefunds(
+      user.activeTenantId,
+      validated,
+      extractUserBranchScope(user)
+    );
     return {
       success: true,
       data: refunds,

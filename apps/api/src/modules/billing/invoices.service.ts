@@ -13,6 +13,11 @@ import { TaxCalculator } from './tax-calculator.js';
 import { NumberingService } from './numbering.service.js';
 import { TaxSettingsService } from './tax-settings.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  applyBranchFilter,
+} from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
 export class InvoicesService {
@@ -25,7 +30,8 @@ export class InvoicesService {
   async createInvoice(
     tenantId: string,
     data: CreateInvoiceRequest,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<TaxInvoiceDetails> {
     const student = await prisma.student.findFirst({
       where: { id: data.studentId, tenantId, deletedAt: null },
@@ -47,6 +53,8 @@ export class InvoicesService {
     } else if (student.homeBranch) {
       branch = student.homeBranch;
     }
+
+    assertBranchAllowed(branch?.id || null, branchScope);
 
     if (data.studentMembershipId) {
       const membership = await prisma.studentMembership.findFirst({
@@ -146,6 +154,7 @@ export class InvoicesService {
 
     await this.audit.log({
       tenantId,
+      branchId: invoice.branchId ?? undefined,
       userId,
       action: 'INVOICE_ISSUED',
       resourceType: 'TaxInvoice',
@@ -163,9 +172,14 @@ export class InvoicesService {
     return this.mapToDto(invoice);
   }
 
-  async getInvoices(tenantId: string, query: InvoiceListQuery = {}): Promise<TaxInvoiceDetails[]> {
+  async getInvoices(
+    tenantId: string,
+    query: InvoiceListQuery = {},
+    branchScope?: BranchScopeContext
+  ): Promise<TaxInvoiceDetails[]> {
     const where: any = {
       tenantId,
+      ...applyBranchFilter('branchId', query.branchId, branchScope),
     };
 
     if (query.studentId) {
@@ -209,7 +223,11 @@ export class InvoicesService {
     return invoices.map((inv) => this.mapToDto(inv));
   }
 
-  async getInvoice(tenantId: string, id: string): Promise<TaxInvoiceDetails> {
+  async getInvoice(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext
+  ): Promise<TaxInvoiceDetails> {
     const invoice = await prisma.taxInvoice.findFirst({
       where: { id, tenantId },
       include: {
@@ -223,6 +241,8 @@ export class InvoicesService {
       throw new NotFoundException(`Invoice with ID ${id} not found`);
     }
 
+    assertBranchAllowed(invoice.branchId, branchScope);
+
     return this.mapToDto(invoice);
   }
 
@@ -230,7 +250,8 @@ export class InvoicesService {
     tenantId: string,
     id: string,
     reason: string,
-    userId: string
+    userId: string,
+    branchScope?: BranchScopeContext
   ): Promise<TaxInvoiceDetails> {
     const existing = await prisma.taxInvoice.findFirst({
       where: { id, tenantId },
@@ -244,6 +265,8 @@ export class InvoicesService {
     if (!existing) {
       throw new NotFoundException(`Invoice with ID ${id} not found`);
     }
+
+    assertBranchAllowed(existing.branchId, branchScope);
 
     if (existing.status === InvoiceStatus.VOID) {
       return this.mapToDto(existing);
@@ -270,6 +293,7 @@ export class InvoicesService {
 
     await this.audit.log({
       tenantId,
+      branchId: existing.branchId ?? undefined,
       userId,
       action: 'INVOICE_VOIDED',
       resourceType: 'TaxInvoice',
