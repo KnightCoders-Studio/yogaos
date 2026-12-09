@@ -1,5 +1,7 @@
 import {
   Injectable,
+  Inject,
+  Optional,
   CanActivate,
   ExecutionContext,
   HttpException,
@@ -15,6 +17,7 @@ import * as crypto from 'crypto';
 import { getLogger } from '@yogaos/logger';
 
 export const RATE_LIMIT_KEY = 'RATE_LIMIT_CONFIG';
+export const RATE_LIMIT_REDIS_CLIENT = 'RATE_LIMIT_REDIS_CLIENT';
 const CONNECT_TIMEOUT_MS = 300;
 const CIRCUIT_BREAKER_COOLDOWN_MS = 15_000;
 
@@ -78,7 +81,10 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
   private connectPromise: Promise<void> | null = null;
   private circuitOpenUntil = 0;
 
-  constructor(reflector?: Reflector, redisClient?: RateLimitRedisClient | null) {
+  constructor(
+    @Optional() reflector?: Reflector,
+    @Optional() @Inject(RATE_LIMIT_REDIS_CLIENT) redisClient?: RateLimitRedisClient | null
+  ) {
     this.reflector = reflector || new Reflector();
     this.injectedRedis = redisClient;
   }

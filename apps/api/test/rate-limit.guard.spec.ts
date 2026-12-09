@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ExecutionContext, HttpException, HttpStatus } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
+import { ExecutionContext, HttpException, HttpStatus, Module } from '@nestjs/common';
+import { NestFactory, Reflector } from '@nestjs/core';
 import {
   RateLimitGuard,
   type RateLimitRedisClient,
@@ -310,6 +310,23 @@ describe('RateLimitGuard (Redis sliding window + fallback)', () => {
       expect(warnSpy).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('resolves cleanly via NestJS DI container without manual redisClient token', async () => {
+    class TestRateLimitModule {}
+    Module({
+      providers: [Reflector, RateLimitGuard],
+    })(TestRateLimitModule);
+
+    const appCtx = await NestFactory.createApplicationContext(TestRateLimitModule, {
+      logger: false,
+    });
+    try {
+      const guard = appCtx.get(RateLimitGuard);
+      expect(guard).toBeInstanceOf(RateLimitGuard);
+    } finally {
+      await appCtx.close();
     }
   });
 });
