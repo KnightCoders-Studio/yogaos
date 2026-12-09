@@ -9,7 +9,7 @@
     "dev": "tsc -p tsconfig.build.json && concurrently -k \"pnpm:dev:*\"",
     "start": "node dist/main.js",
     "clean": "rimraf dist",
-    "lint": "tsc --noEmit",
+    "lint": "eslint --config ../../eslint.config.mjs .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:seed": "tsx src/scripts/seed.ts"
@@ -38,6 +38,7 @@
     "@types/node": "^22.13.9",
     "@types/supertest": "^7.2.1",
     "concurrently": "^10.0.7",
+    "eslint": "^9.22.0",
     "rimraf": "^6.0.1",
     "supertest": "^7.3.2",
     "tsx": "^4.19.3",
