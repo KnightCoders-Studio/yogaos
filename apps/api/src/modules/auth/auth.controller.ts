@@ -21,6 +21,8 @@ import {
   ForgotPasswordRequestSchema,
   ResetPasswordRequest,
   ResetPasswordRequestSchema,
+  VerifyLoginChallengeRequest,
+  VerifyLoginChallengeRequestSchema,
 } from '@yogaos/contracts';
 import { AuthService } from './auth.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
@@ -61,6 +63,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @RateLimit(15, 60)
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() body: LoginRequest,
@@ -181,6 +184,26 @@ export class AuthController {
   ) {
     const validated = ResetPasswordRequestSchema.parse(body);
     const result = await this.authService.resetPassword(validated, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('login/verify-challenge')
+  @RateLimit(10, 60)
+  @HttpCode(HttpStatus.OK)
+  async verifyLoginChallenge(
+    @Body() body: VerifyLoginChallengeRequest,
+    @Req() req: FastifyRequest
+  ) {
+    const validated = VerifyLoginChallengeRequestSchema.parse(body);
+    const result = await this.authService.verifyLoginChallenge(validated.token, {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });

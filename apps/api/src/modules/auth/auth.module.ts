@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { AuthController } from './auth.controller.js';
 import { AuditController } from '../../common/controllers/audit.controller.js';
 import { AuthService } from './auth.service.js';
+import { LoginHardeningService } from './login-hardening.service.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { TenantContextService } from '../../common/context/tenant-context.js';
@@ -16,6 +17,7 @@ import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
   controllers: [AuthController, AuditController],
   providers: [
     AuthService,
+    LoginHardeningService,
     CryptoService,
     AuditService,
     TenantContextService,
@@ -27,6 +29,7 @@ import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
   ],
   exports: [
     AuthService,
+    LoginHardeningService,
     CryptoService,
     AuditService,
     TenantContextService,

@@ -1,33 +1,47 @@
 import { Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
+import {
+  assertProductionSecretsSafe,
+  deriveVersionedEncryptionKey,
+  parseEncryptionKeysEnv,
+} from '../security/production-secret-guard.js';
 
 export interface EncryptedPayload {
   ciphertext: string;
   iv: string;
   tag: string;
+  keyVersion: number;
 }
 
 @Injectable()
 export class CryptoService {
   private readonly saltRounds = 12;
-  private readonly encryptionKey: Buffer;
+  private readonly isProduction: boolean;
+  private readonly currentKeyVersion: number;
+  private readonly keysByVersion = new Map<number, Buffer>();
 
-  constructor() {
-    const isProduction = process.env.NODE_ENV === 'production';
-    const rawKey = process.env.ENCRYPTION_KEY || process.env.JWT_SECRET;
-
-    if (isProduction) {
-      if (!rawKey || rawKey === 'super_secret_dev_jwt_key_32_characters_minimum_length_required!') {
-        throw new Error(
-          'CRITICAL SECURITY CONFIGURATION: Production deployment requires a secure ENCRYPTION_KEY or JWT_SECRET (minimum 32 characters). Default dev secrets are strictly prohibited.'
-        );
-      }
+  constructor(env: Record<string, string | undefined> = process.env) {
+    this.isProduction = env.NODE_ENV === 'production';
+    if (this.isProduction) {
+      assertProductionSecretsSafe(env);
     }
 
-    const effectiveKey = rawKey || 'super_secret_dev_jwt_key_32_characters_minimum_length_required!';
-    // Derive a fixed 32-byte key for AES-256
-    this.encryptionKey = crypto.createHash('sha256').update(effectiveKey).digest();
+    const { rawKeysByVersion, activeVersion } = parseEncryptionKeysEnv(env);
+    for (const [version, rawKey] of rawKeysByVersion.entries()) {
+      this.keysByVersion.set(version, deriveVersionedEncryptionKey(rawKey, version));
+    }
+    this.currentKeyVersion = activeVersion;
+
+    if (!this.keysByVersion.has(this.currentKeyVersion)) {
+      throw new Error(
+        `Encryption key for active keyVersion=${this.currentKeyVersion} is not configured.`
+      );
+    }
+  }
+
+  getCurrentKeyVersion(): number {
+    return this.currentKeyVersion;
   }
 
   async hashPassword(password: string): Promise<string> {
@@ -47,11 +61,21 @@ export class CryptoService {
   }
 
   /**
-   * Encrypts plaintext using AES-256-GCM with authenticated data (AAD).
+   * Encrypts plaintext using AES-256-GCM with authenticated data (AAD) and keyVersion tracking.
    */
-  encryptAesGcm(plainText: string, aad?: string): EncryptedPayload {
+  encryptAesGcm(plainText: string, aad?: string, versionOverride?: number): EncryptedPayload {
+    const keyVersion = versionOverride ?? this.currentKeyVersion;
+    if (this.isProduction && keyVersion < 2) {
+      throw new Error('Legacy keyVersion=1 encryption writes are prohibited in production.');
+    }
+
+    const key = this.keysByVersion.get(keyVersion);
+    if (!key) {
+      throw new Error(`Unsupported encryption keyVersion=${keyVersion}`);
+    }
+
     const iv = crypto.randomBytes(12); // Standard 12-byte IV for GCM
-    const cipher = crypto.createCipheriv('aes-256-gcm', this.encryptionKey, iv);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
 
     if (aad) {
       cipher.setAAD(Buffer.from(aad, 'utf8'));
@@ -68,18 +92,30 @@ export class CryptoService {
       ciphertext: encrypted.toString('hex'),
       iv: iv.toString('hex'),
       tag: tag.toString('hex'),
+      keyVersion,
     };
   }
 
   /**
-   * Decrypts ciphertext using AES-256-GCM and verifies authenticity tag.
+   * Decrypts ciphertext using AES-256-GCM using the key corresponding to keyVersion.
    */
-  decryptAesGcm(ciphertextHex: string, ivHex: string, tagHex: string, aad?: string): string {
+  decryptAesGcm(
+    ciphertextHex: string,
+    ivHex: string,
+    tagHex: string,
+    aad?: string,
+    keyVersion = 1
+  ): string {
+    const key = this.keysByVersion.get(keyVersion);
+    if (!key) {
+      throw new Error(`Missing decryption key for keyVersion=${keyVersion}`);
+    }
+
     const iv = Buffer.from(ivHex, 'hex');
     const tag = Buffer.from(tagHex, 'hex');
     const encrypted = Buffer.from(ciphertextHex, 'hex');
 
-    const decipher = crypto.createDecipheriv('aes-256-gcm', this.encryptionKey, iv);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAuthTag(tag);
 
     if (aad) {

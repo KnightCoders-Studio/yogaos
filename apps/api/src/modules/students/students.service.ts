@@ -196,7 +196,8 @@ export class StudentsService {
             student.healthDisclaimer.healthNotesCiphertext,
             student.healthDisclaimer.healthNotesIv,
             student.healthDisclaimer.healthNotesTag,
-            student.tenantId // AAD
+            student.tenantId, // AAD
+            student.healthDisclaimer.keyVersion ?? 1
           );
 
           healthDisclaimerDetails = {
@@ -345,6 +346,7 @@ export class StudentsService {
             healthNotesCiphertext: encrypted.ciphertext,
             healthNotesIv: encrypted.iv,
             healthNotesTag: encrypted.tag,
+            keyVersion: encrypted.keyVersion,
             hasPregnancyAlert: data.healthDisclaimer.hasPregnancyAlert ?? false,
             consentSigned: data.healthDisclaimer.consentSigned ?? true,
             consentTimestamp: new Date(),
@@ -531,6 +533,7 @@ export class StudentsService {
           healthNotesCiphertext: encrypted.ciphertext,
           healthNotesIv: encrypted.iv,
           healthNotesTag: encrypted.tag,
+          keyVersion: encrypted.keyVersion,
           hasPregnancyAlert: data.hasPregnancyAlert ?? false,
           consentSigned: data.consentSigned ?? true,
           consentTimestamp: new Date(),
@@ -542,6 +545,7 @@ export class StudentsService {
           healthNotesCiphertext: encrypted.ciphertext,
           healthNotesIv: encrypted.iv,
           healthNotesTag: encrypted.tag,
+          keyVersion: encrypted.keyVersion,
           hasPregnancyAlert: data.hasPregnancyAlert ?? false,
           consentSigned: data.consentSigned ?? true,
           consentTimestamp: new Date(),

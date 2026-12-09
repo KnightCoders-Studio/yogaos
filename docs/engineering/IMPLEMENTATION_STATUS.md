@@ -1,18 +1,18 @@
 # YogaOS — Implementation Status & Milestone Tracker
 
 **Document Reference:** `docs/engineering/IMPLEMENTATION_STATUS.md`  
-**Version:** 1.14.0 (Phase 8 Baseline + P25a-1 & P25a-2 RBAC, Custom Roles & Branch Scoping)  
-**Current Engineering Phase:** Phase 8 Extended — `P25a-2` Verified (`P25b` Blocked on EmailProvider; `P25c` Next)  
+**Version:** 1.15.0 (Phase 8 Complete: `P25a-1`, `P25a-2`, `P25c` Verified; `P25b` Blocked on EmailProvider)  
+**Current Engineering Phase:** Phase 8 Complete — Ready for **P28 (YTTC Cohorts)** / **P26**  
 
 ---
 
 ## 1. Executive Implementation Dashboard
 
 ```
-Overall Progress: [████████████████████] V1–V1.5 Baseline + P25a-1 + P25a-2 Verified
-Phases Completed: 8 / 8 + P25a-1 + P25a-2
-Quality Gates Passed: 11 / 11 (Gates 1–9 + Gate 10 P25a-1 + Gate 11 P25a-2 Branch Scoping)
-Prisma Migrations: 20 (P07 through P25a-2)
+Overall Progress: [████████████████████] V1–V1.5 + P25a-1 + P25a-2 + P25c Verified (`P25b` pending EmailProvider)
+Phases Completed: 8 / 8 + P25a-1 + P25a-2 + P25c
+Quality Gates Passed: 12 / 12 (Gates 1–9 + P25a-1 + P25a-2 + P25c)
+Prisma Migrations: 21 (P07 through P25c)
 ```
 
 | Phase | Phase Name | Prompts | Status | Quality Gate Status |
@@ -257,6 +257,15 @@ Prisma Migrations: 20 (P07 through P25a-2)
     1. Ensure Postgres (`5434`) and Redis (`6380`) are up (`docker compose --env-file .env -f infrastructure/docker/docker-compose.yml up -d`), run `pnpm --filter @yogaos/database exec prisma migrate deploy && pnpm db:generate`.
     2. Sign in as Studio `OWNER`, open `/settings` -> **Team & Staff Members**, click **Branches** on a non-`OWNER` staff account (`MANAGER` / `INSTRUCTOR` / `RECEPTIONIST` / `ACCOUNTANT`), uncheck **All Branches**, and select only Branch A.
     3. Sign in as that staff user in another browser/session and verify `/dashboard`, `/students`, `/classes`, `/bookings`, `/billing`, `/payroll`, and `/conductor` only display Branch A data and reject explicit `?branchId=<branchB>` requests (`403`).
+* **Gate 12: Encryption Key Versioning, Login Hardening & Production Secret Guard (`P25c` Option B)** — Status: **PASSED (Verified on `p25c`)**
+  - [x] **Schema & Migration (`20261212000000_p25c_key_version_login_hardening`):** Added `StudentHealthDisclaimer.keyVersion Int @default(1)` and `EmailLoginChallenge` (`tokenHash @unique`, `ipAddress`, `userAgent`, `expiresAt`, `consumedAt`) with indexes `[userId, expiresAt]` and `[tokenHash]`. Note: `TherapyCaseNote` / `TherapistAssignment` remain tracked in `P31/P32` per approved Option B.
+  - [x] **Encryption `keyVersion` & Startup Secret Guard ([production-secret-guard.ts](file:///d:/setup/Projects/Yoga/yogaos/apps/api/src/common/security/production-secret-guard.ts), [crypto.service.ts](file:///d:/setup/Projects/Yoga/yogaos/apps/api/src/common/services/crypto.service.ts), [reencrypt-health-disclaimers.ts](file:///d:/setup/Projects/Yoga/yogaos/apps/api/src/scripts/reencrypt-health-disclaimers.ts)):** Preserved legacy SHA-256 derivation strictly for `keyVersion = 1` outside production, added 32-byte Base64 & HKDF key ring for `v2+`, enforced fail-fast startup rejection of `.env.example` `JWT_SECRET`, `ENCRYPTION_KEY`, `POSTGRES_PASSWORD`/`DATABASE_URL`, and `REDIS_PASSWORD` in production (`main.ts`), and added CLI script `pnpm --filter @yogaos/api health:reencrypt` (`v1 -> v2+`).
+  - [x] **Anti-Victim-Lockout Login Hardening ([login-hardening.service.ts](file:///d:/setup/Projects/Yoga/yogaos/apps/api/src/modules/auth/login-hardening.service.ts), [auth.service.ts](file:///d:/setup/Projects/Yoga/yogaos/apps/api/src/modules/auth/auth.service.ts), [auth.controller.ts](file:///d:/setup/Projects/Yoga/yogaos/apps/api/src/modules/auth/auth.controller.ts)):** Added constant-time dummy bcrypt check on unknown emails (zero enumeration), per-`(account + IP)` temporary lockout (5 wrong tries in 15m -> `429` for that IP only), global spray tracking (15 wrong tries in 30m -> single-use `EmailLoginChallenge` step-up required only for unrecognized IPs while keeping trusted IP logins unaffected), and `POST /v1/auth/login/verify-challenge`.
+  - [x] **Verified Tests & Build:** `pnpm build` (`10/10`), `pnpm typecheck` (`17/17`), `pnpm lint` (`17/17`), `prisma migrate status` (`21 migrations`, schema up to date), `@yogaos/api` (**33 test files passed, 333 tests passed**, 0 failed, 0 skipped, including `test/p25c-key-version-login-hardening.spec.ts` `3/3`).
+  - **How to Test P25c Manually:**
+    1. Start API in dev (`pnpm dev`) — `.env.example` dev secrets work outside production, while `NODE_ENV=production` rejects default `JWT_SECRET`, `ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, or `CURRENT_ENCRYPTION_KEY_VERSION < 2`.
+    2. Simulate 5 bad logins to `POST /v1/auth/login` from one IP (`429` returned on attempt 6 for that IP only) while signing in cleanly from another trusted IP.
+    3. Trigger 15 global failures to see `EMAIL_STEP_UP_REQUIRED` + `challengeToken` returned on an unrecognized IP, consume it via `POST /v1/auth/login/verify-challenge`, and sign in cleanly.
 
 ---
-*End of Implementation Status & Milestone Tracker — Synced at P25a-2.*
+*End of Implementation Status & Milestone Tracker — Synced at P25c.*

@@ -12,7 +12,8 @@
     "lint": "eslint --config ../../eslint.config.mjs .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:seed": "tsx src/scripts/seed.ts"
+    "db:seed": "tsx src/scripts/seed.ts",
+    "health:reencrypt": "tsx src/scripts/reencrypt-health-disclaimers.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
