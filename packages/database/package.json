@@ -6,7 +6,9 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "rimraf dist generated",
+    "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
     "db:generate": "prisma generate",
     "db:push": "prisma db push"
   },

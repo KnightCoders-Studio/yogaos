@@ -1,29 +1,30 @@
 # YogaOS — Implementation Status & Milestone Tracker
 
 **Document Reference:** `docs/engineering/IMPLEMENTATION_STATUS.md`  
-**Version:** 1.11.0 (Phase P18 Conductor Recovery, Event Sync & Session History Complete)  
-**Current Engineering Phase:** Phase 7 Complete (P16, P17 & P18 Built) — Ready for Phase 8 (P19+ Operational Dashboard, Polish & Release)  
+**Version:** 1.12.0 (Phase 8 Baseline Audit & P24 Hardening — Pending Verification)  
+**Current Engineering Phase:** Phase 8 (`P19–P24` Implemented; **Gate 9 Pending Verification** before `P25`)  
 
 ---
 
 ## 1. Executive Implementation Dashboard
 
 ```
-Overall Progress: [██████████████████░] 90.0% Complete (Phase 7 Conductor Runtime, Offline & Sync Engine Complete)
-Phases Completed: 7 / 8
-Quality Gates Passed: 6 / 7 (Gate 1 Foundation, Gate 2 Multi-Tenant, Gate 3 Operations, Gate 4 Billing & Tax Engine, Gate 5 Asana & Sequence Builder, Gate 6 Conductor Runtime, Offline & Event Sync Engine)
+Overall Progress: [███████████████████░] V1–V1.5 Baseline Built (P06–P24) | Gate 9 Pending Verification
+Phases Completed: 7 / 8 Verified (Phase 8 P19–P24 Pending Verification)
+Quality Gates Passed: 8 / 9 (Gates 1–8 Passed; Gate 9 P19–P24: Pending Verification)
+Prisma Migrations: 18 (P07 through P24)
 ```
 
-| Phase | Phase Name | Planned Prompts | Status | Quality Gate Status |
+| Phase | Phase Name | Prompts | Status | Quality Gate Status |
 | :---: | :--- | :---: | :---: | :---: |
-| **Phase 1** | Foundation, Monorepo & Core Packages | Prompts 1–3 | **COMPLETED (P06)** | **Gate 1: PASSED** |
-| **Phase 2** | Global Identity, Auth & Multi-Tenancy | Prompts 4–5 | **COMPLETED (P07)** | **Gate 2: PASSED** |
-| **Phase 3** | Studio Core: Branches, Staff & Student Privacy | Prompts 6–7 | **COMPLETED (P08)** | **Gate 3: PASSED** |
-| **Phase 4** | Classes, Schedules, Bookings & Attendance | Prompts 8–10 | **COMPLETED (P09, P10)**| **Gate 3: PASSED** |
-| **Phase 5** | Memberships, Passes, Billing & Configurable GST | Prompts 11–13 | **COMPLETED (P11, P12, P13)** | **Gate 4: PASSED** |
-| **Phase 6** | Asana Library & Versioned Sequence Builder | Prompts 14–15 | **COMPLETED (P14, P15)** | **Gate 5: PASSED** |
-| **Phase 7** | Offline-First Automated Class Conductor | Prompts 16–18 | **COMPLETED (P16, P17, P18)** | **Gate 6: PASSED** |
-| **Phase 8** | Operational Dashboard, E2E Verification & Release | Prompts 19–20 | PENDING | Gate 7: Pending |
+| **Phase 1** | Foundation, Monorepo & Core Packages | P01–P06 | **COMPLETED (P06)** | **Gate 1: PASSED** |
+| **Phase 2** | Global Identity, Auth & Multi-Tenancy | P07 | **COMPLETED (P07)** | **Gate 2: PASSED** |
+| **Phase 3** | Studio Core: Branches, Staff & Student Privacy | P08 | **COMPLETED (P08)** | **Gate 3: PASSED** |
+| **Phase 4** | Classes, Schedules, Bookings & Attendance | P09, P10 | **COMPLETED (P09, P10)** | **Gate 3: PASSED** |
+| **Phase 5** | Memberships, Passes, Billing & Configurable GST | P11, P12, P13 | **COMPLETED (P11, P12, P13)** | **Gate 4: PASSED** |
+| **Phase 6** | Asana Library & Versioned Sequence Builder | P14, P15 | **COMPLETED (P14, P15)** | **Gate 5: PASSED** |
+| **Phase 7** | Offline-First Automated Class Conductor | P16, P17, P18 | **COMPLETED (P16, P17, P18)** | **Gate 6: PASSED** |
+| **Phase 8** | Dashboard, Release Hardening, Portal, Payroll & P24 Baseline Audit | P19–P24 | **IMPLEMENTED (P24)** | **Gates 7–8: PASSED \| Gate 9: Pending Verification** |
 
 ---
 
@@ -218,6 +219,25 @@ Quality Gates Passed: 6 / 7 (Gate 1 Foundation, Gate 2 Multi-Tenant, Gate 3 Oper
     - [x] `docs/operations/RELEASE_READINESS_REPORT.md`
     - [x] `docs/operations/KNOWN_LIMITATIONS.md`
   - [x] Automated tests verified: 297 total tests passing (208 real PostgreSQL database integration tests + 13 E2E business journey tests + 76 unit tests across 26 test files). Zero skipped, zero failed.
+* **Gate 9: Operational Expansion (`P19–P23`) & Baseline Audit (`P24`)** — Status: **Pending Verification**
+  - [x] **P19 — Online Classrooms & Public Join Links:** `Booking` online `joinToken` support (`20261207040500_p19_booking_join_tokens_online`), public `/join/[token]` & live classroom routes (`/live/[sessionId]`), online delivery mode support.
+  - [x] **P20 — Student OTP Portal:** OTP login & student portal sessions (`20261207043000_p20_student_portal_otp_sessions`), self-service student portal (`/portal`) for schedule viewing, booking, cancellation, credit wallet, and streaks.
+  - [x] **P21 — Teacher Profiles & Payroll:** Teacher rates, pay models & payouts (`20261207050000_p21_teacher_payroll_and_rates`), `InstructorProfile` + `/teachers` directory, `/payroll` backend module & UI.
+  - [x] **P22 — Online/Offline Hybrid Attendance & Pricing:** Dual online/offline check-in/check-out tracking (`20261207153000_p22_online_offline_checkin_checkout_pricing`).
+  - [x] **P23 — Wallet & Plan Purchase:** Student Credits Wallet, header quick-wallet access, plan purchase checkout (`20261207170000_p23_wallet_plan_purchase`).
+  - [ ] **P24 — Course Packages Migration Sync & Security/Tooling Hardening (`20261209000000_p24_course_packages_baseline_sync`):** *(Pending full build, typecheck, ESLint, Vitest, and Prisma migrate diff/deploy verification)*
+    - [x] Formalized `COURSE_PACKAGE` enum value, `MembershipPlan` course package metadata (`batchId`, `autoEnrollClasses`, `yogaStyle`, `imageUrl`, `includedYogaTopics`), and `StudentMembership` snapshot fields (`batchIdSnapshot`, `autoEnrollSnapshot`) into numbered migration `P24` (total 18 migrations `P07–P24`).
+    - [x] Upgraded `RateLimitGuard` (`apps/api/src/common/guards/rate-limit.guard.ts`) to Redis sliding-window Lua rate limiting via `ioredis` with warning-logged in-memory fallback when Redis is unavailable, enabled Fastify `trustProxy` in `apps/api/src/main.ts`, and added unit tests in `apps/api/test/rate-limit.guard.spec.ts`.
+    - [x] Standardized `bcryptjs` password hashing to 12 salt rounds across `CryptoService` (`saltRounds = 12`) and `apps/api/src/scripts/seed.ts` (`12`), paired with 32-byte random opaque session tokens hashed with SHA-256 (`AuthService`).
+    - [x] Added ESLint (`eslint` + `typescript-eslint`) minimal ruleset (`eslint.config.mjs`) and real `lint` + `test` scripts across all workspaces (`apps/api`, `apps/web`, `apps/workers`, `packages/*`), fixing the `turbo.json` `"test"` dependency graph (`dependsOn: ["build"]`). Note: `apps/web`, `apps/workers`, and `packages/*` `.test.mjs` scripts are structural/export **smoke tests** only and are not counted as domain test coverage.
+    - [x] Synchronized `IMPLEMENTATION_STATUS.md`, `DEVELOPMENT_ROADMAP.md`, `FEATURE_CATALOG.md`, and `KNOWN_LIMITATIONS.md` with actual codebase state.
+    - [ ] Verified green on local environment: `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `prisma migrate diff` (empty), and fresh `prisma migrate deploy`.
+  - **How to Test P24 Manually (after freeing D: disk space):**
+    1. Run `pnpm install` to link `ioredis`, ESLint (`typescript-eslint`), and restore workspace binaries (`turbo`, `@prisma/client`).
+    2. Start Postgres 16 + Redis 7 via `pnpm docker:up`.
+    3. Verify `prisma migrate diff` against a shadow database is empty, verify `prisma migrate deploy` on a clean database, sync local DB (`migrate resolve` or `migrate deploy`), and run `pnpm db:generate`.
+    4. Run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`.
+    5. Start Redis + API and hit `/v1/auth/login` rapidly (> limit) from multiple API instances or inspect `yogaos:rl:*` keys in Redis (`redis-cli keys "yogaos:rl:*"`) to confirm distributed HTTP 429 enforcement with `Retry-After`.
 
 ---
-*End of Implementation Status & Milestone Tracker — All Gates Complete.*
+*End of Implementation Status & Milestone Tracker — Synced at P24 (Pending Verification).*

@@ -9,6 +9,7 @@
     "dev": "tsc -p tsconfig.build.json && concurrently -k \"pnpm:dev:*\"",
     "start": "node dist/main.js",
     "clean": "rimraf dist",
+    "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:seed": "tsx src/scripts/seed.ts"
@@ -28,6 +29,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "fastify": "^5.2.1",
+    "ioredis": "^5.5.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },

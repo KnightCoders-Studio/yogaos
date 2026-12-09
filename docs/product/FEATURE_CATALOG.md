@@ -1,8 +1,8 @@
 # YogaOS — Consolidated Feature Catalog & Requirements Matrix
 
 **Document Reference:** `docs/product/FEATURE_CATALOG.md`  
-**Version:** 1.1.0 (V1 Baseline Finalization — Phase P03)  
-**Status:** Approved Technical Baseline  
+**Version:** 1.2.0 (Baseline Synced at Phase P24)  
+**Status:** Active Product Catalog (`P07–P24` Implemented; `P25–P45` Scheduled)  
 **Author:** Senior Product Architect & Technical Product Manager  
 
 ---
@@ -102,8 +102,9 @@ Following the P03 baseline review, **CND-08 (Essential Offline Playback & Post-C
 | **BKG-03** | Booking Cancellation & Auto-Promotion | Front Desk / System | Free up spots and promote waitlisted students automatically. | **P0** | BKG-02 | If an enrolled student cancels before cutoff, the spot is freed; top waitlisted student is automatically enrolled and notified. |
 | **BKG-04** | Front Desk Rapid Check-In Roster | Front Desk Staff | Process student arrivals quickly prior to class start. | **P0** | BKG-01 | Real-time roster; 1-click check-in updates status to `ATTENDED`; displays student injury caution badge without medical details. |
 | **BKG-05** | No-Show & Late Cancellation Tracking | Front Desk / Manager | Enforce studio attendance policies and discourage empty bookings. | **P0** | BKG-04 | Mark un-attended bookings as `NO_SHOW` or `LATE_CANCEL`; deducts class pass credit according to studio rule. |
-| **BKG-06** | Walk-In Booking & Instant Pass Sell | Front Desk Staff | Accommodate unregistered students arriving at studio door. | **P1** | BKG-01, MEM-02, BIL-01 | Single consolidated modal to register student, sell pass, record payment, and check into current class in under 60 seconds. |
-| **BKG-07** | Self-Service Check-In Kiosk Mode | Student | Enable students to tap/search phone number at studio entrance tablet. | **P1** | BKG-04 | Fullscreen locked tablet view allowing student to enter phone number, view their booking, and tap "Check In". |
+| **BKG-06** | Walk-In Booking & Instant Pass Sell | Front Desk Staff | Accommodate unregistered students arriving at studio door. | **P1** *(Shipped)* | BKG-01, MEM-02, BIL-01 | Single consolidated modal to register student, sell pass, record payment, and check into current class in under 60 seconds. |
+| **BKG-07** | Self-Service Check-In Kiosk Mode | Student | Enable students to tap/search phone number at studio entrance tablet. | **P1** *(Shipped)* | BKG-04 | Fullscreen locked tablet view allowing student to enter phone number, view their booking, and tap "Check In". |
+| **BKG-08** | Online Classrooms & Public Join Links | Instructor / Student | Support remote & hybrid studio sessions with delivery-mode tracking. | **P1** *(Shipped P19/P22)* | BKG-01 | Tokenized `/join/[token]` access, live session delivery page `/live/[sessionId]`, online/offline attendance check-in and check-out. |
 
 ---
 
@@ -115,8 +116,9 @@ Following the P03 baseline review, **CND-08 (Essential Offline Playback & Post-C
 | **MEM-02** | Student Membership Assignment | Front Desk / Manager | Issue a membership plan or pass pack to a student. | **P0** | MEM-01, STU-01 | Assign plan, set custom start date, auto-calculate expiry date, allocate credit balance, and link to payment transaction. |
 | **MEM-03** | Credit Consumption & Expiry Engine | System | Track remaining pass credits and flag expired subscriptions. | **P0** | MEM-02, BKG-04 | Automatically deducts 1 credit upon check-in; background task marks status `EXPIRED` once validity date passes or credits reach zero. |
 | **MEM-04** | Membership Freeze & Extension | Studio Manager | Pause student membership during injury or travel. | **P0** | MEM-02 | Manager specifies freeze start and end date; system pauses credit use and extends overall membership expiration by exact frozen days. |
-| **MEM-05** | Multi-Branch Pass Eligibility Rules | Studio Owner | Control whether passes can be used across multiple branches. | **P1** | MEM-01, ORG-02 | Configure plan flag: `HOME_BRANCH_ONLY` vs `ALL_BRANCHES_VALID`; system verifies branch eligibility during booking. |
-| **MEM-06** | Membership Renewal Alerts & Tracking | Front Desk / Manager | Proactively retain expiring members. | **P1** | MEM-03 | Filter students whose memberships expire in next 7/14 days; generate automated reminder list. |
+| **MEM-05** | Multi-Branch Pass Eligibility Rules | Studio Owner | Control whether passes can be used across multiple branches. | **P1** *(Shipped)* | MEM-01, ORG-02 | Configure plan flag: `HOME_BRANCH_ONLY` vs `ALL_BRANCHES_VALID`; system verifies branch eligibility during booking. |
+| **MEM-06** | Membership Renewal Alerts & Tracking | Front Desk / Manager | Proactively retain expiring members. | **P1** *(Shipped)* | MEM-03 | Filter students whose memberships expire in next 7/14 days; generate automated reminder list. |
+| **MEM-07** | Monthly Course Packages & Auto-Enroll | Studio Owner / Student | Sell recurring monthly course bundles linked to a batch without manual per-class booking. | **P1** *(Shipped P23/P24)* | MEM-01, CLS-02 | `COURSE_PACKAGE` plan binds to a batch (`batchId`), supports `autoEnrollClasses`, `yogaStyle`, cover `imageUrl`, and `includedYogaTopics` preview in portal. |
 
 ---
 
@@ -129,7 +131,8 @@ Following the P03 baseline review, **CND-08 (Essential Offline Playback & Post-C
 | **BIL-03** | Refund & Credit Note Logging | Studio Manager / Owner | Process membership cancellations or billing errors cleanly. | **P0** | BIL-02 | Record full or partial refunds with mandatory reason; update membership status; generate official Credit Note document. |
 | **BIL-04** | Daily Collections & Cash Summary | Studio Manager / Owner | End-of-day financial reconciliation for front desk shifts. | **P0** | BIL-01 | Report showing total cash, UPI, card, and bank transfers collected today with cashier sign-off summary. |
 | **BIL-05** | GST Summary Report Export | Studio Owner / Accountant | Provide monthly tax summary for chartered accountant filing. | **P1** | BIL-02 | Export CSV of B2C and B2B invoices with Taxable Value, CGST, SGST, IGST totals, and credit notes for GSTR-1 preparation. |
-| **BIL-06** | Payment Gateway Integration (Razorpay) | Front Desk / Student | Direct digital payment link generation for remote renewals. | **P1** | BIL-01 | Generate Razorpay payment link sent via WhatsApp/SMS; automatically marks payment complete upon webhook confirmation. |
+| **BIL-06** | Payment Gateway Integration (Razorpay & Stripe) | Front Desk / Student | Direct digital checkout and webhook reconciliation for memberships and renewals. | **P1** *(Shipped)* | BIL-01 | Supports Razorpay & Stripe adapters (`GatewaysService`), HMAC webhook verification, idempotency, and student portal wallet/plan checkout. |
+| **PAY-01** | Instructor Pay Rates & Payroll Payouts | Studio Owner / Manager | Calculate teacher compensation across completed sessions. | **P1** *(Shipped P21)* | INS-05, BIL-01 | Configure teacher pay models/rates (`apps/api/src/modules/payroll`) and manage `/payroll` payouts. |
 
 ---
 
@@ -176,24 +179,24 @@ Following the P03 baseline review, **CND-08 (Essential Offline Playback & Post-C
 
 ---
 
-### Module 11: Practitioner Experience (Future Scope)
+### Module 11: Practitioner Experience & Student Wallet
 
 | Feature ID | Feature Name | Primary User | Business Purpose | Priority | Dependencies | Key Acceptance Criteria |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
-| **PRC-01** | Student Web Booking Portal | Student | Allow students to self-book classes online via studio link. | **P1** | BKG-01, MEM-02 | Web portal where authenticated students view schedule, book class, cancel booking, and see remaining credits. |
+| **PRC-01** | Student Web Booking Portal & Credits Wallet | Student | Allow students to self-book classes, view credits wallet, and buy plans/packages online. | **P1** *(Shipped P20/P23)* | BKG-01, MEM-02 | Authenticated OTP student portal (`/portal`) with header Credits Wallet, course package browser, booking, and cancellation. |
 | **PRC-02** | Native Mobile App (iOS / Android) | Student | Mobile application for class booking and practice history. | **P2** | PRC-01 | Dedicated Expo/React Native mobile app with push notifications. |
-| **PRC-03** | Personal Practice History & Streaks | Student | Motivate ongoing practice through attendance milestones. | **P2** | PRC-01 | Personal dashboard showing monthly class count, favorite asanas, and attendance streak badges. |
+| **PRC-03** | Personal Practice History & Streaks | Student | Motivate ongoing practice through attendance milestones. | **P2** *(Shipped P20)* | PRC-01 | Personal dashboard showing monthly class count and attendance streak metrics. |
 | **PRC-04** | Self-Service Digital Waiver Signing | Student | Sign studio liability waiver directly on personal device. | **P2** | STU-05 | Digital signature capture embedded in initial registration flow. |
 
 ---
 
-### Module 12: Therapy & Clinical Workspace (Explicitly Out of Scope for V1)
+### Module 12: Therapy & Clinical Workspace (Planned Expansion: P25, P31, P32)
 
 | Feature ID | Feature Name | Primary User | Business Purpose | Priority | Notes / Boundary |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| **THR-01** | Clinical Client Intake & Assessment | Yoga Therapist | In-depth medical history and clinical body charting. | **OUT OF SCOPE** | Requires strict healthcare regulatory compliance (HIPAA/DISHA); deferred to V3. |
-| **THR-02** | Individualized Therapy Practice Plans | Yoga Therapist | Prescriptive yoga therapy protocols for pathologies. | **OUT OF SCOPE** | Product boundary: No medical claims without qualified clinical review. |
-| **THR-03** | Therapy Progress Notes & Outcomes | Yoga Therapist | Clinical SOAP notes and symptom outcome metrics. | **OUT OF SCOPE** | Deferred to standalone specialized therapy module in V3. |
+| **THR-01** | Clinical Client Intake & Assessment | Yoga Therapist | Structured therapy assessments with strict owner/therapist-only visibility. | **P25 / P32** | Role-isolated clinical records (`THERAPIST` + `OWNER` only, full audit logging). |
+| **THR-02** | Individualized Therapy Practice Plans & Appointments | Yoga Therapist | 1-to-1 / therapy scheduling and non-diagnostic practice plans. | **P31 / P32** | Practitioner availability, contraindication checks against asana catalog. |
+| **THR-03** | Therapy Progress Notes & Outcomes | Yoga Therapist | Track session progress and follow-up goals with encrypted storage. | **P25 / P32** | Encrypted at rest via AES-256-GCM; non-clinical summary badge for front desk. |
 
 ---
 

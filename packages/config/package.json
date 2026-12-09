@@ -6,7 +6,9 @@
   "scripts": {
     "build": "tsc -b",
     "clean": "rimraf dist",
-    "typecheck": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

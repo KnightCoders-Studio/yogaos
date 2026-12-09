@@ -11,6 +11,20 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
 const logger = getLogger('Bootstrap');
 
+export function resolveTrustProxy(raw?: string): boolean | number | string {
+  if (!raw || raw.trim() === '' || raw.trim().toLowerCase() === 'true') {
+    return true;
+  }
+  if (raw.trim().toLowerCase() === 'false') {
+    return false;
+  }
+  const asNumber = Number(raw);
+  if (!Number.isNaN(asNumber) && Number.isInteger(asNumber) && asNumber >= 0) {
+    return asNumber;
+  }
+  return raw.trim();
+}
+
 async function bootstrap() {
   const env = getEnv();
 
@@ -18,6 +32,7 @@ async function bootstrap() {
     AppModule,
     new FastifyAdapter({
       logger: false, // We use structured @yogaos/logger
+      trustProxy: resolveTrustProxy(process.env.TRUST_PROXY),
       bodyLimit: 30 * 1024 * 1024, // 30MB for local media uploads
     })
   );
