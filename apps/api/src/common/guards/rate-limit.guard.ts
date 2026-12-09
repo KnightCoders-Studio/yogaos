@@ -5,6 +5,7 @@ import {
   HttpException,
   HttpStatus,
   OnModuleDestroy,
+  OnModuleInit,
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -24,6 +25,10 @@ export const RateLimit = (limit = 15, ttlSeconds = 60) =>
   SetMetadata(RATE_LIMIT_KEY, { limit, ttlSeconds });
 
 export interface RateLimitRedisClient {
+  status?: string;
+  connect?: () => Promise<void>;
+  once?: (event: string, listener: (...args: any[]) => void) => unknown;
+  off?: (event: string, listener: (...args: any[]) => void) => unknown;
   eval(
     script: string,
     numkeys: number,
@@ -62,12 +67,13 @@ return {1, 0}
 `;
 
 @Injectable()
-export class RateLimitGuard implements CanActivate, OnModuleDestroy {
+export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestroy {
   private readonly logger = getLogger('RateLimitGuard');
   private readonly clients = new Map<string, ClientRecord>();
   private readonly reflector: Reflector;
   private readonly injectedRedis?: RateLimitRedisClient | null;
   private ownedRedis: Redis | null = null;
+  private connectPromise: Promise<void> | null = null;
   private loggedRedisFallback = false;
 
   constructor(reflector?: Reflector, redisClient?: RateLimitRedisClient | null) {
@@ -123,22 +129,73 @@ export class RateLimitGuard implements CanActivate, OnModuleDestroy {
     if (req.ip && req.ip.trim().length > 0) {
       return req.ip.trim();
     }
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-      return forwarded.split(',')[0].trim();
-    }
-    if (Array.isArray(forwarded) && forwarded.length > 0) {
-      return forwarded[0].split(',')[0].trim();
-    }
     return req.socket?.remoteAddress || 'unknown-client';
   }
 
+  onModuleInit(): void {
+    const redis = this.getRedisClient();
+    if (redis) {
+      // Non-blocking warm-up shared through connectPromise so startup waits do not block boot.
+      void this.ensureRedisConnected(redis).catch(() => undefined);
+    }
+  }
+
   async onModuleDestroy(): Promise<void> {
+    this.connectPromise = null;
     if (this.ownedRedis) {
       const client = this.ownedRedis;
       this.ownedRedis = null;
       await client.quit().catch(() => client.disconnect());
     }
+  }
+
+  private async ensureRedisConnected(redis: RateLimitRedisClient): Promise<void> {
+    if (!redis.connect || !redis.status || redis.status === 'ready') {
+      return;
+    }
+
+    if (!this.connectPromise) {
+      this.connectPromise = (async () => {
+        try {
+          if (redis.status === 'wait') {
+            await redis.connect!();
+            return;
+          }
+
+          if (redis.status === 'connecting' || redis.status === 'reconnecting') {
+            if (!redis.once || !redis.off) {
+              return;
+            }
+            await new Promise<void>((resolve, reject) => {
+              const onReady = () => {
+                cleanup();
+                resolve();
+              };
+              const onError = (err: unknown) => {
+                cleanup();
+                reject(err instanceof Error ? err : new Error(String(err)));
+              };
+              const onClose = () => {
+                cleanup();
+                reject(new Error('Redis connection closed before ready'));
+              };
+              const cleanup = () => {
+                redis.off!('ready', onReady);
+                redis.off!('error', onError);
+                redis.off!('close', onClose);
+              };
+              redis.once!('ready', onReady);
+              redis.once!('error', onError);
+              redis.once!('close', onClose);
+            });
+          }
+        } finally {
+          this.connectPromise = null;
+        }
+      })();
+    }
+
+    await this.connectPromise;
   }
 
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
@@ -181,9 +238,7 @@ export class RateLimitGuard implements CanActivate, OnModuleDestroy {
     const member = `${now}-${crypto.randomUUID()}`;
 
     try {
-      if (redis instanceof Redis && redis.status === 'wait') {
-        await redis.connect();
-      }
+      await this.ensureRedisConnected(redis);
 
       const result = (await redis.eval(
         SLIDING_WINDOW_LUA,

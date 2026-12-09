@@ -11,18 +11,28 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
 const logger = getLogger('Bootstrap');
 
-export function resolveTrustProxy(raw?: string): boolean | number | string {
-  if (!raw || raw.trim() === '' || raw.trim().toLowerCase() === 'true') {
-    return true;
-  }
-  if (raw.trim().toLowerCase() === 'false') {
+export function resolveTrustProxy(raw?: string): boolean | number | string | string[] {
+  if (!raw) {
     return false;
   }
-  const asNumber = Number(raw);
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed.toLowerCase() === 'false') {
+    return false;
+  }
+  if (trimmed.toLowerCase() === 'true') {
+    return true;
+  }
+  const asNumber = Number(trimmed);
   if (!Number.isNaN(asNumber) && Number.isInteger(asNumber) && asNumber >= 0) {
     return asNumber;
   }
-  return raw.trim();
+  if (trimmed.includes(',')) {
+    return trimmed
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+  }
+  return trimmed;
 }
 
 async function bootstrap() {

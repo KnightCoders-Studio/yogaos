@@ -131,29 +131,94 @@ describe('RateLimitGuard (Redis sliding window + fallback)', () => {
     expect(headers['Retry-After']).toBeDefined();
   });
 
-  it('extracts first client IP from x-forwarded-for when req.ip is absent', () => {
+  it('does not allow spoofed x-forwarded-for headers to bypass limit when req.ip stays the TCP peer IP (trustProxy=false)', () => {
     const reflector = new Reflector();
     reflector.getAllAndOverride = () => ({ limit: 1, ttlSeconds: 60 });
     const guard = new RateLimitGuard(reflector, null);
     const headers: Record<string, string> = {};
-    const ctx = {
-      getHandler: () => () => {},
-      getClass: () => class MockController {},
-      switchToHttp: () => ({
-        getRequest: () => ({
-          ip: '',
-          url: '/auth/login',
-          headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' },
-        }),
-        getResponse: () => ({
-          header: (k: string, v: string) => {
-            headers[k] = v;
-          },
-        }),
-      }),
-    } as unknown as ExecutionContext;
 
-    expect(guard.canActivate(ctx)).toBe(true);
-    expect(() => guard.canActivate(ctx)).toThrow(HttpException);
+    const makeSpoofedCtx = (spoofedXff: string): ExecutionContext =>
+      ({
+        getHandler: () => () => {},
+        getClass: () => class MockController {},
+        switchToHttp: () => ({
+          getRequest: () => ({
+            ip: '198.51.100.1',
+            url: '/auth/login',
+            headers: { 'x-forwarded-for': spoofedXff },
+          }),
+          getResponse: () => ({
+            header: (k: string, v: string) => {
+              headers[k] = valueOrString(v);
+            },
+          }),
+        }),
+      }) as unknown as ExecutionContext;
+
+    expect(guard.canActivate(makeSpoofedCtx('203.0.113.10'))).toBe(true);
+    expect(() => guard.canActivate(makeSpoofedCtx('203.0.113.11'))).toThrow(HttpException);
+    expect(headers['Retry-After']).toBeDefined();
+  });
+
+  it('coalesces concurrent lazyConnect first requests onto one connect() call without triggering a false fallback warning', async () => {
+    let connectCalls = 0;
+    const zsets = new Map<string, Array<{ member: string; score: number }>>();
+
+    const lazyClient: RateLimitRedisClient = {
+      status: 'wait',
+      connect: async () => {
+        connectCalls += 1;
+        if (lazyClient.status !== 'wait') {
+          throw new Error('Redis is already connecting/connected');
+        }
+        lazyClient.status = 'connecting';
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        lazyClient.status = 'ready';
+      },
+      eval: async (_script, _numkeys, ...args) => {
+        if (lazyClient.status !== 'ready') {
+          throw new Error("Stream isn't writeable and enableOfflineQueue options is false");
+        }
+        const key = String(args[0]);
+        const now = Number(args[1]);
+        const windowStart = Number(args[2]);
+        const ttlMs = Number(args[3]);
+        const limit = Number(args[4]);
+        const member = String(args[5]);
+        const current = (zsets.get(key) || []).filter((e) => e.score > windowStart);
+        if (current.length >= limit) {
+          return [0, Math.max(1000, current[0].score + ttlMs - now)];
+        }
+        current.push({ member, score: now });
+        zsets.set(key, current);
+        return [1, 0];
+      },
+    };
+
+    const reflector = new Reflector();
+    reflector.getAllAndOverride = () => ({ limit: 3, ttlSeconds: 60 });
+    const guard = new RateLimitGuard(reflector, lazyClient);
+    const warnSpy = vi.spyOn(
+      (guard as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger,
+      'warn'
+    );
+    const headers: Record<string, string> = {};
+    const ctx = createMockContext('198.51.100.55', '/auth/login', headers);
+
+    const results = await Promise.allSettled([
+      guard.canActivate(ctx),
+      guard.canActivate(ctx),
+      guard.canActivate(ctx),
+      guard.canActivate(ctx),
+    ]);
+
+    expect(connectCalls).toBe(1);
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(3);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
   });
 });
+
+function valueOrString(v: string): string {
+  return v;
+}
