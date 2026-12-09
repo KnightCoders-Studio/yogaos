@@ -15,6 +15,8 @@ import * as crypto from 'crypto';
 import { getLogger } from '@yogaos/logger';
 
 export const RATE_LIMIT_KEY = 'RATE_LIMIT_CONFIG';
+const CONNECT_TIMEOUT_MS = 300;
+const CIRCUIT_BREAKER_COOLDOWN_MS = 15_000;
 
 export interface RateLimitConfig {
   limit: number;
@@ -74,7 +76,7 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
   private readonly injectedRedis?: RateLimitRedisClient | null;
   private ownedRedis: Redis | null = null;
   private connectPromise: Promise<void> | null = null;
-  private loggedRedisFallback = false;
+  private circuitOpenUntil = 0;
 
   constructor(reflector?: Reflector, redisClient?: RateLimitRedisClient | null) {
     this.reflector = reflector || new Reflector();
@@ -115,9 +117,13 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
           });
 
       this.ownedRedis.on('error', (err) => {
-        if (!this.loggedRedisFallback) {
-          this.loggedRedisFallback = true;
-          this.logger.warn({ err }, 'Redis rate-limit client error; falling back to in-memory window');
+        const nowMs = Date.now();
+        if (nowMs >= this.circuitOpenUntil) {
+          this.circuitOpenUntil = nowMs + CIRCUIT_BREAKER_COOLDOWN_MS;
+          this.logger.warn(
+            { err, cooldownMs: CIRCUIT_BREAKER_COOLDOWN_MS },
+            'Redis rate-limit client error; circuit opened for 15s using in-memory fallback'
+          );
         }
       });
     }
@@ -156,17 +162,29 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
 
     if (!this.connectPromise) {
       this.connectPromise = (async () => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           if (redis.status === 'wait') {
-            await redis.connect!();
+            const timeoutPromise = new Promise<never>((_resolve, reject) => {
+              timer = setTimeout(() => {
+                reject(new Error(`Redis connect timeout after ${CONNECT_TIMEOUT_MS}ms`));
+              }, CONNECT_TIMEOUT_MS);
+            });
+            await Promise.race([redis.connect!(), timeoutPromise]);
             return;
           }
 
           if (redis.status === 'connecting' || redis.status === 'reconnecting') {
-            if (!redis.once || !redis.off) {
-              return;
-            }
             await new Promise<void>((resolve, reject) => {
+              const cleanup = () => {
+                if (timer) {
+                  clearTimeout(timer);
+                  timer = undefined;
+                }
+                redis.off?.('ready', onReady);
+                redis.off?.('error', onError);
+                redis.off?.('close', onClose);
+              };
               const onReady = () => {
                 cleanup();
                 resolve();
@@ -179,17 +197,21 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
                 cleanup();
                 reject(new Error('Redis connection closed before ready'));
               };
-              const cleanup = () => {
-                redis.off!('ready', onReady);
-                redis.off!('error', onError);
-                redis.off!('close', onClose);
-              };
-              redis.once!('ready', onReady);
-              redis.once!('error', onError);
-              redis.once!('close', onClose);
+
+              timer = setTimeout(() => {
+                cleanup();
+                reject(new Error(`Redis connect timeout after ${CONNECT_TIMEOUT_MS}ms`));
+              }, CONNECT_TIMEOUT_MS);
+
+              redis.once?.('ready', onReady);
+              redis.once?.('error', onError);
+              redis.once?.('close', onClose);
             });
           }
         } finally {
+          if (timer) {
+            clearTimeout(timer);
+          }
           this.connectPromise = null;
         }
       })();
@@ -219,7 +241,7 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
     const clientKey = `${ip}:${routePath}`;
 
     const redis = this.getRedisClient();
-    if (!redis) {
+    if (!redis || Date.now() < this.circuitOpenUntil) {
       return this.checkMemoryRateLimit(clientKey, config, res);
     }
 
@@ -251,7 +273,10 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
         member
       )) as [number, number] | null;
 
-      this.loggedRedisFallback = false;
+      if (this.circuitOpenUntil > 0) {
+        this.circuitOpenUntil = 0;
+        this.logger.info('Redis rate-limit circuit closed; resumed distributed Redis rate limiting');
+      }
 
       if (Array.isArray(result) && Number(result[0]) === 0) {
         const retryAfterSeconds = Math.max(1, Math.ceil(Number(result[1] || ttlMs) / 1000));
@@ -263,9 +288,14 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
       if (err instanceof HttpException) {
         throw err;
       }
-      if (!this.loggedRedisFallback) {
-        this.loggedRedisFallback = true;
-        this.logger.warn({ err }, 'Redis rate-limit check unavailable; using in-memory fallback');
+      const nowMs = Date.now();
+      const wasClosed = nowMs >= this.circuitOpenUntil;
+      this.circuitOpenUntil = nowMs + CIRCUIT_BREAKER_COOLDOWN_MS;
+      if (wasClosed) {
+        this.logger.warn(
+          { err, cooldownMs: CIRCUIT_BREAKER_COOLDOWN_MS },
+          'Redis rate-limit check unavailable; circuit opened for 15s using in-memory fallback'
+        );
       }
       return this.checkMemoryRateLimit(clientKey, config, res);
     }

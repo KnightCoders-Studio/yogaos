@@ -149,7 +149,7 @@ describe('RateLimitGuard (Redis sliding window + fallback)', () => {
           }),
           getResponse: () => ({
             header: (k: string, v: string) => {
-              headers[k] = valueOrString(v);
+              headers[k] = v;
             },
           }),
         }),
@@ -217,8 +217,98 @@ describe('RateLimitGuard (Redis sliding window + fallback)', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(3);
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
   });
-});
 
-function valueOrString(v: string): string {
-  return v;
-}
+  it('times out ensureRedisConnected after ~300ms when Redis is stuck reconnecting and falls back', async () => {
+    vi.useFakeTimers();
+    try {
+      const stuckClient: RateLimitRedisClient = {
+        status: 'reconnecting',
+        connect: async () => {},
+        once: () => stuckClient,
+        off: () => stuckClient,
+        eval: async () => [1, 0],
+      };
+
+      const reflector = new Reflector();
+      reflector.getAllAndOverride = () => ({ limit: 2, ttlSeconds: 60 });
+      const guard = new RateLimitGuard(reflector, stuckClient);
+      const warnSpy = vi.spyOn(
+        (guard as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger,
+        'warn'
+      );
+      const headers: Record<string, string> = {};
+      const ctx = createMockContext('198.51.100.77', '/auth/login', headers);
+
+      const pending = guard.canActivate(ctx) as Promise<boolean>;
+      await vi.advanceTimersByTimeAsync(310);
+
+      await expect(pending).resolves.toBe(true);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens circuit for 15s on Redis failure (1 warn), bypasses Redis during cooldown, and closes on recovery (1 info)', async () => {
+    vi.useFakeTimers();
+    try {
+      let shouldFail = true;
+      const evalSpy = vi.fn(async () => {
+        if (shouldFail) {
+          throw new Error('ECONNREFUSED');
+        }
+        return [1, 0];
+      });
+
+      const flakyRedis: RateLimitRedisClient = {
+        eval: evalSpy,
+      };
+
+      const reflector = new Reflector();
+      reflector.getAllAndOverride = () => ({ limit: 5, ttlSeconds: 60 });
+      const guard = new RateLimitGuard(reflector, flakyRedis);
+      const loggerRef = (
+        guard as unknown as {
+          logger: {
+            warn: (...args: unknown[]) => void;
+            info: (...args: unknown[]) => void;
+          };
+        }
+      ).logger;
+      const warnSpy = vi.spyOn(loggerRef, 'warn');
+      const infoSpy = vi.spyOn(loggerRef, 'info');
+
+      const headers: Record<string, string> = {};
+      const ctx = createMockContext('198.51.100.88', '/auth/login', headers);
+
+      // 1st call hits Redis -> fails -> opens circuit with 1 warn + uses memory fallback
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(evalSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(infoSpy).toHaveBeenCalledTimes(0);
+
+      // 2nd call within 15s cooldown -> skips Redis completely (sync memory fallback)
+      const secondResult = guard.canActivate(ctx);
+      expect(secondResult).toBe(true);
+      expect(evalSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      // Advance past 15s cooldown and mark Redis healthy again
+      shouldFail = false;
+      await vi.advanceTimersByTimeAsync(15_001);
+
+      // 3rd call probes Redis -> succeeds -> closes circuit with 1 info log
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(evalSpy).toHaveBeenCalledTimes(2);
+      expect(infoSpy).toHaveBeenCalledTimes(1);
+
+      // 4th call runs normally through Redis without extra info/warn logs
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+      expect(evalSpy).toHaveBeenCalledTimes(3);
+      expect(infoSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -205,8 +205,16 @@ describe('RateLimitGuard Real Redis Integration Tests (Lua Sliding Window)', () 
       expect(results.filter((r) => r.status === 'rejected')).toHaveLength(2);
     } finally {
       await guard.onModuleDestroy();
-      process.env.RATE_LIMIT_USE_REDIS = prevUseRedis;
-      process.env.RATE_LIMIT_USE_IN_MEMORY = prevUseInMemory;
+      if (prevUseRedis === undefined) {
+        delete process.env.RATE_LIMIT_USE_REDIS;
+      } else {
+        process.env.RATE_LIMIT_USE_REDIS = prevUseRedis;
+      }
+      if (prevUseInMemory === undefined) {
+        delete process.env.RATE_LIMIT_USE_IN_MEMORY;
+      } else {
+        process.env.RATE_LIMIT_USE_IN_MEMORY = prevUseInMemory;
+      }
     }
   });
 });
