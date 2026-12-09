@@ -10,7 +10,7 @@ export interface EncryptedPayload {
 
 @Injectable()
 export class CryptoService {
-  private readonly saltRounds = 10;
+  private readonly saltRounds = 12;
   private readonly encryptionKey: Buffer;
 
   constructor() {

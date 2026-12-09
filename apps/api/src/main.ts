@@ -11,6 +11,26 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
 const logger = getLogger('Bootstrap');
 
+export function resolveTrustProxy(raw?: string): boolean | string | string[] {
+  if (!raw) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed.toLowerCase() === 'false') {
+    return false;
+  }
+  if (trimmed.toLowerCase() === 'true') {
+    return true;
+  }
+  if (trimmed.includes(',')) {
+    return trimmed
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+  }
+  return trimmed;
+}
+
 async function bootstrap() {
   const env = getEnv();
 
@@ -18,6 +38,7 @@ async function bootstrap() {
     AppModule,
     new FastifyAdapter({
       logger: false, // We use structured @yogaos/logger
+      trustProxy: resolveTrustProxy(process.env.TRUST_PROXY),
       bodyLimit: 30 * 1024 * 1024, // 30MB for local media uploads
     })
   );

@@ -33,8 +33,8 @@
 
 ## 3. Infrastructure & Deployment Limitations
 
-1. **In-Memory Rate Limiting:**
-   - The built-in `RateLimitGuard` operates on an in-memory sliding window per API process.
-   - In horizontally scaled multi-pod Kubernetes or cluster deployments, rate-limiting should be offloaded to Redis or Cloudflare WAF to maintain global rate-limit state across instances.
+1. **Distributed Redis Rate Limiting with Local Fallback:**
+   - As of P24, `RateLimitGuard` (`apps/api/src/common/guards/rate-limit.guard.ts`) executes an atomic sliding-window Lua script against Redis via `ioredis` whenever `REDIS_URL` / `REDIS_HOST` is configured (or `RATE_LIMIT_USE_REDIS=true` in test mode).
+   - If Redis is unreachable or not configured in local dev/test, it logs a warning and falls back gracefully to a per-process in-memory sliding window so API requests do not fail open/closed during local development. Production multi-instance deployments must ensure Redis 7 is healthy.
 2. **Local Media vs Cloud CDN:**
    - The default development environment stores media asset URLs locally or on S3 mock URLs. Production deployments require configuring AWS S3 or Cloudflare R2 bucket credentials with CloudFront / CDN distribution for high-throughput video delivery.

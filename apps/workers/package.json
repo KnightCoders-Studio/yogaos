@@ -7,7 +7,9 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "clean": "rimraf dist",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint --config ../../eslint.config.mjs .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@yogaos/config": "workspace:*",
@@ -18,6 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.9",
+    "eslint": "^9.22.0",
     "rimraf": "^6.0.1",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2"

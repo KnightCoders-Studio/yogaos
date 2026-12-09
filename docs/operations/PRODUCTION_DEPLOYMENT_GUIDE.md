@@ -48,6 +48,7 @@ All production secrets and runtime flags must be configured via environment vari
 | `NEXT_PUBLIC_API_URL` | Yes | `https://api.yogaos.in/v1` | Publicly accessible API base URL. |
 | `NEXT_PUBLIC_APP_URL` | Yes | `https://app.yogaos.in` | Publicly accessible Web app base URL. |
 | `CORS_ALLOWED_ORIGINS`| Yes | `https://app.yogaos.in` | Comma-separated list of allowed web origins. |
+| `TRUST_PROXY` | No | `false` (e.g. `127.0.0.1,10.0.0.0/8` or `loopback,uniquelocal`) | Fastify 5 reverse-proxy trust setting. Defaults to `false` to prevent `X-Forwarded-For` spoofing (and Fastify 5 fails closed on raw hop counts); configure trusted proxy IP/CIDR ranges (`127.0.0.1,10.0.0.0/8`) or presets (`loopback,uniquelocal`) behind Nginx/Cloudflare/ALB so `req.ip` reflects the real client IP. |
 | `LOG_LEVEL` | No | `info` | Logging verbosity (`fatal`, `error`, `warn`, `info`, `debug`). |
 
 ---

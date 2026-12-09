@@ -4,7 +4,7 @@ import * as bcrypt from 'bcryptjs';
 async function seed() {
   console.log('Seeding YogaOS demo workspace...');
 
-  const passwordHash = await bcrypt.hash('YogaOS@2026', 10);
+  const passwordHash = await bcrypt.hash('YogaOS@2026', 12);
 
   // 1. Demo Users
   const upsertUser = async (email: string, fullName: string, phone: string) => {
