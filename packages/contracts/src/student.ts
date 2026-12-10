@@ -267,6 +267,7 @@ export const StudentBuyPlanSchema = z.object({
 export type StudentBuyPlanInput = z.input<typeof StudentBuyPlanSchema>;
 
 export const StudentPortalDashboardSchema = z.object({
+  academyJourney: z.enum(['student','training','careers']).optional(),
   student: z.object({
     id: z.string().uuid(),
     fullName: z.string(),
@@ -301,6 +302,7 @@ export const StudentPortalDashboardSchema = z.object({
       capacity: z.number().int(),
       bookedCount: z.number().int(),
       alreadyBooked: z.boolean(),
+      includedInCourse: z.boolean().optional(),
       deliveryMode: z.enum(['OFFLINE', 'ONLINE', 'HYBRID']).optional(),
       dropInPrice: z.number().nullable().optional(),
       meetingUrl: z.string().nullable(),

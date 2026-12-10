@@ -6,7 +6,7 @@ import {
   revalidateSessionReadiness,
   cleanupUnreferencedMedia,
   CACHE_NAME,
-} from '../../web/src/lib/offline-media-storage.js';
+} from '../../academy/src/lib/offline-media-storage.js';
 import {
   ConductorStateMachine,
   InvalidTransitionError,

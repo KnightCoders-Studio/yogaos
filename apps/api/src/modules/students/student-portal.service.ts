@@ -4,7 +4,7 @@ import {
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
-import { prisma, BookingStatus, MembershipStatus } from '@yogaos/database';
+import { prisma, Prisma, BookingStatus, MembershipStatus } from '@yogaos/database';
 import type {
   StudentRequestOtpInput,
   StudentVerifyOtpInput,
@@ -17,7 +17,6 @@ import * as crypto from 'crypto';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { BookingsService } from '../bookings/bookings.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
-import { PaymentsService } from '../billing/payments.service.js';
 import { computeStudentTracking } from './student-tracking.util.js';
 import { mapPlanCourseMetadata } from '../student-plans/course-enrollment.helper.js';
 
@@ -34,8 +33,7 @@ export class StudentPortalService {
   constructor(
     private readonly cryptoService: CryptoService,
     private readonly bookingsService: BookingsService,
-    private readonly invoicesService: InvoicesService,
-    private readonly paymentsService: PaymentsService
+    private readonly invoicesService: InvoicesService
   ) {}
 
   private async findMatchingStudents(mobilePhone: string, studioSlug?: string) {
@@ -49,7 +47,8 @@ export class StudentPortalService {
     const candidates = await prisma.student.findMany({
       where: {
         deletedAt: null,
-        status: { not: 'INACTIVE' },
+        status: { notIn: ['INACTIVE','SUSPENDED'] },
+        NOT: { status:'LEAD', courseApplications:{some:{}} },
         ...(studioSlug
           ? {
               organization: {
@@ -260,6 +259,11 @@ export class StudentPortalService {
     };
   }
 
+  private async learningSessionFilter(tenantId:string,studentId:string,journey:string):Promise<Prisma.ClassSessionInstanceWhereInput>{
+    const training=journey!=='student';
+    if(training){const rows=await prisma.instituteEnrollment.findMany({where:{tenantId,studentId,status:{in:['ACTIVE','COMPLETED']},batchId:{not:null},rel_courseId:{kind:'YTTC'}},select:{batchId:true}});return {batchId:{in:rows.flatMap(r=>r.batchId?[r.batchId]:[])}};}
+    return {OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}]};
+  }
   private async authenticatePortalToken(rawToken?: string) {
     if (!rawToken) {
       throw new UnauthorizedException('Student portal session token is required');
@@ -280,7 +284,7 @@ export class StudentPortalService {
     if (!session || session.revokedAt || session.expiresAt < new Date()) {
       throw new UnauthorizedException('Student portal session is invalid or expired');
     }
-    if (session.student.deletedAt || session.organization.deletedAt) {
+    if (session.student.deletedAt || session.organization.deletedAt || ['INACTIVE','SUSPENDED'].includes(session.student.status) || (session.student.status==='LEAD' && await prisma.courseApplication.count({where:{tenantId:session.tenantId,studentId:session.studentId}}))) {
       throw new UnauthorizedException('Student account is inactive');
     }
 
@@ -290,6 +294,7 @@ export class StudentPortalService {
   async getDashboard(rawToken?: string): Promise<StudentPortalDashboard> {
     const portalSession = await this.authenticatePortalToken(rawToken);
     const { student, organization } = portalSession;
+    const learningFilter=await this.learningSessionFilter(student.tenantId,student.id,portalSession.academyJourney);
     const now = new Date();
     const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
@@ -301,10 +306,12 @@ export class StudentPortalService {
       studentPayments,
       availablePlans,
       creditLedgerEntries,
+      invoiceTotals,
+      paymentTotals,
     ] =
       await Promise.all([
         prisma.booking.findMany({
-          where: { tenantId: student.tenantId, studentId: student.id },
+          where: { tenantId: student.tenantId, studentId: student.id,session:learningFilter },
           include: {
             attendance: {
               select: {
@@ -331,11 +338,11 @@ export class StudentPortalService {
             batch: { select: { name: true } },
           },
           orderBy: { createdAt: 'desc' },
-          take: 10,
         }),
         prisma.classSessionInstance.findMany({
           where: {
             tenantId: student.tenantId,
+            ...learningFilter,
             status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
             endTimestamp: { gte: now },
             startTimestamp: { lte: sevenDaysLater },
@@ -378,6 +385,7 @@ export class StudentPortalService {
             tenantId: student.tenantId,
             isActive: true,
             deletedAt: null,
+            ...(portalSession.academyJourney==='student'?{OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}]}:{id:{in:[]}}),
           },
           include: {
             batch: {
@@ -405,8 +413,12 @@ export class StudentPortalService {
           orderBy: { createdAt: 'desc' },
           take: 40,
         }),
+        prisma.taxInvoice.aggregate({where:{tenantId:student.tenantId,studentId:student.id,status:{not:'VOID'}},_sum:{totalAmount:true,balanceDue:true}}),
+        prisma.paymentTransaction.aggregate({where:{tenantId:student.tenantId,studentId:student.id,status:'COMPLETED'},_sum:{amount:true}}),
       ]);
 
+    const activeCourseEnrollments=await prisma.instituteEnrollment.findMany({where:{tenantId:student.tenantId,studentId:student.id,status:'ACTIVE',batchId:{not:null},rel_courseId:{kind:portalSession.academyJourney==='student'?{not:'YTTC'}:'YTTC'}},select:{batchId:true}});
+    const courseBatchIds=new Set(activeCourseEnrollments.map(e=>e.batchId));
     const activeValidMemberships = memberships.filter(
       (m) =>
         m.status === MembershipStatus.ACTIVE &&
@@ -451,6 +463,7 @@ export class StudentPortalService {
     const missedBookings = records.filter((r) => r.trackingOutcome === 'MISSED');
 
     return {
+      academyJourney: portalSession.academyJourney as 'student' | 'training' | 'careers',
       student: {
         id: student.id,
         fullName: student.fullName,
@@ -475,6 +488,7 @@ export class StudentPortalService {
       availableSessions: upcomingStudioSessions.map((s) => ({
         id: s.id,
         batchId: s.batchId ?? null,
+        includedInCourse: !!s.batchId && courseBatchIds.has(s.batchId),
         className: s.classType.name,
         branchName: s.branch.name,
         roomName: s.room.name,
@@ -489,7 +503,7 @@ export class StudentPortalService {
           s.dropInPrice !== null && s.dropInPrice !== undefined
             ? Number(s.dropInPrice)
             : null,
-        meetingUrl: s.meetingUrl ?? null,
+        meetingUrl: s.bookings.some(b=>b.studentId===student.id)?s.meetingUrl??null:null,
       })),
       availablePlans: availablePlans.map((p) => ({
         id: p.id,
@@ -534,13 +548,13 @@ export class StudentPortalService {
       },
       feesSummary: {
         totalBilled: Math.round(
-          studentInvoices.reduce((sum, i) => sum + Number(i.totalAmount), 0) * 100
+          Number(invoiceTotals._sum.totalAmount ?? 0) * 100
         ) / 100,
         totalPaid: Math.round(
-          studentPayments.reduce((sum, p) => sum + Number(p.amount), 0) * 100
+          Number(paymentTotals._sum.amount ?? 0) * 100
         ) / 100,
         pendingDue: Math.round(
-          studentInvoices.reduce((sum, i) => sum + Number(i.balanceDue), 0) * 100
+          Number(invoiceTotals._sum.balanceDue ?? 0) * 100
         ) / 100,
         invoices: studentInvoices.map((i) => ({
           id: i.id,
@@ -573,7 +587,7 @@ export class StudentPortalService {
     const { student } = portalSession;
 
     const session = await prisma.classSessionInstance.findFirst({
-      where: { id: sessionInstanceId, tenantId: student.tenantId },
+      where: { id: sessionInstanceId, tenantId: student.tenantId,...await this.learningSessionFilter(student.tenantId,student.id,portalSession.academyJourney) },
       select: { instructorId: true },
     });
 
@@ -619,8 +633,11 @@ export class StudentPortalService {
     const portalSession = await this.authenticatePortalToken(rawToken);
     const { student } = portalSession;
 
+    if(portalSession.academyJourney!=='student')throw new BadRequestException('Membership plans are only for regular students');
+    if(input.payNow!==false)throw new BadRequestException('Online payment verification is not configured. Generate an invoice and pay the studio.');
     const plan = await prisma.membershipPlan.findFirst({
       where: {
+        OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}],
         id: input.membershipPlanId,
         tenantId: student.tenantId,
         isActive: true,
@@ -632,22 +649,23 @@ export class StudentPortalService {
       throw new NotFoundException('Selected plan is no longer active');
     }
 
+    if(plan.homeBranchId&&plan.homeBranchId!==student.homeBranchId&&!plan.isMultiBranchValid)throw new BadRequestException('This plan is restricted to another branch. Contact the studio.');
     const fallbackUser = await prisma.organizationMember.findFirst({
       where: { tenantId: student.tenantId, status: 'ACTIVE', role: { in: ['OWNER', 'MANAGER'] } },
       select: { userId: true },
     });
     const actorUserId = fallbackUser?.userId || student.id;
 
-    const invoice = await this.invoicesService.createInvoice(
+    const pending=await prisma.taxInvoice.findFirst({where:{tenantId:student.tenantId,studentId:student.id,membershipPlanId:plan.id,status:{in:['ISSUED','PARTIALLY_PAID']}}});
+    if(pending)return this.getDashboard(rawToken);
+    await this.invoicesService.createInvoice(
       student.tenantId,
       {
         studentId: student.id,
         membershipPlanId: plan.id,
         discountAmount: 0,
         notes:
-          input.payNow !== false
-            ? `Self-purchased plan (${input.paymentMode || 'UPI'}): ${plan.name}`
-            : `Requested plan from Student Portal (Pay at Studio): ${plan.name}`,
+          `Requested plan from Student Portal (Pay at Studio): ${plan.name}`,
         lineItems: [
           {
             description: `${plan.name} (${plan.validityDays} days${
@@ -668,21 +686,6 @@ export class StudentPortalService {
       actorUserId
     );
 
-    if (input.payNow !== false) {
-      await this.paymentsService.recordPayment(
-        student.tenantId,
-        {
-          studentId: student.id,
-          invoiceId: invoice.id,
-          amount: Number(invoice.totalAmount),
-          paymentMode: (input.paymentMode || 'UPI') as any,
-          utrReference: input.utrReference?.trim() || undefined,
-          notes: `Online plan purchase: ${plan.name}`,
-          idempotencyKey: `portal-buy-${invoice.id}`,
-        },
-        fallbackUser?.userId || null
-      );
-    }
 
     return this.getDashboard(rawToken);
   }

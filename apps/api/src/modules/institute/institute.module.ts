@@ -1,0 +1,8 @@
+import { Module } from '@nestjs/common';
+import { InstituteController, InstitutePublicController } from './institute.controller.js';
+import { InstituteService } from './institute.service.js';
+import {BillingModule} from '../billing/billing.module.js';
+import {AdmissionsService} from './admissions.service.js';
+import {AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController} from './admissions.controller.js';
+@Module({imports:[BillingModule],controllers:[InstituteController,InstitutePublicController,AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController],providers:[InstituteService,AdmissionsService]})
+export class InstituteModule{}

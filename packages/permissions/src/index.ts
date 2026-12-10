@@ -63,6 +63,16 @@ export const Permissions = {
   PAYROLL_VIEW: 'payroll:view',
   PAYROLL_MANAGE: 'payroll:manage',
 
+  INSTITUTE_ACADEMICS: 'institute:academics_manage',
+  INSTITUTE_ADMISSIONS: 'institute:admissions_manage',
+  INSTITUTE_CERTIFICATES: 'institute:certificates_issue',
+  INSTITUTE_PROGRAMS: 'institute:programs_manage',
+  INSTITUTE_STORE: 'institute:store_manage',
+  INSTITUTE_EXPENSES: 'institute:expenses_manage',
+  INSTITUTE_FEEDBACK: 'institute:feedback_manage',
+  INSTITUTE_CONTENT: 'institute:content_manage',
+  INSTITUTE_TEACH_ASSIGNED: 'institute:teach_assigned',
+
   // Asanas & Sequences
   ASANA_MANAGE: 'asana:manage',
   SEQUENCE_CREATE_EDIT: 'sequence:create_edit',
@@ -104,6 +114,15 @@ export interface PermissionCatalogItem {
 }
 
 export const PermissionCatalog: readonly PermissionCatalogItem[] = [
+  { key: Permissions.INSTITUTE_ACADEMICS, group: 'Institute', label: 'Manage course curriculum and assessments', description: 'Manage course curriculum and assessments' },
+  { key: Permissions.INSTITUTE_ADMISSIONS, group: 'Institute', label: 'Manage enrollments and event bookings', description: 'Manage enrollments and event bookings' },
+  { key: Permissions.INSTITUTE_CERTIFICATES, group: 'Institute', label: 'Issue institute certificates', description: 'Issue institute certificates' },
+  { key: Permissions.INSTITUTE_PROGRAMS, group: 'Institute', label: 'Manage retreats and events', description: 'Manage retreats and events' },
+  { key: Permissions.INSTITUTE_STORE, group: 'Institute', label: 'Manage products and stock', description: 'Manage products and stock' },
+  { key: Permissions.INSTITUTE_EXPENSES, group: 'Institute', label: 'Record operating expenses', description: 'Record operating expenses' },
+  { key: Permissions.INSTITUTE_FEEDBACK, group: 'Institute', label: 'Manage feedback records', description: 'Manage feedback records' },
+  { key: Permissions.INSTITUTE_CONTENT, group: 'Institute', label: 'Publish public institute pages', description: 'Publish public institute pages' },
+  { key: Permissions.INSTITUTE_TEACH_ASSIGNED, group: 'Institute', label: 'Manage own assigned courses', description: 'Manage own assigned courses' },
   {
     key: Permissions.ORG_MANAGE,
     group: 'Organization & Security',
@@ -316,6 +335,14 @@ export const PermissionCatalog: readonly PermissionCatalogItem[] = [
 export const RolePermissionsMap: Record<UserRoleType, readonly PermissionType[]> = {
   OWNER: AllPermissions,
   MANAGER: [
+    Permissions.INSTITUTE_ACADEMICS,
+    Permissions.INSTITUTE_ADMISSIONS,
+    Permissions.INSTITUTE_CERTIFICATES,
+    Permissions.INSTITUTE_PROGRAMS,
+    Permissions.INSTITUTE_STORE,
+    Permissions.INSTITUTE_EXPENSES,
+    Permissions.INSTITUTE_FEEDBACK,
+    Permissions.INSTITUTE_CONTENT,
     Permissions.BRANCH_MANAGE,
     Permissions.AUDIT_VIEW,
     Permissions.STAFF_INVITE,
@@ -343,6 +370,7 @@ export const RolePermissionsMap: Record<UserRoleType, readonly PermissionType[]>
     Permissions.CONDUCTOR_SYNC_OFFLINE,
   ],
   INSTRUCTOR: [
+    Permissions.INSTITUTE_TEACH_ASSIGNED,
     Permissions.STAFF_VIEW,
     Permissions.STUDENT_HEALTH_VIEW,
     Permissions.SCHEDULE_SUBSTITUTE,
@@ -364,6 +392,7 @@ export const RolePermissionsMap: Record<UserRoleType, readonly PermissionType[]>
     Permissions.CONDUCTOR_SYNC_OFFLINE,
   ],
   ACCOUNTANT: [
+    Permissions.INSTITUTE_EXPENSES,
     Permissions.STAFF_VIEW,
     Permissions.STUDENT_VIEW_BILLING_ONLY,
     Permissions.BILLING_VIEW_FINANCIALS,
@@ -373,6 +402,7 @@ export const RolePermissionsMap: Record<UserRoleType, readonly PermissionType[]>
     Permissions.PAYROLL_MANAGE,
   ],
   RECEPTIONIST: [
+    Permissions.INSTITUTE_ADMISSIONS,
     Permissions.STAFF_VIEW,
     Permissions.STUDENT_CREATE,
     Permissions.STUDENT_EDIT_PROFILE,

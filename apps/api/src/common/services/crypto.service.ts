@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import {
@@ -21,7 +21,7 @@ export class CryptoService {
   private readonly currentKeyVersion: number;
   private readonly keysByVersion = new Map<number, Buffer>();
 
-  constructor(env: Record<string, string | undefined> = process.env) {
+  constructor(@Optional() env: Record<string, string | undefined> = process.env) {
     this.isProduction = env.NODE_ENV === 'production';
     if (this.isProduction) {
       assertProductionSecretsSafe(env);

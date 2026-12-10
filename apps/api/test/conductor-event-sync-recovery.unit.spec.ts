@@ -6,7 +6,7 @@ import {
   synchronizePendingEvents,
   pruneSyncedEvents,
   QueuedConductorEvent,
-} from '../../web/src/lib/conductor-event-queue';
+} from '../../academy/src/lib/conductor-event-queue';
 import { ConductorStateMachine } from '../src/modules/conductor/conductor-state-machine';
 
 /**

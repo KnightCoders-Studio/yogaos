@@ -150,17 +150,19 @@ export class BookingsService {
       data.studentId,
       data.sessionInstanceId
     );
-    if (options?.requireActivePass && !eligibility.eligible) {
+    const courseIncluded = !!(options?.requireActivePass && session.batchId && await prisma.instituteEnrollment.findFirst({where:{tenantId,studentId:data.studentId,batchId:session.batchId,status:'ACTIVE'},select:{id:true}}));
+    if (options?.requireActivePass && !eligibility.eligible && !courseIncluded) {
       throw new BadRequestException(
         eligibility.reason === 'Class pass has 0 remaining credits'
           ? 'You have 0 credits left in your Credits Wallet. Buy a plan to book more classes.'
           : 'You need an active Membership Plan or Class Credits in your Wallet to book this session. Go to Plans & Pricing to buy a plan.'
       );
     }
-    const linkedMembershipId = eligibility.eligible ? eligibility.studentMembershipId : null;
+    const linkedMembershipId = !courseIncluded && eligibility.eligible ? eligibility.studentMembershipId : null;
 
     // 5. Enforce capacity transactionally
     const booking = await prisma.$transaction(async (tx) => {
+      if (courseIncluded && !await tx.instituteEnrollment.findFirst({where:{tenantId,studentId:data.studentId,batchId:session.batchId!,status:'ACTIVE'},select:{id:true}})) throw new BadRequestException('Course enrollment is no longer active');
       // Query current active bookings with lock or transactional count
       const activeBookingsCount = await tx.booking.count({
         where: {

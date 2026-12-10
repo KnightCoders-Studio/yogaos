@@ -1,0 +1,21 @@
+'use client';
+import {useAuth} from '../context/auth-context';
+import {usePathname,useRouter} from 'next/navigation';
+import {useEffect} from 'react';
+import Link from 'next/link';
+const publicRoutes=['/','/login','/register','/forgot-password','/reset-password','/accept-invite','/unauthorized'];
+const teachingRoutes=['/instructor','/teaching','/classes/schedule','/classes','/bookings/roster','/conductor','/live','/sequences','/asana-library','/media-library'];
+export function ManagementBoundary({children}:{children:React.ReactNode}){
+ const {user,activeRole,isLoading,memberships,switchTenant}=useAuth();const path=usePathname();const router=useRouter();
+ const teaching=activeRole==='INSTRUCTOR'||activeRole==='THERAPIST';
+ const admin=['OWNER','MANAGER','ACCOUNTANT','RECEPTIONIST'].includes(activeRole||'');
+ const onboarding=!!user?.canCreateStudio&&!activeRole&&!memberships.length;
+ const allowedTeaching=teachingRoutes.some(p=>path===p||path.startsWith(p+'/'));
+ useEffect(()=>{if(!isLoading&&teaching&&path==='/dashboard')router.replace('/instructor')},[isLoading,teaching,path,router]);
+ if(publicRoutes.includes(path))return <>{children}</>;
+ if(isLoading)return <p className="p-6">Loading secure workspace…</p>;
+ if(!user)return <div className="mx-auto max-w-lg rounded-2xl border p-8"><h1 className="text-2xl font-bold">Staff sign-in required</h1><p className="my-3 text-sm">This website is only for authorized staff and approved instructors.</p><Link className="underline" href="/login">Sign in</Link></div>;
+ if(admin||(teaching&&allowedTeaching)||(onboarding&&path==='/dashboard'))return <>{children}</>;
+ if(teaching&&path==='/dashboard')return <p>Opening instructor workspace…</p>;
+ return <div className="mx-auto max-w-lg space-y-4 rounded-2xl border p-8"><h1 className="text-2xl font-bold">Access restricted</h1><p className="text-sm">Your current role does not have access to this page.</p>{teaching&&<Link className="block underline" href="/instructor">Return to instructor dashboard</Link>}{!activeRole&&<Link className="block underline" href="/accept-invite">Accept a staff invitation</Link>}{memberships.filter(m=>['OWNER','MANAGER','ACCOUNTANT','RECEPTIONIST'].includes(m.role)).map(m=><button key={m.id} className="block underline" onClick={()=>void switchTenant(m.tenantId)}>Switch to {m.organizationName}</button>)}</div>;
+}

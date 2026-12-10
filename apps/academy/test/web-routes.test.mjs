@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+const root=path.resolve(import.meta.dirname,'../src/app');
+test('Portal route boundaries',()=>{
+assert.ok(fs.existsSync(path.join(root,"login/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"register/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"forgot-password/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"reset-password/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"academy/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"portal/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"instructor/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"teaching/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"applications/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"site/[slug]/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"certificate/[number]/page.tsx")));
+for(const route of ["student","training","careers"])assert.ok(fs.existsSync(path.join(root,route,"page.tsx")));
+for(const route of ["live","conductor","bookings","asana-library","sequences","media-library","accept-invite"])assert.ok(!fs.existsSync(path.join(root,route)));
+assert.ok(!fs.existsSync(path.join(root,"dashboard/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"institute/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"settings/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"students/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"teachers/page.tsx")));
+});

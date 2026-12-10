@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FastifyRequest } from 'fastify';
 import {
@@ -34,6 +35,7 @@ export class OrganizationsController {
     @Body() body: CreateOrganizationRequest,
     @Req() req: FastifyRequest
   ) {
+    if (user.portal !== 'MANAGEMENT' || (!user.canCreateStudio && user.activeRole !== 'OWNER')) throw new ForbiddenException('Studio owner registration required');
     const validated = CreateOrganizationRequestSchema.parse(body);
     const result = await this.orgsService.createOrganization(user.id, validated, {
       ip: req.ip,

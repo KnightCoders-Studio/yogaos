@@ -279,6 +279,7 @@ describe('Multi-Tenancy, Tenant Isolation & Authorization', () => {
         revokedAt: null,
         expiresAt: new Date(Date.now() + 100000),
         activeTenantId: 'tenant-alpha',
+        portal: 'MANAGEMENT',
         user: {
           id: 'user-id',
           email: 'user@yoga.in',

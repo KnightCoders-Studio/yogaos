@@ -121,6 +121,7 @@ describe('P25a-1 Real DB Integration: Roles, Custom Tenant Roles, Guards & Isola
     ownerAToken = crypto.generateRandomToken();
     await prisma.session.create({
       data: {
+          portal: 'MANAGEMENT',
         userId: ownerAUserId,
         tokenHash: crypto.hashToken(ownerAToken),
         activeTenantId: tenantAId,
@@ -158,6 +159,7 @@ describe('P25a-1 Real DB Integration: Roles, Custom Tenant Roles, Guards & Isola
     accountantAToken = crypto.generateRandomToken();
     await prisma.session.create({
       data: {
+          portal: 'MANAGEMENT',
         userId: accountantAUserId,
         tokenHash: crypto.hashToken(accountantAToken),
         activeTenantId: tenantAId,
@@ -177,6 +179,7 @@ describe('P25a-1 Real DB Integration: Roles, Custom Tenant Roles, Guards & Isola
     therapistAToken = crypto.generateRandomToken();
     await prisma.session.create({
       data: {
+          portal: 'MANAGEMENT',
         userId: therapistAUserId,
         tokenHash: crypto.hashToken(therapistAToken),
         activeTenantId: tenantAId,
@@ -400,6 +403,7 @@ describe('P25a-1 Real DB Integration: Roles, Custom Tenant Roles, Guards & Isola
       const staffToken = crypto.generateRandomToken();
       await prisma.session.create({
         data: {
+          portal: 'MANAGEMENT',
           userId: staffMember.userId,
           tokenHash: crypto.hashToken(staffToken),
           activeTenantId: tenantAId,

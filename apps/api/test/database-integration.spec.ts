@@ -282,6 +282,7 @@ describe('P07 Real Database Integration Tests (PostgreSQL 16)', () => {
       const rawToken = cryptoService.generateRandomToken();
       const session = await prisma.session.create({
         data: {
+          portal: 'MANAGEMENT',
           userId: user.id,
           tokenHash: cryptoService.hashToken(rawToken),
           expiresAt: new Date(Date.now() + 86400000),
@@ -327,6 +328,7 @@ describe('P07 Real Database Integration Tests (PostgreSQL 16)', () => {
 
       const session = await prisma.session.create({
         data: {
+          portal: 'MANAGEMENT',
           userId: user.id,
           tokenHash: cryptoService.hashToken(cryptoService.generateRandomToken()),
           expiresAt: new Date(Date.now() + 86400000),

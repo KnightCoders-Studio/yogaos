@@ -43,6 +43,7 @@ export class PublicStudioController {
         where: {
           tenantId: org.id,
           status: 'SCHEDULED',
+          OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}],
           startTimestamp: { gte: now, lte: sevenDaysLater },
         },
         include: {
@@ -106,9 +107,10 @@ export class PublicStudioController {
     let resolvedBranchId = validated.branchId || null;
     if (validated.sessionInstanceId) {
       const session = await prisma.classSessionInstance.findFirst({
-        where: { id: validated.sessionInstanceId, tenantId: org.id },
+        where: { id: validated.sessionInstanceId, tenantId: org.id, OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}] },
         include: { classType: { select: { name: true } } },
       });
+      if(!session)throw new NotFoundException('Trial class is not available');
       if (session) {
         resolvedBranchId = resolvedBranchId || session.branchId;
         sessionSummary = `Requested Trial Session: ${session.classType.name} on ${session.startTimestamp.toISOString()}`;

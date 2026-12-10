@@ -124,6 +124,8 @@ export class AuthController {
       success: true,
       data: {
         ...profile,
+        memberships: user.portal === 'ACADEMY' ? [] : profile.memberships,
+        portal: user.portal,
         activeTenantId: user.activeTenantId,
         activeRole: user.activeRole,
       },

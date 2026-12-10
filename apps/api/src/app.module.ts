@@ -18,6 +18,8 @@ import { ConductorModule } from './modules/conductor/conductor.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
 
+import { InstituteModule } from './modules/institute/institute.module.js';
+
 @Module({
   imports: [
     HealthModule,
@@ -38,6 +40,7 @@ import { PayrollModule } from './modules/payroll/payroll.module.js';
     ConductorModule,
     DashboardModule,
     PayrollModule,
+    InstituteModule,
   ],
 })
 export class AppModule {}

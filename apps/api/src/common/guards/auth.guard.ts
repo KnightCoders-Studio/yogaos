@@ -11,6 +11,8 @@ import { resolveEffectivePermissions, UserRoleType } from '@yogaos/permissions';
 import { CryptoService } from '../services/crypto.service.js';
 import { TenantContextService } from '../context/tenant-context.js';
 import { AuthenticatedUser } from '../decorators/current-user.decorator.js';
+import {isJourney} from './academy-role.js';
+import {normalizeApiRoute,portalRouteDecision,managementOnboardingRoute} from './portal-policy.js';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -52,6 +54,7 @@ export class AuthGuard implements CanActivate {
             memberships: {
               where: {
                 status: 'ACTIVE',
+                organization: { deletedAt: null },
               },
               include: {
                 customRole: true,
@@ -73,9 +76,16 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('User account has been deactivated');
     }
 
+    // Portal is assigned on the server at login; never trust an Origin or custom header as a role.
+    const route = normalizeApiRoute(request.url || '');
+    const portal = session.portal;
+    if(portal==='ACADEMY'&&!isJourney(session.user.academyJourney))throw new UnauthorizedException('Choose your academy account type at sign-in');
+    const decision=portalRouteDecision(portal,route);
+    if(decision==='reauthenticate')throw new UnauthorizedException('Please sign in again using the correct portal');
+    if(decision==='forbidden')throw new ForbiddenException('This API is not available to your portal session');
     // 3. Resolve & Validate Active Tenant Context
-    const requestedTenantId = request.headers['x-tenant-id'] as string | undefined;
-    let activeTenantId = requestedTenantId || session.activeTenantId;
+    const requestedTenantId = portal === 'MANAGEMENT' ? request.headers['x-tenant-id'] as string | undefined : undefined;
+    let activeTenantId = portal === 'MANAGEMENT' ? requestedTenantId || session.activeTenantId : null;
 
     let activeMembership = activeTenantId
       ? session.user.memberships.find((m) => m.tenantId === activeTenantId)
@@ -85,11 +95,14 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException('User is not an active member of the requested organization');
     }
 
-    if (!activeTenantId && session.user.memberships.length > 0) {
+    if (portal === 'MANAGEMENT' && !activeMembership && !requestedTenantId && session.user.memberships.length > 0) {
       activeMembership = session.user.memberships[0];
       activeTenantId = activeMembership.tenantId;
     }
 
+    if (portal === 'MANAGEMENT' && !activeMembership && !managementOnboardingRoute(route,request.method,session.user.canCreateStudio)) {
+      throw new ForbiddenException('An active staff membership is required');
+    }
     const effectivePermissions = activeMembership
       ? resolveEffectivePermissions({
           role: activeMembership.role as UserRoleType,
@@ -110,6 +123,9 @@ export class AuthGuard implements CanActivate {
 
     const authenticatedUser: AuthenticatedUser = {
       id: session.user.id,
+      portal: portal as 'ACADEMY' | 'MANAGEMENT',
+      canCreateStudio: session.user.canCreateStudio,
+      academyJourney: isJourney(session.user.academyJourney)?session.user.academyJourney:undefined,
       email: session.user.email,
       fullName: session.user.fullName,
       phone: session.user.phone,

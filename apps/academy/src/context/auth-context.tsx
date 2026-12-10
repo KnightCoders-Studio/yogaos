@@ -1,0 +1,162 @@
+'use client';
+
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { UserProfile, MembershipSummary } from '@yogaos/contracts';
+import { getApiClient } from '@yogaos/api-client';
+import {type Journey,saveJourney} from '../lib/journey';
+
+interface AuthContextType {
+  user: UserProfile | null;
+  memberships: MembershipSummary[];
+  activeTenantId: string | null;
+  activeRole: string | null;
+  token: string | null;
+  isLoading: boolean;
+  login: (email: string, password: string, journey: Journey) => Promise<{ activeRole: string | null; activeTenantId: string | null }>;
+  logout: () => Promise<void>;
+  switchTenant: (tenantId: string) => Promise<void>;
+  refreshProfile: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [memberships, setMemberships] = useState<MembershipSummary[]>([]);
+  const [activeTenantId, setActiveTenantId] = useState<string | null>(null);
+  const [activeRole, setActiveRole] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const client = getApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1');
+
+  const refreshProfile = async () => {
+    try {
+      const storedToken = localStorage.getItem('yogaos_academy_token');
+      const storedTenant = localStorage.getItem('yogaos_academy_tenant_id');
+
+      if (!storedToken) {
+        setIsLoading(false);
+        return;
+      }
+
+      client.setAuthToken(storedToken);
+      client.setTenantId(storedTenant || undefined);
+
+      let profile;
+      try { profile = await client.getMe(); }
+      catch (err) {
+        if (!storedTenant) throw err;
+        client.setTenantId(undefined);
+        localStorage.removeItem('yogaos_academy_tenant_id');
+        profile = await client.getMe();
+      }
+      if (profile.portal !== 'ACADEMY') throw new Error('Wrong portal session');
+      client.setTenantId(profile.activeTenantId || undefined);
+      if (profile.activeTenantId) localStorage.setItem('yogaos_academy_tenant_id', profile.activeTenantId);
+      else localStorage.removeItem('yogaos_academy_tenant_id');
+      if(!profile.academyJourney)throw new Error('Account type missing');
+      saveJourney(profile.academyJourney);
+      setUser(profile);
+      setMemberships(profile.memberships || []);
+      setActiveTenantId(profile.activeTenantId || null);
+      setActiveRole(profile.activeRole || null);
+      setToken(storedToken);
+    } catch (err) {
+      console.warn('Failed to restore session:', err);
+      localStorage.removeItem('yogaos_academy_token');
+      localStorage.removeItem('yogaos_academy_tenant_id');
+      setUser(null);
+      setToken(null);
+      setMemberships([]);
+      setActiveTenantId(null);
+      setActiveRole(null);
+      client.setTenantId(undefined);
+      client.setAuthToken(undefined);
+    } finally {
+      const st=localStorage.getItem('yogaos_student_token');
+      if(st){try{const d=await client.getStudentPortalDashboard(st);if(d.academyJourney&&d.academyJourney!=='student'&&!localStorage.getItem('yogaos_academy_token'))throw Object.assign(new Error('Sign in to your training account'),{status:401});}catch(e){if([401,403].includes((e as {status?:number})?.status||0)){localStorage.removeItem('yogaos_student_token');localStorage.removeItem('yogaos_student_profile');window.dispatchEvent(new Event('yogaos-student-auth-changed'));}}}
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshProfile();
+  }, []);
+
+  const login = async (email: string, password: string, journey: Journey) => {
+    const res = await client.login({ email, password, portal: 'ACADEMY',academyJourney:journey });
+    if(res.user.academyJourney!==journey)throw new Error('Wrong account type');
+    saveJourney(journey);
+    setUser(res.user);
+    setMemberships(res.memberships);
+    setActiveTenantId(res.activeTenantId || null);
+    setToken(res.token);
+
+    let resolvedRole: string | null = null;
+    if (res.activeTenantId) {
+      const activeMem = res.memberships.find((m) => m.tenantId === res.activeTenantId);
+      resolvedRole = activeMem?.role || null;
+      setActiveRole(resolvedRole);
+      localStorage.setItem('yogaos_academy_tenant_id', res.activeTenantId);
+    } else {
+      setActiveRole(null);
+      client.setTenantId(undefined);
+      localStorage.removeItem('yogaos_academy_tenant_id');
+    }
+
+    localStorage.setItem('yogaos_academy_token', res.token);
+    return { activeRole: resolvedRole, activeTenantId: res.activeTenantId || null };
+  };
+
+  const logout = async () => {
+    const revokePromise = client.logout().catch((err) => {
+      console.warn('Error during logout:', err);
+    });
+    localStorage.removeItem('yogaos_academy_token');
+    localStorage.removeItem('yogaos_academy_tenant_id');
+    setUser(null);
+    setMemberships([]);
+    setActiveTenantId(null);
+    setActiveRole(null);
+    setToken(null);
+    void revokePromise;
+    client.setTenantId(undefined);
+    client.setAuthToken(undefined);
+  };
+
+  const switchTenant = async (tenantId: string) => {
+    const res = await client.switchTenant(tenantId);
+    setActiveTenantId(res.activeTenantId);
+    setActiveRole(res.role);
+    localStorage.setItem('yogaos_academy_tenant_id', res.activeTenantId);
+    await refreshProfile();
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        memberships,
+        activeTenantId,
+        activeRole,
+        token,
+        isLoading,
+        login,
+        logout,
+        switchTenant,
+        refreshProfile,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
+}

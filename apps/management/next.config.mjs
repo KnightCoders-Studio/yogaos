@@ -1,0 +1,13 @@
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  transpilePackages: ['@yogaos/ui', '@yogaos/contracts', '@yogaos/api-client'],
+  reactStrictMode: true,
+  webpack: (config, { dev }) => {
+    if (dev) {
+      config.cache = { type: 'memory' };
+    }
+    return config;
+  },
+};
+
+export default nextConfig;

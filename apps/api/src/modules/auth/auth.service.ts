@@ -22,6 +22,7 @@ import {
 import { resolveEffectivePermissions, UserRoleType } from '@yogaos/permissions';
 import { getLogger } from '@yogaos/logger';
 import { CryptoService } from '../../common/services/crypto.service.js';
+import {isJourney} from '../../common/guards/academy-role.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { LoginHardeningService } from './login-hardening.service.js';
 
@@ -65,6 +66,8 @@ export class AuthService {
           email: data.email.toLowerCase(),
           fullName: data.fullName,
           phone: data.phone || null,
+          canCreateStudio: data.portal === 'MANAGEMENT',
+          academyJourney: data.portal === 'MANAGEMENT' ? null : data.academyJourney ?? 'student',
         },
       });
 
@@ -79,6 +82,7 @@ export class AuthService {
       await tx.session.create({
         data: {
           userId: newUser.id,
+          portal: data.portal ?? 'ACADEMY',
           tokenHash,
           userAgent: meta.userAgent || null,
           ipAddress: meta.ip || null,
@@ -133,7 +137,7 @@ export class AuthService {
           where: { type: 'PASSWORD' },
         },
         memberships: {
-          where: { status: 'ACTIVE' },
+          where: { status: 'ACTIVE', organization: { deletedAt: null } },
           include: {
             organization: true,
             customRole: true,
@@ -240,11 +244,22 @@ export class AuthService {
 
     const sessionToken = this.crypto.generateRandomToken();
     const tokenHash = this.crypto.hashToken(sessionToken);
-    const activeTenantId = user.memberships.length > 0 ? user.memberships[0].tenantId : null;
+    const portal = data.portal ?? 'ACADEMY';
+    if (portal === 'MANAGEMENT' && !user.memberships.length && !user.canCreateStudio) {
+      const invite = await prisma.invitation.findFirst({where:{email:{equals:user.email,mode:'insensitive'},status:'PENDING',expiresAt:{gt:new Date()},organization:{deletedAt:null}}});
+      if (!invite) throw new ForbiddenException('Management access requires an approved staff membership or studio owner registration.');
+    }
+    if(portal==='ACADEMY'){
+      const requested=data.academyJourney??'student';
+      if(!user.academyJourney){await prisma.user.updateMany({where:{id:user.id,academyJourney:null},data:{academyJourney:requested}});const current=await prisma.user.findUniqueOrThrow({where:{id:user.id},select:{academyJourney:true}});user.academyJourney=current.academyJourney;}
+      if(user.academyJourney!==requested)throw new ForbiddenException(`This account is registered for ${user.academyJourney}. Sign in using that account type.`);
+    }
+    const activeTenantId = portal === 'MANAGEMENT' ? user.memberships[0]?.tenantId ?? null : null;
 
     await prisma.session.create({
       data: {
         userId: user.id,
+        portal,
         tokenHash,
         activeTenantId,
         userAgent: meta.userAgent || null,
@@ -267,7 +282,7 @@ export class AuthService {
       user: this.mapUserProfile(user),
       token: sessionToken,
       activeTenantId,
-      memberships: user.memberships.map((m) => this.mapMembershipSummary(m)),
+      memberships: portal === 'MANAGEMENT' ? user.memberships.map((m) => this.mapMembershipSummary(m)) : [],
     };
   }
 
@@ -331,7 +346,7 @@ export class AuthService {
       where: { id: userId },
       include: {
         memberships: {
-          where: { status: 'ACTIVE' },
+          where: { status: 'ACTIVE', organization: { deletedAt: null } },
           include: {
             organization: true,
             customRole: true,
@@ -499,6 +514,8 @@ export class AuthService {
     isEmailVerified: boolean;
     isPhoneVerified: boolean;
     isSuperAdmin?: boolean;
+    canCreateStudio?: boolean;
+    academyJourney?: string | null;
   }): UserProfile {
     return {
       id: user.id,
@@ -509,6 +526,8 @@ export class AuthService {
       isEmailVerified: user.isEmailVerified,
       isPhoneVerified: user.isPhoneVerified,
       isSuperAdmin: user.isSuperAdmin ?? false,
+      canCreateStudio: user.canCreateStudio ?? false,
+      academyJourney: isJourney(user.academyJourney)?user.academyJourney:null,
     };
   }
 

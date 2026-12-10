@@ -31,7 +31,8 @@ export class InvoicesService {
     tenantId: string,
     data: CreateInvoiceRequest,
     userId: string,
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
+    academyCourseApplicationId?: string
   ): Promise<TaxInvoiceDetails> {
     const student = await prisma.student.findFirst({
       where: { id: data.studentId, tenantId, deletedAt: null },
@@ -97,6 +98,7 @@ export class InvoicesService {
           studentId: student.id,
           studentMembershipId: data.studentMembershipId || null,
           membershipPlanId: data.membershipPlanId || null,
+          academyCourseApplicationId,
           invoiceNumber,
           fiscalYear,
           sequenceNumber,

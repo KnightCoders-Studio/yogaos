@@ -290,6 +290,8 @@ export class MembershipsService {
       throw new NotFoundException('User account not found');
     }
 
+    if (user.email.toLowerCase() !== invitation.email.toLowerCase()) throw new ForbiddenException('Invitation belongs to a different email address');
+
     const effectiveAllBranches =
       invitation.role === UserRole.OWNER ? true : invitation.allBranches;
 

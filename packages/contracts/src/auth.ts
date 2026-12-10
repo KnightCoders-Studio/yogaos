@@ -27,12 +27,16 @@ export const RegisterRequestSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters long'),
   fullName: z.string().min(2, 'Full name must be at least 2 characters long'),
   phone: z.string().optional(),
+  portal: z.enum(['ACADEMY','MANAGEMENT']).optional(),
+  academyJourney: z.enum(['student','training','careers']).optional(),
 });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
 
 export const LoginRequestSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1, 'Password is required'),
+  portal: z.enum(['ACADEMY','MANAGEMENT']).optional(),
+  academyJourney: z.enum(['student','training','careers']).optional(),
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
@@ -45,6 +49,8 @@ export const UserProfileSchema = z.object({
   isEmailVerified: z.boolean(),
   isPhoneVerified: z.boolean(),
   isSuperAdmin: z.boolean().optional(),
+  canCreateStudio: z.boolean().optional(),
+  academyJourney: z.enum(['student','training','careers']).nullable().optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 

@@ -81,3 +81,14 @@ test('[unit] resolveEffectivePermissions enforces OWNER immutability and filters
   assert.equal(hasPermission(customEffective, Permissions.BILLING_VIEW_FINANCIALS), true);
   assert.equal(hasPermission(customEffective, Permissions.ORG_MANAGE), false);
 });
+
+test('[unit] institute permissions separate enrollment, grading, certification and financial access', () => {
+  assert.equal(hasPermission(UserRole.RECEPTIONIST, Permissions.INSTITUTE_ADMISSIONS), true);
+  assert.equal(hasPermission(UserRole.RECEPTIONIST, Permissions.INSTITUTE_ACADEMICS), false);
+  assert.equal(hasPermission(UserRole.RECEPTIONIST, Permissions.INSTITUTE_CERTIFICATES), false);
+  assert.equal(hasPermission(UserRole.INSTRUCTOR, Permissions.INSTITUTE_TEACH_ASSIGNED), true);
+  assert.equal(hasPermission(UserRole.INSTRUCTOR, Permissions.INSTITUTE_ACADEMICS), false);
+  assert.equal(hasPermission(UserRole.ACCOUNTANT, Permissions.INSTITUTE_EXPENSES), true);
+  assert.equal(hasPermission(UserRole.ACCOUNTANT, Permissions.INSTITUTE_CERTIFICATES), false);
+  assert.equal(hasPermission(UserRole.MANAGER, Permissions.INSTITUTE_CERTIFICATES), true);
+});

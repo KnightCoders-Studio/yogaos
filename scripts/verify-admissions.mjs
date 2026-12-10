@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {remainingSeats,courseTransitionAllowed,invoiceCoversFee} from '../apps/api/src/modules/institute/admission-policy.ts';
+test('capacity: lower of course and batch limits',()=>{assert.equal(remainingSeats(30,20,12,10),2);assert.equal(remainingSeats(30,30,20,0),0);assert.equal(remainingSeats(30,40,20,0),0)});
+test('application must be approved before enrollment',()=>{assert.equal(courseTransitionAllowed('SUBMITTED','CONFIRM'),false);assert.equal(courseTransitionAllowed('UNDER_REVIEW','APPROVE'),true);assert.equal(courseTransitionAllowed('APPROVED','CONFIRM'),true);assert.equal(courseTransitionAllowed('CONFIRMED','CONFIRM'),false);assert.equal(courseTransitionAllowed('REJECTED','APPROVE'),false)});
+test('invoice must be paid, sufficient, and have zero balance',()=>{assert.equal(invoiceCoversFee({status:'PAID',amountPaid:'35000.00',balanceDue:'0.00'},3500000),true);assert.equal(invoiceCoversFee({status:'PARTIALLY_PAID',amountPaid:10000,balanceDue:25000},3500000),false);assert.equal(invoiceCoversFee({status:'PAID',amountPaid:20000,balanceDue:0},3500000),false);assert.equal(invoiceCoversFee({status:'PAID',amountPaid:35000,balanceDue:1},3500000),false);assert.equal(invoiceCoversFee(null,3500000),false)});

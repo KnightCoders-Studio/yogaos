@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+const root=path.resolve(import.meta.dirname,'../src/app');
+test('Portal route boundaries',()=>{
+assert.ok(fs.existsSync(path.join(root,"login/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"register/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"forgot-password/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"reset-password/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"dashboard/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"institute/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"admissions/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"students/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"teachers/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"settings/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"portal/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"academy/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"teaching/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"instructor/page.tsx")));
+for(const route of ["student","training","careers","applications","join","site"])assert.ok(!fs.existsSync(path.join(root,route)));
+});

@@ -2,6 +2,7 @@ import { prisma } from '@yogaos/database';
 import * as bcrypt from 'bcryptjs';
 
 async function seed() {
+  if(process.env.NODE_ENV==='production')throw new Error('Demo seeding is disabled in production');
   console.log('Seeding YogaOS demo workspace...');
 
   const passwordHash = await bcrypt.hash('YogaOS@2026', 12);
@@ -73,7 +74,7 @@ async function seed() {
       userId: instructor.id,
       displayName: 'Acharya Vikram Joshi',
       bio: 'Traditional Ashtanga & Hatha practitioner with 12+ years of guided shala teaching in Bengaluru.',
-      certifications: ['RYT-500', 'KPJAYI Mysore Authorized'],
+      certifications: ['Demo teacher credential — unverified'],
       teachingStyles: ['Hatha', 'Ashtanga Vinyasa', 'Pranayama'],
       isActive: true,
     },
@@ -312,6 +313,20 @@ async function seed() {
       }
     }
   }
+
+  // Institute extension: illustrative demo records, not accreditation claims.
+  const academyCategory = await prisma.instituteCourseCategory.upsert({where:{tenantId_name:{tenantId:org.id,name:'Yoga teacher training'}},create:{tenantId:org.id,name:'Yoga teacher training',description:'Demo teacher training curricula'},update:{}});
+  const generalCategory = await prisma.instituteCourseCategory.upsert({where:{tenantId_name:{tenantId:org.id,name:'Yoga practice & wellness'}},create:{tenantId:org.id,name:'Yoga practice & wellness'},update:{}});
+  const teacher = await prisma.instructorProfile.findUnique({where:{tenantId_userId:{tenantId:org.id,userId:instructor.id}}});
+  const catalog = [50,100,200,300,500].map(hours=>({name:`${hours} Hours Yoga Teacher Training`,hours,kind:'YTTC',categoryId:academyCategory.id})).concat(['Hatha Yoga','Ashtanga Yoga','Vinyasa Yoga','Yin Yoga','Kundalini Yoga','Prenatal Yoga','Kids Yoga','Therapeutic Yoga','Meditation','Pranayama','Advanced Yoga Training'].map(name=>({name,hours:24,kind:'GENERAL',categoryId:generalCategory.id})));
+  for(const course of catalog){
+    if(!await prisma.instituteCourse.findFirst({where:{tenantId:org.id,name:course.name}})){
+      await prisma.instituteCourse.create({data:{tenantId:org.id,...course,durationDays:Math.ceil(course.hours/5),feeMinor:course.kind==='YTTC'?course.hours*10000:250000,capacity:25,instructorId:teacher?.id??null,syllabus:'Demo syllabus: foundations, alignment, safe practice, breathwork and reflection. Replace with your approved curriculum.',requiredAttendance:85,passPercent:70,status:'DRAFT'}});
+    }
+  }
+  const product=await prisma.instituteProduct.upsert({where:{tenantId_sku:{tenantId:org.id,sku:'DEMO-MAT-001'}},create:{tenantId:org.id,sku:'DEMO-MAT-001',name:'Demo yoga mat',category:'MATS',priceMinor:85000,reorderLevel:5,status:'ACTIVE'},update:{}});
+  if(!await prisma.instituteStockMovement.count({where:{tenantId:org.id,productId:product.id}}))await prisma.instituteStockMovement.create({data:{tenantId:org.id,productId:product.id,kind:'IN',quantity:20,reason:'Demo opening stock'}});
+  await prisma.institutePage.upsert({where:{tenantId_slug:{tenantId:org.id,slug:'home'}},create:{tenantId:org.id,slug:'home',title:'Welcome to Prana Yoga Shala',content:'Sample institute website. Update content and publish when ready.',status:'DRAFT'},update:{}});
 
   console.log('YogaOS Demo Seed Complete!');
   console.log('--------------------------------------------------');

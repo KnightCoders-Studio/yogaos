@@ -279,7 +279,71 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
-  apps/web:
+  apps/academy:
+    dependencies:
+      '@yogaos/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@yogaos/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@yogaos/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@yogaos/permissions':
+        specifier: workspace:*
+        version: link:../../packages/permissions
+      '@yogaos/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      lucide-react:
+        specifier: ^0.475.0
+        version: 0.475.0(react@19.3.1)
+      next:
+        specifier: ^15.2.0
+        version: 15.5.29(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+      tailwind-merge:
+        specifier: ^3.0.2
+        version: 3.7.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.13.9
+        version: 22.20.5
+      '@types/react':
+        specifier: ^19.0.10
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.0.4
+        version: 19.3.0(@types/react@19.3.0)
+      autoprefixer:
+        specifier: ^10.4.20
+        version: 10.6.2(postcss@8.5.33)
+      eslint:
+        specifier: ^9.22.0
+        version: 9.39.5(jiti@1.21.7)(supports-color@10.2.2)
+      postcss:
+        specifier: ^8.5.3
+        version: 8.5.33
+      rimraf:
+        specifier: ^6.0.1
+        version: 6.1.4
+      tailwindcss:
+        specifier: ^3.4.17
+        version: 3.4.19(tsx@4.23.15)
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+
+  apps/management:
     dependencies:
       '@yogaos/api-client':
         specifier: workspace:*

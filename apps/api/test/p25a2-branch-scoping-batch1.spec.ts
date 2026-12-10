@@ -155,6 +155,7 @@ describe('P25a-2 Branch Scoping: Migration Backfill, Audit, Memberships & Batch 
     managerAOnlyToken = crypto.generateRandomToken();
     await prisma.session.create({
       data: {
+          portal: 'MANAGEMENT',
         userId: managerAOnlyUserId,
         tokenHash: crypto.hashToken(managerAOnlyToken),
         activeTenantId: tenantAId,

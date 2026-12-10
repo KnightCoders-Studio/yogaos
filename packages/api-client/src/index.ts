@@ -197,12 +197,12 @@ export class ApiClient {
     const response = await fetch(url, {
       ...options,
       headers,
-      credentials: 'include',
+      credentials: 'omit',
     });
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({}));
-      throw new Error(errorBody?.error?.message || errorBody?.message || `HTTP error ${response.status}`);
+      throw Object.assign(new Error(errorBody?.error?.message || errorBody?.message || `HTTP error ${response.status}`),{status:response.status});
     }
 
     const json = await response.json();
@@ -239,6 +239,8 @@ export class ApiClient {
   }
 
   async register(data: RegisterRequest): Promise<AuthResponse> {
+    this.setTenantId(undefined);
+    this.setAuthToken(undefined);
     const res = await this.request<AuthResponse>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -248,18 +250,19 @@ export class ApiClient {
   }
 
   async login(data: LoginRequest): Promise<AuthResponse> {
+    this.setTenantId(undefined);
+    this.setAuthToken(undefined);
     const res = await this.request<AuthResponse>('/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
     });
     this.setAuthToken(res.token);
-    if (res.activeTenantId) {
-      this.setTenantId(res.activeTenantId);
-    }
+    this.setTenantId(res.activeTenantId || undefined);
     return res;
   }
 
   async logout(): Promise<void> {
+    this.setTenantId(undefined);
     await this.request<void>('/auth/logout', { method: 'POST' });
     this.setAuthToken(undefined);
     this.setTenantId(undefined);
@@ -270,6 +273,7 @@ export class ApiClient {
   }
 
   async switchTenant(tenantId: string): Promise<{ activeTenantId: string; role: string }> {
+    this.setTenantId(undefined);
     const res = await this.request<{ activeTenantId: string; role: string }>('/auth/switch-tenant', {
       method: 'POST',
       body: JSON.stringify({ tenantId }),
@@ -293,6 +297,7 @@ export class ApiClient {
   }
 
   async createOrganization(data: CreateOrganizationRequest): Promise<OrganizationDetails> {
+    this.setTenantId(undefined);
     return this.request<OrganizationDetails>('/organizations', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -1555,7 +1560,7 @@ export class ApiClient {
 let clientInstance: ApiClient | null = null;
 
 export function getApiClient(
-  baseUrl: string = (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ? process.env.NEXT_PUBLIC_API_URL : 'http://localhost:4001/v1'
+  baseUrl: string = (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ? process.env.NEXT_PUBLIC_API_URL : 'http://localhost:4000/v1'
 ): ApiClient {
   const normalized = baseUrl.replace(/\/$/, '');
   if (!clientInstance || clientInstance.getBaseUrl() !== normalized) {
