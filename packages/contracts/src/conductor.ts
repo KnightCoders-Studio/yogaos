@@ -79,7 +79,7 @@ export const ConductorActionSchema = z.object({
   clientTimestamp: z.string().datetime().optional(),
   currentStepIndex: z.number().int().min(0).optional(),
   deltaSeconds: z.number().int().optional(),
-  payload: z.record(z.unknown()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
 });
 export type ConductorActionInput = z.infer<typeof ConductorActionSchema>;
 
@@ -184,7 +184,7 @@ export const ConductorSyncEventSchema = z.object({
   eventType: ConductorEventTypeEnum,
   stepOrder: z.number().int().min(0).nullable().optional(),
   clientTimestamp: z.string().datetime(),
-  payload: z.record(z.unknown()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
 });
 export type ConductorSyncEvent = z.infer<typeof ConductorSyncEventSchema>;
 
@@ -234,8 +234,8 @@ export const ConductorSessionHistoryFilterSchema = z.object({
   status: ConductorSessionStatusEnum.optional(),
   instructorId: z.string().uuid().optional(),
   branchId: z.string().uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
+  offset: z.coerce.number<number>().int().min(0).default(0),
 });
 export type ConductorSessionHistoryFilter = z.infer<typeof ConductorSessionHistoryFilterSchema>;
 

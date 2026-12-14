@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { staffAccess } from '../../../../lib/staff-access';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
-import { getApiClient } from '@yogaos/api-client';
+import { downloadInvoicePdf, getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   TaxInvoiceDetails,
@@ -14,12 +15,14 @@ import type {
 
 export default function InvoiceDetailPage() {
   const params = useParams();
-  const router = useRouter();
   const invoiceId = params?.id as string;
-  const { activeTenantId, activeRole, token } = useAuth();
+  const { activeTenantId, memberships, token } = useAuth();
 
   const [invoice, setInvoice] = useState<TaxInvoiceDetails | null>(null);
   const [payments, setPayments] = useState<PaymentTransactionDetails[]>([]);
+  const [paymentPage, setPaymentPage] = useState(1);
+  const [hasMorePayments, setHasMorePayments] = useState(false);
+  const [loadingMorePayments, setLoadingMorePayments] = useState(false);
   const [creditNotes, setCreditNotes] = useState<CreditNoteDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,8 +43,11 @@ export default function InvoiceDetailPage() {
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
 
-  const canManage = activeRole === 'OWNER' || activeRole === 'MANAGER';
-  const canOperate = canManage || activeRole === 'RECEPTIONIST';
+  const access = staffAccess(memberships.find(m => m.tenantId === activeTenantId));
+  const paymentAttempt = React.useRef<{ fingerprint: string; key: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const submitting = React.useRef(false);
 
   const loadData = async () => {
     if (!activeTenantId || !invoiceId) return;
@@ -50,7 +56,7 @@ export default function InvoiceDetailPage() {
       setError(null);
       const [inv, pays, cns] = await Promise.all([
         client.getInvoice(invoiceId),
-        client.getPayments({ invoiceId }),
+        client.getPayments({ invoiceId, page: 1, limit: 100 }),
         client.getCreditNotes(invoiceId),
       ]);
 
@@ -60,14 +66,34 @@ export default function InvoiceDetailPage() {
       }
       if (pays) {
         setPayments(pays);
+        setPaymentPage(1);
+        setHasMorePayments(pays.length === 100);
       }
       if (cns) {
         setCreditNotes(cns);
       }
     } catch (err: any) {
+      setInvoice(null);
       setError(err?.message || 'Failed to load invoice details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMorePayments = async () => {
+    if (!invoiceId || loadingMorePayments || !hasMorePayments) return;
+    try {
+      setLoadingMorePayments(true);
+      setError(null);
+      const nextPage = paymentPage + 1;
+      const rows = await client.getPayments({ invoiceId, page: nextPage, limit: 100 });
+      setPayments(previous => [...previous, ...rows]);
+      setPaymentPage(nextPage);
+      setHasMorePayments(rows.length === 100);
+    } catch (err: any) {
+      setError(err?.message || 'Could not load more transactions');
+    } finally {
+      setLoadingMorePayments(false);
     }
   };
 
@@ -77,12 +103,20 @@ export default function InvoiceDetailPage() {
 
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!invoice || paymentAmount <= 0) {
+    if (submitting.current) return;
+    if (!invoice || !Number.isFinite(paymentAmount) || paymentAmount <= 0 || paymentAmount > invoice.balanceDue) {
       setError('Please provide a valid payment amount');
       return;
     }
     try {
       setError(null);
+      submitting.current = true;
+      setSaving(true);
+      setSuccessMsg(null);
+      const fingerprint = JSON.stringify([invoice.id, paymentAmount, paymentMode, utrReference.trim(), paymentNotes.trim()]);
+      if (paymentAttempt.current?.fingerprint !== fingerprint) {
+        paymentAttempt.current = { fingerprint, key: 'pay-' + crypto.getRandomValues(new Uint32Array(4)).join('-') };
+      }
       const res = await client.recordPayment({
         invoiceId: invoice.id,
         studentId: invoice.studentId,
@@ -90,16 +124,22 @@ export default function InvoiceDetailPage() {
         paymentMode,
         utrReference: utrReference || undefined,
         notes: paymentNotes || undefined,
-        idempotencyKey: `pay-${invoice.id}-${Date.now()}`,
+        idempotencyKey: paymentAttempt.current.key,
       });
 
       if (res) {
         setSuccessMsg(`Payment recorded: Receipt #${res.receiptNumber || res.id}`);
+        paymentAttempt.current = null;
         setShowPaymentModal(false);
-        loadData();
+        setUtrReference('');
+        setPaymentNotes('');
+        await loadData();
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to record payment');
+    } finally {
+      submitting.current = false;
+      setSaving(false);
     }
   };
 
@@ -129,7 +169,7 @@ export default function InvoiceDetailPage() {
   if (!invoice) {
     return (
       <div className="container mx-auto max-w-4xl px-4 py-16 text-center text-stone-600">
-        <h2 className="text-xl font-bold mb-2">Invoice Not Found</h2>
+        <h2 role="alert" className="text-xl font-bold mb-2">{error || 'Invoice not found'}</h2>
         <Link href="/billing/invoices">
           <Button variant="outline">Return to Invoices Directory</Button>
         </Link>
@@ -140,27 +180,39 @@ export default function InvoiceDetailPage() {
   const isInterState = invoice.igstAmount > 0;
 
   return (
-    <div className="container mx-auto max-w-4xl px-4 py-8 sm:px-6">
+    <div className="container mx-auto max-w-4xl break-words py-4 sm:px-6">
       {/* Action Bar (Hidden on print) */}
       <div className="print:hidden flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href="/billing/invoices" className="text-xs text-stone-500 hover:text-emerald-700">
             ← Back to Invoices
           </Link>
           <span className="text-stone-300">|</span>
           <span className="text-xs text-stone-500">Fiscal Year: {invoice.fiscalYear}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => window.print()}
+            disabled={downloading}
+            onClick={async () => {
+              if (!token || !activeTenantId) return;
+              try {
+                setDownloading(true);
+                setError(null);
+                await downloadInvoicePdf(`/billing/invoices/${invoice.id}/pdf`, token, invoice.invoiceNumber, activeTenantId);
+              } catch (err: any) {
+                setError(err?.message || 'Could not download invoice PDF');
+              } finally {
+                setDownloading(false);
+              }
+            }}
             className="flex items-center gap-1.5"
           >
-            🖨️ Print / Download PDF
+            {downloading ? 'Preparing PDF…' : 'Download invoice PDF'}
           </Button>
 
-          {canOperate && invoice.status !== 'PAID' && invoice.status !== 'VOID' && (
+          {access.collect && !invoice.gatewayReserved && invoice.balanceDue > 0 && ['ISSUED', 'PARTIALLY_PAID'].includes(invoice.status) && (
             <Button
               variant="primary"
               size="sm"
@@ -174,7 +226,7 @@ export default function InvoiceDetailPage() {
             </Button>
           )}
 
-          {canManage && invoice.amountPaid === 0 && invoice.status !== 'VOID' && (
+          {access.voidInvoice && !invoice.gatewayReserved && invoice.amountPaid === 0 && invoice.status === 'ISSUED' && (
             <Button
               variant="outline"
               size="sm"
@@ -187,8 +239,14 @@ export default function InvoiceDetailPage() {
         </div>
       </div>
 
+      {invoice.gatewayReserved && invoice.balanceDue > 0 && <p className="mb-4 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">Online payment verification is pending. Check the gateway before collecting more money.</p>}
+      {invoice.membershipPlanId && invoice.status === 'PAID' && invoice.studentMembershipId && <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-950">Paid in full · Membership linked. <Link className="underline" href={`/students/${invoice.studentId}`}>View student</Link></p>}
+      {invoice.admission && <div className="mb-4 rounded-lg border p-4 text-sm">
+        <p>{invoice.admission.status === 'CONFIRMED' ? 'Enrollment confirmed.' : invoice.status === 'PAID' && invoice.admission.status === 'APPROVED' ? 'Fees received. Confirm enrollment to give the student course access.' : 'Course admission · ' + invoice.admission.status.replaceAll('_', ' ')}</p>
+        {access.admissions && <Link className="mt-2 inline-block font-semibold underline" href={`${invoice.admission.kind === 'YTTC' && access.academics ? '/yttc' : '/admissions'}#application-${invoice.admission.id}`}>Review admission →</Link>}
+      </div>}
       {/* Notifications */}
-      {error && (
+      {error && !showPaymentModal && (
         <div className="print:hidden mb-6 rounded-md bg-rose-50 p-4 border border-rose-200 text-sm text-rose-800 flex justify-between">
           <span>{error}</span>
           <button onClick={() => setError(null)} className="font-semibold text-rose-600 hover:text-rose-800">×</button>
@@ -202,10 +260,10 @@ export default function InvoiceDetailPage() {
       )}
 
       {/* Printable Invoice Document */}
-      <div className="bg-white rounded-lg border border-stone-200 p-8 shadow-sm print:shadow-none print:border-none print:p-0">
+      <div className="bg-white rounded-lg border border-stone-200 p-4 sm:p-8 shadow-sm print:shadow-none print:border-none print:p-0">
         {/* Document Header */}
         <div className="border-b border-stone-200 pb-6 mb-6">
-          <div className="flex justify-between items-start">
+          <div className="flex flex-wrap justify-between items-start gap-4">
             <div>
               <span className="inline-block px-2.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider bg-stone-100 text-stone-700 mb-2">
                 Tax Invoice
@@ -253,7 +311,7 @@ export default function InvoiceDetailPage() {
         </div>
 
         {/* Bill To & Supply Info */}
-        <div className="grid grid-cols-2 gap-8 border-b border-stone-200 pb-6 mb-6 text-sm">
+        <div className="grid sm:grid-cols-2 gap-5 border-b border-stone-200 pb-6 mb-6 text-sm">
           <div>
             <span className="text-xs font-semibold uppercase text-stone-400 block mb-1">
               Billed To (Student / Customer)
@@ -411,13 +469,13 @@ export default function InvoiceDetailPage() {
 
       {/* Payment Transactions History (Below Invoice) */}
       <div className="print:hidden mt-8">
-        <h3 className="text-base font-bold text-stone-900 mb-3">Recorded Payment Receipts</h3>
+        <h3 className="text-base font-bold text-stone-900 mb-3">Transaction history</h3>
         {payments.length === 0 ? (
           <div className="rounded-lg border border-dashed border-stone-200 p-6 text-center text-xs text-stone-500">
             No payments have been received for this invoice yet.
           </div>
         ) : (
-          <div className="rounded-lg border border-stone-200 bg-white overflow-hidden shadow-sm">
+          <div className="rounded-lg border border-stone-200 bg-white overflow-x-auto shadow-sm">
             <table className="w-full text-left text-xs text-stone-600">
               <thead className="bg-stone-50 uppercase text-[10px] text-stone-400 border-b border-stone-200">
                 <tr>
@@ -433,10 +491,10 @@ export default function InvoiceDetailPage() {
                 {payments.map((p) => (
                   <tr key={p.id}>
                     <td className="py-2.5 px-3 font-semibold text-stone-900">{p.receiptNumber || '—'}</td>
-                    <td className="py-2.5 px-3">{new Date(p.paidAt).toLocaleDateString('en-IN')}</td>
+                    <td className="py-2.5 px-3">{new Date(p.paidAt).toLocaleString('en-IN')}</td>
                     <td className="py-2.5 px-3 font-medium">{p.paymentMode}</td>
                     <td className="py-2.5 px-3 text-stone-500">{p.utrReference || '—'}</td>
-                    <td className="py-2.5 px-3 font-bold text-stone-900">₹{p.amount.toLocaleString('en-IN')}</td>
+                    <td className="py-2.5 px-3 font-bold text-stone-900">₹{p.amount.toLocaleString('en-IN')}{p.refundedAmount > 0 && <span className="block text-rose-600">Refunded ₹{p.refundedAmount.toLocaleString('en-IN')}</span>}</td>
                     <td className="py-2.5 px-3">
                       <Badge variant={p.status === 'COMPLETED' ? 'success' : 'outline'}>{p.status}</Badge>
                     </td>
@@ -446,13 +504,14 @@ export default function InvoiceDetailPage() {
             </table>
           </div>
         )}
+        {hasMorePayments && <div className="mt-3 text-center"><Button variant="outline" size="sm" disabled={loadingMorePayments} onClick={loadMorePayments}>{loadingMorePayments ? 'Loading…' : 'Load more transactions'}</Button></div>}
       </div>
 
       {/* Credit Notes (if adjustments were made) */}
       {creditNotes.length > 0 && (
         <div className="print:hidden mt-6">
           <h3 className="text-base font-bold text-stone-900 mb-3">Issued Credit Notes</h3>
-          <div className="rounded-lg border border-stone-200 bg-white overflow-hidden shadow-sm">
+          <div className="rounded-lg border border-stone-200 bg-white overflow-x-auto shadow-sm">
             <table className="w-full text-left text-xs text-stone-600">
               <thead className="bg-stone-50 uppercase text-[10px] text-stone-400 border-b border-stone-200">
                 <tr>
@@ -484,13 +543,18 @@ export default function InvoiceDetailPage() {
       {/* Record Payment Modal */}
       {showPaymentModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-lg bg-white p-4 shadow-xl sm:p-6">
             <h3 className="text-lg font-bold text-stone-900 mb-2">Record Payment for {invoice.invoiceNumber}</h3>
             <p className="text-xs text-stone-500 mb-4">
               Current balance due: ₹{invoice.balanceDue.toLocaleString('en-IN')}
             </p>
+            <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              Confirm that the money has reached the studio before recording it. Paying the full invoice can activate the student's linked plan.
+            </p>
+            <p className="mb-3 font-semibold">{invoice.customerName} · {invoice.lineItems[0]?.description}</p>
+            {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
             <form onSubmit={handleRecordPayment} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 uppercase mb-1">
                     Amount (₹) *
@@ -500,7 +564,7 @@ export default function InvoiceDetailPage() {
                     step="0.01"
                     min="0.01"
                     max={invoice.balanceDue}
-                    value={paymentAmount}
+                    aria-label="Amount received" disabled={saving} value={paymentAmount}
                     onChange={(e) => setPaymentAmount(Number(e.target.value))}
                     required
                     className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
@@ -511,7 +575,7 @@ export default function InvoiceDetailPage() {
                     Mode *
                   </label>
                   <select
-                    value={paymentMode}
+                    aria-label="Payment mode" disabled={saving} value={paymentMode}
                     onChange={(e) => setPaymentMode(e.target.value)}
                     className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   >
@@ -550,16 +614,16 @@ export default function InvoiceDetailPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
+              <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-stone-200">
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowPaymentModal(false)}
+                  disabled={saving} onClick={() => {setError(null); setShowPaymentModal(false);}}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" className="bg-emerald-700 text-white">
-                  Record Payment
+                <Button disabled={saving} type="submit" variant="primary" className="bg-emerald-700 text-white">
+                  {saving ? 'Saving…' : 'Record Payment'}
                 </Button>
               </div>
             </form>
@@ -570,7 +634,7 @@ export default function InvoiceDetailPage() {
       {/* Void Invoice Confirmation Modal */}
       {showVoidModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-lg bg-white p-4 shadow-xl sm:p-6">
             <h3 className="text-lg font-bold text-rose-800 mb-2">Void Tax Invoice</h3>
             <p className="text-xs text-stone-500 mb-4">
               Are you sure you want to void invoice {invoice.invoiceNumber}? This action is irreversible.
@@ -588,7 +652,7 @@ export default function InvoiceDetailPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
+              <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-stone-200">
                 <Button
                   type="button"
                   variant="outline"

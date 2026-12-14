@@ -6,6 +6,8 @@ export * from './studio.js';
 export * from './student.js';
 export * from './lead.js';
 export * from './class.js';
+export * from './class-time.js';
+export * from './class-delivery.js';
 export * from './booking.js';
 export * from './membership.js';
 export * from './billing.js';

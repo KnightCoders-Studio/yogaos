@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const PlanAttendanceModeEnum = z.enum(['OFFLINE', 'ONLINE']);
+
 // ----------------------------------------------------------------------------
 // Enums
 // ----------------------------------------------------------------------------
@@ -36,17 +38,18 @@ export const CreateMembershipPlanSchema = z
     name: z.string().trim().min(2, 'Plan name must be at least 2 characters').max(100),
     description: z.string().trim().max(1000).optional().nullable(),
     planType: PlanTypeEnum,
-    price: z.coerce.number().min(0, 'Price cannot be negative'),
-    taxRatePercent: z.coerce.number().min(0).max(100).default(18.00),
+    attendanceMode: PlanAttendanceModeEnum.nullable().optional(),
+    price: z.coerce.number<number>().min(0, 'Price cannot be negative'),
+    taxRatePercent: z.coerce.number<number>().min(0).max(100).default(18.00),
     sacCode: z.string().trim().default('9992'),
-    validityDays: z.coerce.number().int().min(1, 'Validity must be at least 1 day'),
-    creditCount: z.coerce.number().int().min(1).optional().nullable(),
-    maxFreezesAllowed: z.coerce.number().int().min(0).default(0),
-    maxFreezeDays: z.coerce.number().int().min(0).default(0),
+    validityDays: z.coerce.number<number>().int().min(1, 'Validity must be at least 1 day'),
+    creditCount: z.coerce.number<number>().int().min(1).optional().nullable(),
+    maxFreezesAllowed: z.coerce.number<number>().int().min(0).default(0),
+    maxFreezeDays: z.coerce.number<number>().int().min(0).default(0),
     isMultiBranchValid: z.boolean().default(true),
     homeBranchId: z.string().uuid().optional().nullable(),
     batchId: z.string().uuid().optional().nullable(),
-    autoEnrollClasses: z.boolean().default(false),
+    autoEnrollClasses: z.boolean().optional(),
     yogaStyle: z.string().trim().max(100).optional().nullable(),
     imageUrl: z.string().trim().max(1000).optional().nullable(),
     includedYogaTopics: z.array(z.string().trim().min(1).max(80)).max(25).optional(),
@@ -81,13 +84,13 @@ export type CreateMembershipPlanRequest = z.input<typeof CreateMembershipPlanSch
 export const UpdateMembershipPlanSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   description: z.string().trim().max(1000).optional().nullable(),
-  price: z.coerce.number().min(0).optional(),
-  taxRatePercent: z.coerce.number().min(0).max(100).optional(),
+  price: z.coerce.number<number>().min(0).optional(),
+  taxRatePercent: z.coerce.number<number>().min(0).max(100).optional(),
   sacCode: z.string().trim().optional(),
-  validityDays: z.coerce.number().int().min(1).optional(),
-  creditCount: z.coerce.number().int().min(1).optional().nullable(),
-  maxFreezesAllowed: z.coerce.number().int().min(0).optional(),
-  maxFreezeDays: z.coerce.number().int().min(0).optional(),
+  validityDays: z.coerce.number<number>().int().min(1).optional(),
+  creditCount: z.coerce.number<number>().int().min(1).optional().nullable(),
+  maxFreezesAllowed: z.coerce.number<number>().int().min(0).optional(),
+  maxFreezeDays: z.coerce.number<number>().int().min(0).optional(),
   isMultiBranchValid: z.boolean().optional(),
   homeBranchId: z.string().uuid().optional().nullable(),
   batchId: z.string().uuid().optional().nullable(),
@@ -96,6 +99,7 @@ export const UpdateMembershipPlanSchema = z.object({
   imageUrl: z.string().trim().max(1000).optional().nullable(),
   includedYogaTopics: z.array(z.string().trim().min(1).max(80)).max(25).optional(),
   isActive: z.boolean().optional(),
+  attendanceMode: PlanAttendanceModeEnum.nullable().optional(),
 });
 
 export type UpdateMembershipPlanRequest = z.input<typeof UpdateMembershipPlanSchema>;
@@ -106,6 +110,7 @@ export const MembershipPlanDetailsSchema = z.object({
   name: z.string(),
   description: z.string().nullable(),
   planType: PlanTypeEnum,
+  attendanceMode: PlanAttendanceModeEnum.nullable().optional(),
   price: z.number(),
   taxRatePercent: z.number(),
   sacCode: z.string(),
@@ -140,8 +145,8 @@ export const MembershipPlanListQuerySchema = z.object({
     return val;
   }, z.boolean().optional()),
   search: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type MembershipPlanListQuery = z.input<typeof MembershipPlanListQuerySchema>;
@@ -181,6 +186,7 @@ export const StudentMembershipDetailsSchema = z.object({
   homeBranchId: z.string().nullable(),
   homeBranchName: z.string().optional().nullable(),
   batchIdSnapshot: z.string().nullable().optional(),
+  attendanceModeSnapshot: PlanAttendanceModeEnum.nullable().optional(),
   batchNameSnapshot: z.string().nullable().optional(),
   autoEnrollSnapshot: z.boolean().optional(),
   planNameSnapshot: z.string(),
@@ -206,8 +212,8 @@ export type StudentMembershipDetails = z.infer<typeof StudentMembershipDetailsSc
 export const StudentMembershipListQuerySchema = z.object({
   studentId: z.string().uuid().optional(),
   status: MembershipStatusEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type StudentMembershipListQuery = z.input<typeof StudentMembershipListQuerySchema>;
@@ -233,7 +239,7 @@ export const CreditLedgerEntryDetailsSchema = z.object({
 export type CreditLedgerEntryDetails = z.infer<typeof CreditLedgerEntryDetailsSchema>;
 
 export const ManualCreditAdjustmentSchema = z.object({
-  creditsDelta: z.coerce.number().int().refine((val) => val !== 0, 'Adjustment delta cannot be 0'),
+  creditsDelta: z.coerce.number<number>().int().refine((val) => val !== 0, 'Adjustment delta cannot be 0'),
   reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(255),
 });
 
@@ -242,8 +248,8 @@ export type ManualCreditAdjustmentRequest = z.input<typeof ManualCreditAdjustmen
 export const CreditLedgerListQuerySchema = z.object({
   studentMembershipId: z.string().uuid().optional(),
   studentId: z.string().uuid().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type CreditLedgerListQuery = z.input<typeof CreditLedgerListQuerySchema>;
@@ -260,6 +266,7 @@ export type CheckBookingEligibilityQuery = z.input<typeof CheckBookingEligibilit
 
 export const MembershipEligibilityResultSchema = z.object({
   eligible: z.boolean(),
+  attendanceMode: PlanAttendanceModeEnum.optional(),
   studentMembershipId: z.string().nullable().optional(),
   planType: PlanTypeEnum.nullable().optional(),
   planName: z.string().nullable().optional(),

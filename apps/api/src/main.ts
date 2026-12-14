@@ -42,7 +42,8 @@ async function bootstrap() {
       logger: false, // We use structured @yogaos/logger
       trustProxy: resolveTrustProxy(process.env.TRUST_PROXY),
       bodyLimit: 30 * 1024 * 1024, // 30MB for local media uploads
-    })
+    }),
+    { rawBody: true }
   );
 
   // Security & HTTP Middleware
@@ -52,16 +53,14 @@ async function bootstrap() {
     : [env.NEXT_PUBLIC_APP_URL, 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:3001', 'http://127.0.0.1:3001'];
 
   await app.register(fastifyCors, {
-    origin: isProduction
-      ? (origin, callback) => {
+    origin: (origin, callback) => {
           if (!origin || allowedOrigins.includes(origin)) {
             callback(null, true);
           } else {
             callback(new Error('CORS origin unauthorized by policy'), false);
           }
-        }
-      : true,
-    credentials: true,
+        },
+    credentials: false,
   });
 
   await app.register(fastifyCookie);
@@ -72,7 +71,8 @@ async function bootstrap() {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('X-XSS-Protection', '0');
-    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Referrer-Policy', 'no-referrer');
+    if(!reply.hasHeader('Cache-Control'))reply.header('Cache-Control','no-store');
     reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   });
@@ -96,7 +96,9 @@ async function bootstrap() {
   });
 
   const port = env.API_PORT || 4000;
-  await app.listen(port, '0.0.0.0');
+  const host = process.env.API_BIND_HOST || (isProduction ? '0.0.0.0' : '127.0.0.1');
+  if(!isProduction && process.env.ALLOW_LOCAL_AUTH_DEBUG==='true' && !['127.0.0.1','::1','localhost'].includes(host))throw new Error('Local auth debug requires loopback binding');
+  await app.listen(port, host);
 
   logger.info(`YogaOS API Server running on http://localhost:${port}/v1`);
   logger.info(`Health check available at http://localhost:${port}/v1/health`);

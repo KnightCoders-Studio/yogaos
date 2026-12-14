@@ -1,0 +1,207 @@
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
+import { prisma } from '@yogaos/database';
+import { ONLINE_CLASS_ACCESS, type OnlineClassAccess } from '@yogaos/contracts';
+import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
+import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
+import { CryptoService } from '../../common/services/crypto.service.js';
+import { assertSessionAccess, type BranchScopeContext } from '../../common/utils/branch-scope.util.js';
+
+const ROOM_PREFIX = 'yogaos-class-';
+const RECONCILE_INTERVAL_MS = 5000;
+
+function videoConfig() {
+  const { LIVEKIT_SERVER_URL, LIVEKIT_PUBLIC_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, NODE_ENV } = process.env;
+  if (!LIVEKIT_SERVER_URL && !LIVEKIT_PUBLIC_URL && !LIVEKIT_API_KEY && !LIVEKIT_API_SECRET && NODE_ENV === 'development') {
+    return { serverUrl: 'http://127.0.0.1:7880', publicUrl: 'ws://localhost:7880', key: 'devkey', secret: 'secret' };
+  }
+  if (!LIVEKIT_SERVER_URL || !LIVEKIT_PUBLIC_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) return null;
+  if (NODE_ENV === 'production' && (!LIVEKIT_PUBLIC_URL.startsWith('wss://') ||
+      LIVEKIT_API_KEY === 'devkey' || LIVEKIT_API_SECRET.length < 32)) return null;
+  return { serverUrl: LIVEKIT_SERVER_URL, publicUrl: LIVEKIT_PUBLIC_URL, key: LIVEKIT_API_KEY, secret: LIVEKIT_API_SECRET };
+}
+
+@Injectable()
+export class OnlineClassroomService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger(OnlineClassroomService.name);
+  private readonly config = videoConfig();
+  private readonly rooms = this.config && new RoomServiceClient(this.config.serverUrl, this.config.key, this.config.secret, { requestTimeout: 4 });
+  private timer?: NodeJS.Timeout;
+  private reconciling = false;
+  private lastErrorAt = 0;
+
+  constructor(private readonly crypto: CryptoService) {}
+
+  onApplicationBootstrap() {
+    if (!this.rooms) return;
+    this.timer = setInterval(() => void this.reconcile(), RECONCILE_INTERVAL_MS);
+    this.timer.unref();
+    void this.reconcile();
+  }
+
+  onApplicationShutdown() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private async reconcile() {
+    if (this.reconciling) return;
+    this.reconciling = true;
+    try {
+      await Promise.all([this.closeEndedRooms(), this.finalizeOnlineAttendance()]);
+    } catch {
+      if (Date.now() - this.lastErrorAt >= 60000) {
+        this.logger.warn('Unable to reconcile online class rooms. Retrying automatically.');
+        this.lastErrorAt = Date.now();
+      }
+    } finally {
+      this.reconciling = false;
+    }
+  }
+
+  async closeEndedRooms(now = new Date()) {
+    if (!this.rooms) return 0;
+    const openRooms = (await this.rooms.listRooms()).filter(room => room.name.startsWith(ROOM_PREFIX));
+    if (!openRooms.length) return 0;
+    const sessions = await prisma.classSessionInstance.findMany({
+      where: {
+        id: { in: openRooms.map(room => room.name.slice(ROOM_PREFIX.length)) },
+        deliveryMode: { in: ['ONLINE', 'HYBRID'] },
+        status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+        startTimestamp: { lte: now },
+        endTimestamp: { gt: now },
+        organization: { deletedAt: null },
+      },
+      select: { id: true },
+    });
+    const allowed = new Set(sessions.map(session => ROOM_PREFIX + session.id));
+    const ended = openRooms.filter(room => !allowed.has(room.name));
+    const rooms = this.rooms;
+    const results = await Promise.allSettled(ended.map(room => rooms.deleteRoom(room.name)));
+    if (results.some(result => result.status === 'rejected')) throw new Error('Could not close all ended rooms');
+    return ended.length;
+  }
+
+  async finalizeOnlineAttendance(now = new Date()) {
+    const records = await prisma.attendanceRecord.findMany({
+      where: {
+        checkInMethod: 'ONLINE_TOKEN', completionStatus: 'IN_PROGRESS',
+        booking: { session: { OR: [
+          { endTimestamp: { lte: now } }, { status: { in: ['COMPLETED', 'CANCELLED'] } },
+        ] } },
+      },
+      select: { id: true, checkedInAt: true, lastHeartbeatAt: true, heartbeatSeconds: true,
+        booking: { select: { session: { select: { startTimestamp: true, endTimestamp: true } } } } },
+      take: 200,
+    });
+    await Promise.all(records.map(record => {
+      const { startTimestamp, endTimestamp } = record.booking.session;
+      return prisma.attendanceRecord.updateMany({
+        where: { id: record.id, lastHeartbeatAt: record.lastHeartbeatAt, completionStatus: 'IN_PROGRESS' },
+        data: {
+          checkedOutAt: new Date(Math.max(record.checkedInAt.getTime(), Math.min(endTimestamp.getTime(), now.getTime()))),
+          attendedMinutes: Math.floor(record.heartbeatSeconds / 60),
+          completionStatus: record.heartbeatSeconds * 1000 >= (endTimestamp.getTime() - startTimestamp.getTime()) * 0.75
+            ? 'COMPLETED' : 'LEFT_EARLY',
+        },
+      });
+    }));
+  }
+
+  async studentBooking(joinToken: string, authorization: string | undefined, checkout = false) {
+    const rawToken = authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    if (!rawToken) throw new UnauthorizedException('Sign in to your student workspace to join this class');
+    const [booking, portal] = await Promise.all([
+      prisma.booking.findUnique({
+        where: { joinToken },
+        include: { session: true, attendance: true, studentMembership: true,
+          student: { select: { status: true, deletedAt: true, academyUserId: true, fullName: true } },
+          organization: { select: { deletedAt: true } } },
+      }),
+      prisma.studentPortalSession.findUnique({ where: { tokenHash: this.crypto.hashToken(rawToken) } }),
+    ]);
+    const now = new Date();
+    if (!portal || portal.revokedAt || portal.expiresAt <= now) {
+      throw new UnauthorizedException('Student session expired. Sign in again.');
+    }
+    if (!booking || booking.studentId !== portal.studentId || booking.tenantId !== portal.tenantId ||
+        booking.student.deletedAt || booking.student.status !== 'ACTIVE' || booking.organization.deletedAt ||
+        !['BOOKED', 'ATTENDED'].includes(booking.status)) {
+      throw new NotFoundException('Class booking is unavailable');
+    }
+    await assertStudentSessionOrigin({ ...portal, student: booking.student });
+    if (booking.attendanceMode !== 'ONLINE' || booking.session.deliveryMode === 'OFFLINE') {
+      throw new ForbiddenException('Studio bookings use front-desk check-in and check-out');
+    }
+    const membership = booking.studentMembership;
+    if (!checkout && membership && (membership.deletedAt || membership.status !== 'ACTIVE' ||
+        membership.startDate > booking.session.startTimestamp || membership.expiryDate <= now ||
+        (membership.attendanceModeSnapshot && membership.attendanceModeSnapshot !== 'ONLINE') ||
+        (membership.batchIdSnapshot && membership.batchIdSnapshot !== booking.session.batchId) ||
+        (!membership.isMultiBranchSnapshot && membership.homeBranchId !== booking.session.branchId))) {
+      throw new ForbiddenException('Your membership no longer covers this online booking');
+    }
+    if (booking.session.status === 'CANCELLED' || (!checkout && !onlineClassIsOpen(booking.session, now))) {
+      throw new BadRequestException('Online class access is available during the scheduled class only');
+    }
+    return booking;
+  }
+
+  async issueStudentAccess(joinToken: string, authorization?: string) {
+    const booking = await this.studentBooking(joinToken, authorization);
+    if (booking.attendance?.checkedOutAt) throw new BadRequestException('This booking has already been checked out');
+    return this.issueAccess(booking.session, 'student-' + booking.id, booking.student.fullName, false);
+  }
+
+  async issueStaffAccess(tenantId: string, sessionId: string, userId: string, branchScope: BranchScopeContext) {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId, organization: { deletedAt: null } },
+    });
+    if (!session) throw new NotFoundException('Class session not found');
+    assertSessionAccess(session, branchScope);
+    if (session.deliveryMode === 'OFFLINE') throw new BadRequestException('This is a studio class');
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
+    return this.issueAccess(session, 'staff-' + userId, user?.fullName || 'Instructor', true);
+  }
+
+  async assertStudentConnected(sessionId: string, bookingId: string) {
+    if (!this.rooms) throw new ServiceUnavailableException('Online classroom service is unavailable');
+    try {
+      // LiveKit's ACTIVE state confirms a completed media connection.
+      const participant = await this.rooms.getParticipant(ROOM_PREFIX + sessionId, 'student-' + bookingId);
+      if (participant.state === ParticipantInfo_State.ACTIVE) return;
+    } catch {
+      // A disconnected participant is not eligible for an attendance update.
+    }
+    throw new ForbiddenException('Connect to the online classroom before recording attendance');
+  }
+
+  private async issueAccess(
+    session: { id: string; status: string; startTimestamp: Date; endTimestamp: Date },
+    identity: string,
+    name: string,
+    host: boolean,
+  ): Promise<OnlineClassAccess> {
+    const now = new Date();
+    const remaining = Math.floor((session.endTimestamp.getTime() - now.getTime()) / 1000);
+    if (!onlineClassIsOpen(session, now) || remaining < 1) {
+      throw new BadRequestException('Online class access is available during the scheduled class only');
+    }
+    if (!this.config) throw new ServiceUnavailableException('Online classroom service is unavailable');
+    const access = new AccessToken(this.config.key, this.config.secret, {
+      identity,
+      name,
+      ttl: Math.min(ONLINE_CLASS_ACCESS.maxTokenSeconds, remaining),
+    });
+    access.addGrant({
+      roomJoin: true,
+      room: ROOM_PREFIX + session.id,
+      canPublish: true,
+      canPublishSources: host
+        ? [TrackSource.CAMERA, TrackSource.MICROPHONE, TrackSource.SCREEN_SHARE, TrackSource.SCREEN_SHARE_AUDIO]
+        : [TrackSource.CAMERA, TrackSource.MICROPHONE],
+      canPublishData: false,
+      canSubscribe: true,
+    });
+    return { serverUrl: this.config.publicUrl, token: await access.toJwt(), endsAt: session.endTimestamp.toISOString(), serverTime: now.toISOString() };
+  }
+}

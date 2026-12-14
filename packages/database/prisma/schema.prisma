@@ -168,6 +168,7 @@ model EmailLoginChallenge {
 }
 
 model Session {
+  studentPortalSessions StudentPortalSession[]
   portal String @default("LEGACY")
   id             String    @id @default(uuid())
   userId         String
@@ -253,6 +254,7 @@ model Organization {
   institute_programs InstituteProgram[]
   institute_programBookings InstituteProgramBooking[]
   institute_products InstituteProduct[]
+  institute_productCategories InstituteProductCategory[]
   institute_stock InstituteStockMovement[]
   institute_orders InstituteStoreOrder[]
   institute_expenses InstituteExpense[]
@@ -500,6 +502,9 @@ model StudentOtpChallenge {
 }
 
 model StudentPortalSession {
+  parentSessionId String?
+  parentSession Session? @relation(fields:[parentSessionId],references:[id],onDelete:Cascade)
+  @@index([parentSessionId])
   academyJourney String @default("student")
   id          String    @id @default(uuid())
   studentId   String
@@ -761,6 +766,7 @@ model ClassSessionInstance {
   roomId                    String
   instructorId              String
   sessionDate               DateTime
+  recurrenceDate            DateTime?
   startTimestamp            DateTime
   endTimestamp              DateTime
   capacity                  Int
@@ -791,6 +797,7 @@ model ClassSessionInstance {
   @@index([roomId, startTimestamp, endTimestamp])
   @@index([instructorId, startTimestamp, endTimestamp])
   @@index([batchId])
+  @@unique([batchId, recurrenceDate])
 }
 
 // ----------------------------------------------------------------------------
@@ -882,6 +889,7 @@ model WaitlistEntry {
 }
 
 model AttendanceRecord {
+  heartbeatSeconds Int @default(0)
   id                String                     @id @default(uuid())
   tenantId          String
   bookingId         String                     @unique
@@ -923,6 +931,11 @@ enum MembershipStatus {
   CANCELLED
 }
 
+enum PlanAttendanceMode {
+  OFFLINE
+  ONLINE
+}
+
 enum CreditLedgerEntryType {
   INITIAL_ALLOCATION
   REDEMPTION
@@ -937,6 +950,7 @@ model MembershipPlan {
   name               String
   description        String?
   planType           PlanType
+  attendanceMode     PlanAttendanceMode?
   price              Decimal   @db.Decimal(10, 2)
   taxRatePercent     Decimal   @default(18.00) @db.Decimal(5, 2)
   sacCode            String    @default("9992")
@@ -974,6 +988,7 @@ model StudentMembership {
   membershipPlanId        String
   homeBranchId            String?
   batchIdSnapshot         String?
+  attendanceModeSnapshot  PlanAttendanceMode?
   autoEnrollSnapshot      Boolean                 @default(false)
   planNameSnapshot        String
   planTypeSnapshot        PlanType
@@ -1081,6 +1096,10 @@ enum CreditNoteStatus {
 }
 
 model TaxInvoice {
+  membershipTermsSnapshot   Json?
+  razorpayOrderId String? @unique
+  razorpayAmountMinor Int?
+  razorpayKeyId String?
   academyCourseApplicationId String? @unique
   academyCourseApplication CourseApplication? @relation("AcademyCourseCheckout", fields:[academyCourseApplicationId], references:[id], onDelete:Restrict)
   id                  String        @id @default(uuid())
@@ -1756,14 +1775,14 @@ model InstituteCourse {
   updatedAt DateTime @updatedAt
   name String
   categoryId String
-  rel_categoryId InstituteCourseCategory @relation("InstituteCourse_categoryId", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict)
+  rel_categoryId InstituteCourseCategory @relation("InstituteCourse_categoryId", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCourse_categoryId_fkey")
   kind String
   hours Int
   durationDays Int
   feeMinor Int
   capacity Int
   instructorId String?
-  rel_instructorId InstructorProfile? @relation("InstituteCourse_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict)
+  rel_instructorId InstructorProfile? @relation("InstituteCourse_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCourse_instructorId_fkey")
   syllabus String
   materialUrl String?
   imageUrl String?
@@ -1786,11 +1805,11 @@ model InstituteEnrollment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   courseId String
-  rel_courseId InstituteCourse @relation("InstituteEnrollment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  rel_courseId InstituteCourse @relation("InstituteEnrollment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_courseId_fkey")
   studentId String
-  rel_studentId Student @relation("InstituteEnrollment_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  rel_studentId Student @relation("InstituteEnrollment_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_studentId_fkey")
   batchId String?
-  rel_batchId ClassBatch? @relation("InstituteEnrollment_batchId", fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict)
+  rel_batchId ClassBatch? @relation("InstituteEnrollment_batchId", fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_batchId_fkey")
   trainingMinutes Int
   attendancePercent Int
   status String
@@ -1804,7 +1823,7 @@ model InstituteEnrollment {
   InstituteCertificate_enrollmentId_back InstituteCertificate? @relation("InstituteCertificate_enrollmentId")
 
   invoiceId String?
-  rel_invoiceId TaxInvoice? @relation("InstituteEnrollment_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict)
+  rel_invoiceId TaxInvoice? @relation("InstituteEnrollment_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_invoiceId_fkey")
   @@unique([tenantId, invoiceId])
 
 }
@@ -1815,7 +1834,7 @@ model InstituteAssignment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   courseId String
-  rel_courseId InstituteCourse @relation("InstituteAssignment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  rel_courseId InstituteCourse @relation("InstituteAssignment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteAssignment_courseId_fkey")
   title String
   instructions String
   dueDate String
@@ -1832,9 +1851,9 @@ model InstituteSubmission {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   assignmentId String
-  rel_assignmentId InstituteAssignment @relation("InstituteSubmission_assignmentId", fields: [tenantId, assignmentId], references: [tenantId, id], onDelete: Restrict)
+  rel_assignmentId InstituteAssignment @relation("InstituteSubmission_assignmentId", fields: [tenantId, assignmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteSubmission_assignmentId_fkey")
   enrollmentId String
-  rel_enrollmentId InstituteEnrollment @relation("InstituteSubmission_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict)
+  rel_enrollmentId InstituteEnrollment @relation("InstituteSubmission_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteSubmission_enrollmentId_fkey")
   answer String
   score Int
   status String
@@ -1850,7 +1869,7 @@ model InstituteExam {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   courseId String
-  rel_courseId InstituteCourse @relation("InstituteExam_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  rel_courseId InstituteCourse @relation("InstituteExam_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteExam_courseId_fkey")
   title String
   kind String
   examDate String
@@ -1867,9 +1886,9 @@ model InstituteResult {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   examId String
-  rel_examId InstituteExam @relation("InstituteResult_examId", fields: [tenantId, examId], references: [tenantId, id], onDelete: Restrict)
+  rel_examId InstituteExam @relation("InstituteResult_examId", fields: [tenantId, examId], references: [tenantId, id], onDelete: Restrict, map: "InstituteResult_examId_fkey")
   enrollmentId String
-  rel_enrollmentId InstituteEnrollment @relation("InstituteResult_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict)
+  rel_enrollmentId InstituteEnrollment @relation("InstituteResult_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteResult_enrollmentId_fkey")
   score Int
   remarks String?
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
@@ -1884,7 +1903,7 @@ model InstitutePractice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   enrollmentId String
-  rel_enrollmentId InstituteEnrollment @relation("InstitutePractice_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict)
+  rel_enrollmentId InstituteEnrollment @relation("InstitutePractice_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstitutePractice_enrollmentId_fkey")
   practiceDate String
   minutes Int
   notes String
@@ -1900,7 +1919,7 @@ model InstituteCertificate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   enrollmentId String
-  rel_enrollmentId InstituteEnrollment @relation("InstituteCertificate_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict)
+  rel_enrollmentId InstituteEnrollment @relation("InstituteCertificate_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCertificate_enrollmentId_fkey")
   signatureName String
   completionDate String
   number String @unique
@@ -1925,7 +1944,7 @@ model InstituteProgram {
   startDate String
   endDate String
   instructorId String?
-  rel_instructorId InstructorProfile? @relation("InstituteProgram_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict)
+  rel_instructorId InstructorProfile? @relation("InstituteProgram_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgram_instructorId_fkey")
   schedule String
   accommodation String?
   mealPlan String?
@@ -1946,18 +1965,34 @@ model InstituteProgramBooking {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   programId String
-  rel_programId InstituteProgram @relation("InstituteProgramBooking_programId", fields: [tenantId, programId], references: [tenantId, id], onDelete: Restrict)
+  rel_programId InstituteProgram @relation("InstituteProgramBooking_programId", fields: [tenantId, programId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_programId_fkey")
   studentId String
-  rel_studentId Student @relation("InstituteProgramBooking_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  rel_studentId Student @relation("InstituteProgramBooking_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_studentId_fkey")
   status String
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
   @@unique([tenantId, programId, studentId])
   invoiceId String?
-  rel_invoiceId TaxInvoice? @relation("InstituteProgramBooking_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict)
+  rel_invoiceId TaxInvoice? @relation("InstituteProgramBooking_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_invoiceId_fkey")
   @@unique([tenantId, invoiceId])
 
+}
+
+model InstituteProductCategory {
+  id String @id @default(uuid())
+  tenantId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  code String
+  name String
+  status String @default("ACTIVE")
+  sortOrder Int @default(0)
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  products InstituteProduct[]
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, status, sortOrder])
 }
 
 model InstituteProduct {
@@ -1968,6 +2003,7 @@ model InstituteProduct {
   sku String
   name String
   category String
+  rel_category InstituteProductCategory @relation(fields: [tenantId, category], references: [tenantId, code], onDelete: Restrict)
   priceMinor Int
   reorderLevel Int
   status String
@@ -1986,7 +2022,7 @@ model InstituteStockMovement {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   productId String
-  rel_productId InstituteProduct @relation("InstituteStockMovement_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  rel_productId InstituteProduct @relation("InstituteStockMovement_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStockMovement_productId_fkey")
   kind String
   quantity Int
   reason String
@@ -2001,9 +2037,9 @@ model InstituteStoreOrder {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   productId String
-  rel_productId InstituteProduct @relation("InstituteStoreOrder_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  rel_productId InstituteProduct @relation("InstituteStoreOrder_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_productId_fkey")
   studentId String?
-  rel_studentId Student? @relation("InstituteStoreOrder_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  rel_studentId Student? @relation("InstituteStoreOrder_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_studentId_fkey")
   quantity Int
   paymentMode String
   reference String?
@@ -2051,7 +2087,7 @@ model InstituteFeedback {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   studentId String
-  rel_studentId Student @relation("InstituteFeedback_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  rel_studentId Student @relation("InstituteFeedback_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteFeedback_studentId_fkey")
   subject String
   rating Int
   message String
@@ -2132,6 +2168,7 @@ model TeacherVacancy {
   title String
   description String
   employmentType String?
+  applicationDeadline DateTime?
   status String @default("DRAFT")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2151,6 +2188,7 @@ model TeacherApplication {
   availability String
   status String @default("SUBMITTED")
   reviewNote String?
+  interviewAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   vacancy TeacherVacancy @relation(fields:[tenantId,vacancyId],references:[tenantId,id],onDelete:Restrict)

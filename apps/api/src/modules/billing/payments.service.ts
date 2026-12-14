@@ -9,12 +9,15 @@ import {
   PaymentStatus,
   InvoiceStatus,
   MembershipStatus,
+  type MembershipPlan,
+  type TaxInvoice,
 } from '@yogaos/database';
 import {
   RecordPaymentRequest,
   PaymentTransactionDetails,
   PaymentListQuery,
 } from '@yogaos/contracts';
+import {ownedPlanWhere} from '../student-plans/purchase-policy.js';
 import { NumberingService } from './numbering.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { autoEnrollMembershipInBatchSessions } from '../student-plans/course-enrollment.helper.js';
@@ -35,8 +38,10 @@ export class PaymentsService {
     tenantId: string,
     data: RecordPaymentRequest,
     userId: string | null = null,
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
+    verifiedRazorpay?: {orderId:string;paymentId:string}
   ): Promise<PaymentTransactionDetails> {
+    if(!verifiedRazorpay && data.idempotencyKey?.startsWith("rzp:"))throw new BadRequestException("Reserved payment reference");
     // 1. Idempotency Check
     if (data.idempotencyKey) {
       const existing = await prisma.paymentTransaction.findUnique({
@@ -55,6 +60,7 @@ export class PaymentsService {
       });
 
       if (existing) {
+        if(verifiedRazorpay && (existing.invoiceId!==data.invoiceId || existing.gatewayPaymentId!==verifiedRazorpay.paymentId))throw new BadRequestException("Payment reference mismatch");
         assertBranchAllowed(existing.branchId, branchScope);
         return this.mapToDto(existing);
       }
@@ -70,8 +76,9 @@ export class PaymentsService {
       throw new NotFoundException(`Student with ID ${data.studentId} not found`);
     }
 
+    assertBranchAllowed(student.homeBranchId, branchScope);
     // 3. Validate Invoice if linked
-    let invoice: any = null;
+    let invoice: TaxInvoice | null = null;
     if (data.invoiceId) {
       invoice = await prisma.taxInvoice.findFirst({
         where: { id: data.invoiceId, tenantId },
@@ -81,7 +88,10 @@ export class PaymentsService {
         throw new NotFoundException(`Invoice with ID ${data.invoiceId} not found`);
       }
 
-      if (invoice.status === InvoiceStatus.VOID) {
+      if(invoice.studentId!==student.id)throw new BadRequestException('Invoice belongs to another student');
+      assertBranchAllowed(invoice.branchId ?? student.homeBranchId,branchScope);
+      if(invoice.currency!=='INR')throw new BadRequestException('Only INR manual payments are supported');
+      if (invoice.status === InvoiceStatus.VOID || invoice.status === InvoiceStatus.CREDITED || invoice.status===InvoiceStatus.PAID) {
         throw new BadRequestException('Cannot record payment for a voided invoice');
       }
 
@@ -93,12 +103,22 @@ export class PaymentsService {
       }
     }
 
+    if(data.branchId&&!await prisma.branch.findFirst({where:{id:data.branchId,tenantId,deletedAt:null}}))throw new BadRequestException('Invalid payment branch');
+    if(data.branchId&&invoice?.branchId&&data.branchId!==invoice.branchId)throw new BadRequestException('Payment branch must match invoice');
+    if(data.studentMembershipId&&invoice?.membershipPlanId&&!invoice.studentMembershipId)throw new BadRequestException('New plan activation must use the invoice membership');
+    if(data.studentMembershipId&&invoice?.studentMembershipId&&data.studentMembershipId!==invoice.studentMembershipId)throw new BadRequestException('Membership does not match invoice');
+    const membershipId=data.studentMembershipId||invoice?.studentMembershipId;
+    if(membershipId&&!await prisma.studentMembership.findFirst({where:{id:membershipId,tenantId,studentId:student.id,deletedAt:null}}))throw new BadRequestException('Membership does not belong to student');
     const branchId = data.branchId || invoice?.branchId || student.homeBranchId || null;
     assertBranchAllowed(branchId, branchScope);
     const now = new Date();
 
     // 4. Record Payment in Transaction
     const transaction = await prisma.$transaction(async (tx) => {
+      if(invoice){invoice=await tx.taxInvoice.findFirst({where:{id:invoice.id,tenantId,studentId:student.id}});if(!invoice||!['ISSUED','PARTIALLY_PAID'].includes(invoice.status)||data.amount>Number(invoice.balanceDue)+0.001)throw new BadRequestException('Invoice balance or status changed. Refresh and retry.');}
+      if(invoice?.razorpayKeyId && (!verifiedRazorpay || verifiedRazorpay.orderId!==invoice.razorpayOrderId || Math.round(data.amount*100)!==invoice.razorpayAmountMinor))throw new BadRequestException("Invoice is reserved for Razorpay reconciliation");
+      if(verifiedRazorpay && (!invoice?.razorpayOrderId || verifiedRazorpay.orderId!==invoice.razorpayOrderId))throw new BadRequestException("Verified gateway order mismatch");
+      if(invoice?.membershipPlanId&&!invoice.studentMembershipId&&await tx.studentMembership.findFirst({where:{tenantId,studentId:student.id,membershipPlanId:invoice.membershipPlanId,...ownedPlanWhere(now)}}))throw new BadRequestException('Package already owned; duplicate invoice requires finance reconciliation.');
       const receiptNumber = await this.numberingService.getNextReceiptNumber(tx, tenantId, now);
 
       const payment = await tx.paymentTransaction.create({
@@ -119,6 +139,7 @@ export class PaymentsService {
           recordedByUserId: userId,
           notes: data.notes || null,
           refundedAmount: 0.0,
+          ...(verifiedRazorpay?{gatewayProvider:"RAZORPAY" as const,gatewayOrderId:verifiedRazorpay.orderId,gatewayPaymentId:verifiedRazorpay.paymentId,reconciliationStatus:"MATCHED" as const}:{}),
         },
         include: {
           invoice: { select: { invoiceNumber: true } },
@@ -142,14 +163,18 @@ export class PaymentsService {
           invoice.membershipPlanId &&
           !resolvedMembershipId
         ) {
-          const plan = await tx.membershipPlan.findFirst({
+          const savedTerms = invoice.membershipTermsSnapshot as Pick<MembershipPlan,
+            'name' | 'planType' | 'validityDays' | 'batchId' | 'autoEnrollClasses' |
+            'isMultiBranchValid' | 'homeBranchId' | 'creditCount' | 'attendanceMode'> & { price: string } | null;
+          const currentPlan = savedTerms ? null : await tx.membershipPlan.findFirst({
             where: {
               id: invoice.membershipPlanId,
               tenantId,
-              deletedAt: null,
             },
           });
+          const plan = savedTerms ?? currentPlan;
 
+          if(!plan)throw new BadRequestException('Linked membership plan is missing. Contact finance before collecting payment.');
           if (plan) {
             const expiryDate = new Date(now.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
             const totalCredits =
@@ -158,21 +183,20 @@ export class PaymentsService {
                 : plan.planType === 'SINGLE_DROP_IN'
                 ? plan.creditCount || 1
                 : plan.creditCount;
-            const autoEnrollSnapshot = Boolean(
-              plan.autoEnrollClasses || plan.planType === 'COURSE_PACKAGE'
-            );
+            const autoEnrollSnapshot = Boolean(plan.batchId && plan.autoEnrollClasses);
 
             const createdMembership = await tx.studentMembership.create({
               data: {
                 tenantId,
                 studentId: student.id,
-                membershipPlanId: plan.id,
+                membershipPlanId: invoice.membershipPlanId,
                 homeBranchId: plan.homeBranchId ?? student.homeBranchId ?? null,
                 batchIdSnapshot: plan.batchId ?? null,
+                attendanceModeSnapshot: plan.attendanceMode ?? null,
                 autoEnrollSnapshot,
                 planNameSnapshot: plan.name,
                 planTypeSnapshot: plan.planType,
-                priceSnapshot: plan.price,
+                priceSnapshot: savedTerms?.price ?? invoice.subtotal,
                 isMultiBranchSnapshot: plan.isMultiBranchValid,
                 status: MembershipStatus.ACTIVE,
                 startDate: now,
@@ -234,7 +258,7 @@ export class PaymentsService {
       }
 
       return payment;
-    });
+    },{isolationLevel:'Serializable'});
 
     await this.audit.log({
       tenantId,

@@ -243,7 +243,7 @@ export class RateLimitGuard implements CanActivate, OnModuleInit, OnModuleDestro
 
     const ip = this.resolveClientIp(req);
     const rawUrl = req.url || '/';
-    const routePath = rawUrl.split('?')[0] || '/';
+    const routePath = req.routeOptions?.url || rawUrl.split('?')[0] || '/';
     const clientKey = `${ip}:${routePath}`;
 
     const redis = this.getRedisClient();

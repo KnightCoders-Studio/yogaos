@@ -12,7 +12,9 @@ import {
   StudentMembershipListQuery,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
-import { autoEnrollMembershipInBatchSessions } from './course-enrollment.helper.js';
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
+import {ownedPlanWhere,unsettledPlanWhere} from './purchase-policy.js';
+import { autoEnrollMembershipInBatchSessions, MEMBERSHIP_FREEZE_CANCELLATION } from './course-enrollment.helper.js';
 import {
   BranchScopeContext,
   assertBranchAllowed,
@@ -45,8 +47,13 @@ export class StudentMembershipsService {
       throw new NotFoundException(`Active membership plan with ID ${data.membershipPlanId} not found`);
     }
 
+    if (plan.planType !== 'COURSE_PACKAGE' && plan.planType !== 'TIME_UNLIMITED') throw new BadRequestException('New assignments require a time-based membership. Existing legacy passes are preserved.');
     if (plan.homeBranchId !== null) {
       assertBranchAllowed(plan.homeBranchId, branchScope);
+    }
+
+    if (!plan.isMultiBranchValid && plan.homeBranchId && data.homeBranchId && plan.homeBranchId !== data.homeBranchId) {
+      throw new BadRequestException('Assignment branch must match the membership plan');
     }
 
     if (data.homeBranchId) {
@@ -70,16 +77,20 @@ export class StudentMembershipsService {
         : plan.creditCount;
 
     const remainingCredits = totalCredits;
-    const autoEnrollSnapshot = Boolean(plan.autoEnrollClasses || plan.planType === 'COURSE_PACKAGE');
+    const autoEnrollSnapshot = Boolean(plan.batchId && plan.autoEnrollClasses);
 
-    const membership = await prisma.$transaction(async (tx) => {
+    const membership = await serializableTransaction(async (tx) => {
+      const scope={tenantId,studentId:data.studentId,membershipPlanId:plan.id};
+      if(await tx.studentMembership.findFirst({where:{...scope,...ownedPlanWhere(new Date())}}))throw new BadRequestException('Student already owns this package. Use the renewal workflow.');
+      if(await tx.taxInvoice.findFirst({where:{AND:[scope,unsettledPlanWhere()]}}))throw new BadRequestException('Student has an existing package invoice. Collect fees on that invoice instead.');
       const created = await tx.studentMembership.create({
         data: {
           tenantId,
           studentId: data.studentId,
           membershipPlanId: plan.id,
-          homeBranchId: data.homeBranchId ?? plan.homeBranchId ?? null,
+          homeBranchId: data.homeBranchId ?? plan.homeBranchId ?? student.homeBranchId,
           batchIdSnapshot: plan.batchId ?? null,
+          attendanceModeSnapshot: plan.attendanceMode,
           autoEnrollSnapshot,
           planNameSnapshot: plan.name,
           planTypeSnapshot: plan.planType,
@@ -193,18 +204,25 @@ export class StudentMembershipsService {
       );
     }
 
-    const updated = await prisma.studentMembership.update({
-      where: { id },
-      data: {
-        status: MembershipStatus.FROZEN,
-        frozenAt: new Date(),
-        freezeReason: data.freezeReason,
-      },
-      include: {
-        student: { select: { fullName: true, mobilePhone: true } },
-        homeBranch: { select: { name: true } },
-      },
-    });
+    const now = new Date();
+    const updated = await prisma.$transaction(async (tx) => {
+      const frozen = await tx.studentMembership.update({
+        where: { id, status: MembershipStatus.ACTIVE, updatedAt: membership.updatedAt },
+        data: { status: MembershipStatus.FROZEN, frozenAt: now, freezeReason: data.freezeReason },
+        include: {
+          student: { select: { fullName: true, mobilePhone: true } },
+          homeBranch: { select: { name: true } },
+        },
+      });
+      await tx.booking.updateMany({
+        where: {
+          tenantId, studentMembershipId: id, status: 'BOOKED', isPassCreditDeducted: false,
+          session: { status: 'SCHEDULED', startTimestamp: { gte: now } },
+        },
+        data: { status: 'CANCELLED', cancelledAt: now, cancellationReason: MEMBERSHIP_FREEZE_CANCELLATION },
+      });
+      return frozen;
+    }, { isolationLevel: 'Serializable' });
 
     await this.audit.log({
       tenantId,
@@ -260,21 +278,26 @@ export class StudentMembershipsService {
 
     const newExpiry = new Date(membership.expiryDate.getTime() + daysFrozen * 24 * 60 * 60 * 1000);
 
-    const updated = await prisma.studentMembership.update({
-      where: { id },
-      data: {
-        status: MembershipStatus.ACTIVE,
-        frozenAt: null,
-        freezeReason: null,
-        freezesUsed: membership.freezesUsed + 1,
-        totalFrozenDays: membership.totalFrozenDays + daysFrozen,
-        expiryDate: newExpiry,
-      },
-      include: {
-        student: { select: { fullName: true, mobilePhone: true } },
-        homeBranch: { select: { name: true } },
-      },
-    });
+    const updated = await prisma.$transaction(async (tx) => {
+      const active = await tx.studentMembership.update({
+        where: { id, status: MembershipStatus.FROZEN, updatedAt: membership.updatedAt },
+        data: {
+          status: MembershipStatus.ACTIVE, frozenAt: null, freezeReason: null,
+          freezesUsed: { increment: 1 }, totalFrozenDays: { increment: daysFrozen }, expiryDate: newExpiry,
+        },
+        include: {
+          student: { select: { fullName: true, mobilePhone: true } },
+          homeBranch: { select: { name: true } },
+        },
+      });
+      if (active.batchIdSnapshot && active.autoEnrollSnapshot) {
+        await autoEnrollMembershipInBatchSessions(tx, {
+          tenantId, studentId: active.studentId, membershipId: id, batchId: active.batchIdSnapshot,
+          startDate: active.startDate, expiryDate: active.expiryDate, planName: active.planNameSnapshot,
+        });
+      }
+      return active;
+    }, { isolationLevel: 'Serializable' });
 
     await this.audit.log({
       tenantId,
@@ -421,6 +444,7 @@ export class StudentMembershipsService {
       homeBranchId: m.homeBranchId,
       homeBranchName: m.homeBranch?.name || null,
       batchIdSnapshot: m.batchIdSnapshot ?? null,
+      attendanceModeSnapshot: m.attendanceModeSnapshot ?? null,
       batchNameSnapshot: m.batch?.name || null,
       autoEnrollSnapshot: Boolean(m.autoEnrollSnapshot),
       planNameSnapshot: m.planNameSnapshot,

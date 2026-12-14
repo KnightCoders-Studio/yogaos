@@ -1,0 +1,320 @@
+TAP version 13
+# (node:6630) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:6630) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///mnt/data/v6work/yogaos/apps/academy/src/lib/practice-analytics.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /mnt/data/v6work/yogaos/apps/academy/package.json.
+# Subtest: daily streak counts dates rather than number of classes; partial/missed classes do not count as completed
+ok 1 - daily streak counts dates rather than number of classes; partial/missed classes do not count as completed
+  ---
+  duration_ms: 1.461051
+  type: 'test'
+  ...
+# Subtest: days without practice end a daily streak, without inflating absence counts
+ok 2 - days without practice end a daily streak, without inflating absence counts
+  ---
+  duration_ms: 0.398898
+  type: 'test'
+  ...
+# Subtest: empty data and future or in-progress bookings are not reported as absences
+ok 3 - empty data and future or in-progress bookings are not reported as absences
+  ---
+  duration_ms: 0.268592
+  type: 'test'
+  ...
+# Subtest: calendar date keys respect studio time zones and month/year boundaries
+ok 4 - calendar date keys respect studio time zones and month/year boundaries
+  ---
+  duration_ms: 11.809715
+  type: 'test'
+  ...
+# Subtest: public home routes to three distinct Academy journeys; student login lands on dashboard
+ok 5 - public home routes to three distinct Academy journeys; student login lands on dashboard
+  ---
+  duration_ms: 0.418878
+  type: 'test'
+  ...
+# Subtest: learning dashboard uses server records and correct teaching practice resource
+ok 6 - learning dashboard uses server records and correct teaching practice resource
+  ---
+  duration_ms: 0.940861
+  type: 'test'
+  ...
+# Subtest: public job metadata has validated values and management can edit type
+ok 7 - public job metadata has validated values and management can edit type
+  ---
+  duration_ms: 0.30056
+  type: 'test'
+  ...
+# Subtest: development builds shared contracts before apps start
+ok 8 - development builds shared contracts before apps start
+  ---
+  duration_ms: 0.732708
+  type: 'test'
+  ...
+# (node:6631) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:6631) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///mnt/data/v6work/yogaos/apps/api/src/common/guards/academy-role.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /mnt/data/v6work/yogaos/apps/api/package.json.
+# (node:6631) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///mnt/data/v6work/yogaos/apps/academy/src/lib/workspace-policy.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /mnt/data/v6work/yogaos/apps/academy/package.json.
+# Subtest: regular student can access only regular course actions
+ok 9 - regular student can access only regular course actions
+  ---
+  duration_ms: 0.81343
+  type: 'test'
+  ...
+# Subtest: training and career courses are YTTC only; recruitment is career only
+ok 10 - training and career courses are YTTC only; recruitment is career only
+  ---
+  duration_ms: 0.194192
+  type: 'test'
+  ...
+# Subtest: unknown account classifications cannot apply
+ok 11 - unknown account classifications cannot apply
+  ---
+  duration_ms: 0.162974
+  type: 'test'
+  ...
+# Subtest: student navigation has course and membership pricing, no teacher training or career links
+ok 12 - student navigation has course and membership pricing, no teacher training or career links
+  ---
+  duration_ms: 0.53346
+  type: 'test'
+  ...
+# Subtest: training and career nav are isolated from regular student plan/wallet links
+ok 13 - training and career nav are isolated from regular student plan/wallet links
+  ---
+  duration_ms: 0.49319
+  type: 'test'
+  ...
+# Subtest: public navigation retains all three entry journeys
+ok 14 - public navigation retains all three entry journeys
+  ---
+  duration_ms: 0.169985
+  type: 'test'
+  ...
+# Subtest: manual cross-journey URLs return the authorized dashboard
+ok 15 - manual cross-journey URLs return the authorized dashboard
+  ---
+  duration_ms: 0.183085
+  type: 'test'
+  ...
+# Subtest: role is stored on the user and enforced on login, not taken from URL or localStorage
+ok 16 - role is stored on the user and enforced on login, not taken from URL or localStorage
+  ---
+  duration_ms: 0.287672
+  type: 'test'
+  ...
+# Subtest: authenticated catalog and application actions check role, student portal excludes training batches
+ok 17 - authenticated catalog and application actions check role, student portal excludes training batches
+  ---
+  duration_ms: 0.43979
+  type: 'test'
+  ...
+# Subtest: course checkout has database unique invoice linkage and does not record payments
+ok 18 - course checkout has database unique invoice linkage and does not record payments
+  ---
+  duration_ms: 0.936424
+  type: 'test'
+  ...
+# Subtest: membership checkout is available for new account but cannot self-mark paid
+ok 19 - membership checkout is available for new account but cannot self-mark paid
+  ---
+  duration_ms: 0.255383
+  type: 'test'
+  ...
+# (node:6632) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:6632) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///mnt/data/v6work/yogaos/apps/api/src/modules/institute/admission-policy.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /mnt/data/v6work/yogaos/apps/api/package.json.
+# Subtest: capacity: lower of course and batch limits
+ok 20 - capacity: lower of course and batch limits
+  ---
+  duration_ms: 0.620531
+  type: 'test'
+  ...
+# Subtest: application must be approved before enrollment
+ok 21 - application must be approved before enrollment
+  ---
+  duration_ms: 0.130215
+  type: 'test'
+  ...
+# Subtest: invoice must be paid, sufficient, and have zero balance
+ok 22 - invoice must be paid, sufficient, and have zero balance
+  ---
+  duration_ms: 0.172539
+  type: 'test'
+  ...
+# (node:6663) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:6663) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///mnt/data/v6work/yogaos/apps/api/src/common/guards/portal-policy.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /mnt/data/v6work/yogaos/apps/api/package.json.
+# Subtest: ACADEMY session cannot access any staff routes, even if a dual-role user has staff membership
+ok 23 - ACADEMY session cannot access any staff routes, even if a dual-role user has staff membership
+  ---
+  duration_ms: 1.238157
+  type: 'test'
+  ...
+# Subtest: ACADEMY personal applications and session endpoints work
+ok 24 - ACADEMY personal applications and session endpoints work
+  ---
+  duration_ms: 0.128072
+  type: 'test'
+  ...
+# Subtest: MANAGEMENT session cannot open personal applications
+ok 25 - MANAGEMENT session cannot open personal applications
+  ---
+  duration_ms: 0.15344
+  type: 'test'
+  ...
+# Subtest: legacy or unknown session must reauthenticate
+ok 26 - legacy or unknown session must reauthenticate
+  ---
+  duration_ms: 0.109884
+  type: 'test'
+  ...
+# Subtest: no membership cannot create studio unless explicit owner registration is permitted
+ok 27 - no membership cannot create studio unless explicit owner registration is permitted
+  ---
+  duration_ms: 0.365808
+  type: 'test'
+  ...
+# Subtest: frontend uses different session storage and login audiences
+ok 28 - frontend uses different session storage and login audiences
+  ---
+  duration_ms: 0.458527
+  type: 'test'
+  ...
+# Subtest: student nav has original class, booking, wallet and academic routes; no management links
+ok 29 - student nav has original class, booking, wallet and academic routes; no management links
+  ---
+  duration_ms: 0.236575
+  type: 'test'
+  ...
+# Subtest: course booking checks active enrollment in same tenant and exact batch, without spending pass credit
+ok 30 - course booking checks active enrollment in same tenant and exact batch, without spending pass credit
+  ---
+  duration_ms: 0.162684
+  type: 'test'
+  ...
+# (node:6669) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:6669) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///mnt/data/v6work/yogaos/apps/api/src/common/security/class-pass-policy.ts is not specified and it doesn't parse as CommonJS.
+# Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+# To eliminate this warning, add "type": "module" to /mnt/data/v6work/yogaos/apps/api/package.json.
+# Subtest: debug secrets disabled unless explicit loopback development opt-in
+ok 31 - debug secrets disabled unless explicit loopback development opt-in
+  ---
+  duration_ms: 0.865057
+  type: 'test'
+  ...
+# Subtest: online check-in starts at fifteen minute opening and ends at scheduled end
+ok 32 - online check-in starts at fifteen minute opening and ends at scheduled end
+  ---
+  duration_ms: 0.241743
+  type: 'test'
+  ...
+# Subtest: completed sessions allow checkout grace but no new check-in
+ok 33 - completed sessions allow checkout grace but no new check-in
+  ---
+  duration_ms: 0.118868
+  type: 'test'
+  ...
+# Subtest: cancelled/no-show and inactive or deleted pass owners cannot self check in
+ok 34 - cancelled/no-show and inactive or deleted pass owners cannot self check in
+  ---
+  duration_ms: 0.162484
+  type: 'test'
+  ...
+# Subtest: heartbeats credit only connected intervals within class time
+ok 35 - heartbeats credit only connected intervals within class time
+  ---
+  duration_ms: 0.143495
+  type: 'test'
+  ...
+# Subtest: auth has no shared cookie fallback; origin allowlist used for development
+ok 36 - auth has no shared cookie fallback; origin allowlist used for development
+  ---
+  duration_ms: 1.334511
+  type: 'test'
+  ...
+# Subtest: academy token derivatives require active parent and correct owner/journey
+ok 37 - academy token derivatives require active parent and correct owner/journey
+  ---
+  duration_ms: 0.359629
+  type: 'test'
+  ...
+# Subtest: legacy class pass cannot mint full account session
+ok 38 - legacy class pass cannot mint full account session
+  ---
+  duration_ms: 0.141111
+  type: 'test'
+  ...
+# Subtest: auth and public join endpoints are rate limited
+ok 39 - auth and public join endpoints are rate limited
+  ---
+  duration_ms: 0.350105
+  type: 'test'
+  ...
+# Subtest: password and OTP token consumption are conditional single-use writes
+ok 40 - password and OTP token consumption are conditional single-use writes
+  ---
+  duration_ms: 0.412018
+  type: 'test'
+  ...
+# Subtest: payment gateway is test-only and raw body is required
+ok 41 - payment gateway is test-only and raw body is required
+  ---
+  duration_ms: 0.256905
+  type: 'test'
+  ...
+# Subtest: manual payment rechecks invoice, student and branch and is serializable
+ok 42 - manual payment rechecks invoice, student and branch and is serializable
+  ---
+  duration_ms: 0.158168
+  type: 'test'
+  ...
+# Subtest: linked entitlement refunds fail closed and standalone refunds recheck amount
+ok 43 - linked entitlement refunds fail closed and standalone refunds recheck amount
+  ---
+  duration_ms: 0.110025
+  type: 'test'
+  ...
+# Subtest: class capacity concurrency and unpaid waitlist shortcut addressed
+ok 44 - class capacity concurrency and unpaid waitlist shortcut addressed
+  ---
+  duration_ms: 0.147741
+  type: 'test'
+  ...
+# Subtest: paid course and event cannot be confirmed without qualifying invoice in generic management flow
+ok 45 - paid course and event cannot be confirmed without qualifying invoice in generic management flow
+  ---
+  duration_ms: 0.148763
+  type: 'test'
+  ...
+# Subtest: public media document delivery and shared asset writes are denied
+ok 46 - public media document delivery and shared asset writes are denied
+  ---
+  duration_ms: 0.132759
+  type: 'test'
+  ...
+# Subtest: additive migration links learning sessions and preserves historical attendance minutes
+ok 47 - additive migration links learning sessions and preserves historical attendance minutes
+  ---
+  duration_ms: 0.174281
+  type: 'test'
+  ...
+1..47
+# tests 47
+# suites 0
+# pass 47
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 248.844943

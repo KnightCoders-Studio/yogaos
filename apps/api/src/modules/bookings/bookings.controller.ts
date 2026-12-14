@@ -26,6 +26,7 @@ import {
 import { BookingsService } from './bookings.service.js';
 import { WaitlistService } from './waitlist.service.js';
 import { AttendanceService } from './attendance.service.js';
+import { OnlineClassroomService } from './online-classroom.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
@@ -39,7 +40,8 @@ export class BookingsController {
   constructor(
     private readonly bookingsService: BookingsService,
     private readonly waitlistService: WaitlistService,
-    private readonly attendanceService: AttendanceService
+    private readonly attendanceService: AttendanceService,
+    private readonly onlineClassroom: OnlineClassroomService,
   ) {}
 
   @Get()
@@ -125,6 +127,17 @@ export class BookingsController {
       data: booking,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @Post('roster/:sessionId/video-token')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  async getHostVideoAccess(@CurrentUser() user: AuthenticatedUser, @Param('sessionId') sessionId: string) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    const data = await this.onlineClassroom.issueStaffAccess(
+      user.activeTenantId, sessionId, user.id, extractUserBranchScope(user),
+    );
+    return { success: true, data, timestamp: new Date().toISOString() };
   }
 
   @Post()

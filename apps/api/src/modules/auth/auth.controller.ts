@@ -47,13 +47,6 @@ export class AuthController {
       userAgent: req.headers['user-agent'],
     });
 
-    res.setCookie('yogaos_session', result.token, {
-      path: '/',
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60, // 7 days
-    });
 
     return {
       success: true,
@@ -76,13 +69,6 @@ export class AuthController {
       userAgent: req.headers['user-agent'],
     });
 
-    res.setCookie('yogaos_session', result.token, {
-      path: '/',
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60,
-    });
 
     return {
       success: true,
@@ -101,7 +87,7 @@ export class AuthController {
     const authHeader = req.headers['authorization'];
     const sessionToken = authHeader?.startsWith('Bearer ')
       ? authHeader.substring(7)
-      : req.cookies?.['yogaos_session'];
+      : undefined;
 
     if (sessionToken) {
       await this.authService.logout(sessionToken);

@@ -5,7 +5,7 @@ import { GatewaysService } from '../src/modules/billing/gateways.service.js';
 import { AuditService } from '../src/common/services/audit.service.js';
 import { RateLimitGuard } from '../src/common/guards/rate-limit.guard.js';
 import { Reflector } from '@nestjs/core';
-import { ExecutionContext, HttpStatus, UnauthorizedException, HttpException } from '@nestjs/common';
+import { BadRequestException, ExecutionContext, HttpStatus, HttpException } from '@nestjs/common';
 import { PaymentGatewayProvider } from '@yogaos/database';
 
 describe('P20 Security Hardening & Production Safeguards', () => {
@@ -49,7 +49,7 @@ describe('P20 Security Hardening & Production Safeguards', () => {
           dummyPayload,
           'test_sandbox_signature' // Mock signature
         )
-      ).rejects.toThrow(UnauthorizedException);
+      ).rejects.toThrow(BadRequestException);
     } finally {
       process.env.NODE_ENV = originalEnv;
     }

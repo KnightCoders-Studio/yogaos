@@ -16,11 +16,12 @@ import {
 } from '@yogaos/contracts';
 import { ConflictValidationService } from './conflict-validation.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
-import { getUtcSessionDate } from './timezone.util.js';
+import { studioCalendarDate } from './timezone.util.js';
 import {
   BranchScopeContext,
   applyBranchFilter,
-  assertBranchAllowed,
+  assertSessionAccess,
+  resolveEffectiveBranchScope,
 } from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
@@ -51,6 +52,8 @@ export class SessionsService {
 
     if (query.roomId) where.roomId = query.roomId;
     if (query.instructorId) where.instructorId = query.instructorId;
+    const assignedInstructor = resolveEffectiveBranchScope(branchScope).instructorId;
+    if (assignedInstructor) where.instructorId = assignedInstructor;
     if (query.classTypeId) where.classTypeId = query.classTypeId;
     if (query.status) where.status = query.status as SessionStatus;
 
@@ -114,7 +117,7 @@ export class SessionsService {
       throw new NotFoundException(`Session instance with ID ${id} not found`);
     }
 
-    assertBranchAllowed(session.branchId, branchScope);
+    assertSessionAccess(session, branchScope);
 
     return {
       id: session.id,
@@ -156,14 +159,14 @@ export class SessionsService {
   ): Promise<SessionDetails> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id, tenantId },
-      include: { branch: true },
+      include: { branch: true, organization: { select: { timezone: true } } },
     });
 
     if (!session) {
       throw new NotFoundException(`Session instance with ID ${id} not found`);
     }
 
-    assertBranchAllowed(session.branchId, branchScope);
+    assertSessionAccess(session, branchScope);
 
     if (session.status === SessionStatus.CANCELLED && data.status !== SessionStatus.SCHEDULED) {
       throw new BadRequestException('Cannot modify a cancelled session unless reactivating it');
@@ -179,6 +182,16 @@ export class SessionsService {
     }
 
     const newCapacity = data.capacity ?? session.capacity;
+    if (newRoomId !== session.roomId && !await prisma.room.findFirst({
+      where: { id: newRoomId, tenantId, branchId: session.branchId, isActive: true },
+    })) {
+      throw new BadRequestException('Choose a room in the session branch');
+    }
+    if (newInstructorId !== session.instructorId && !await prisma.organizationMember.findFirst({
+      where: { tenantId, userId: newInstructorId, role: { in: ['INSTRUCTOR', 'THERAPIST', 'OWNER', 'MANAGER'] }, status: 'ACTIVE' },
+    })) {
+      throw new BadRequestException('Choose an active instructor from this institute');
+    }
     await this.conflicts.validateRoomCapacity(newCapacity, newRoomId);
 
     // Validate room conflict
@@ -190,8 +203,7 @@ export class SessionsService {
     // If start time changed, calculate sessionDate
     let sessionDate = session.sessionDate;
     if (data.startTimestamp) {
-      const datePart = newStart.toISOString().slice(0, 10);
-      sessionDate = getUtcSessionDate(datePart);
+      sessionDate = studioCalendarDate(newStart, session.organization.timezone);
     }
 
     let sanitizedMeetingUrl: string | null | undefined = undefined;
@@ -221,6 +233,9 @@ export class SessionsService {
         startTimestamp: newStart,
         endTimestamp: newEnd,
         sessionDate,
+        recurrenceDate: session.batchId && data.startTimestamp
+          ? (session.recurrenceDate ?? session.sessionDate)
+          : undefined,
         capacity: newCapacity,
         status: data.status ? (data.status as SessionStatus) : undefined,
         deliveryMode: data.deliveryMode ? (data.deliveryMode as DeliveryMode) : undefined,
@@ -307,7 +322,7 @@ export class SessionsService {
       throw new NotFoundException(`Session instance with ID ${id} not found`);
     }
 
-    assertBranchAllowed(session.branchId, branchScope);
+    assertSessionAccess(session, branchScope);
 
     if (session.status === SessionStatus.CANCELLED) {
       return {

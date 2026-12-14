@@ -6,6 +6,7 @@ import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardContent, Button, Badge } from '@yogaos/ui';
 import { MapPin, Users, User, Play, Clock, Calendar } from 'lucide-react';
+import { studioInstant, studioLocalDate, studioLocalTime } from '@yogaos/contracts';
 import type {
   SessionDetails,
   BranchDetails,
@@ -14,18 +15,19 @@ import type {
   SessionStatusType,
 } from '@yogaos/contracts';
 
+const calendarKey = (day: Date) => day.toISOString().slice(0, 10);
+const shiftDay = (day: Date, offset: number) => new Date(day.getTime() + offset * 86400000);
+const localWeek = (now: Date, timezone: string) => {
+  const day = new Date(`${studioLocalDate(now, timezone)}T00:00:00Z`);
+  return { monday: shiftDay(day, -((day.getUTCDay() + 6) % 7)), weekday: (day.getUTCDay() + 6) % 7 };
+};
+
 export default function ScheduleCalendarPage() {
   const { activeTenantId, activeRole, token } = useAuth();
 
-  // Navigation State: Start of selected week (UTC Sunday or Monday)
-  const [currentWeekStart, setCurrentWeekStart] = useState<Date>(() => {
-    const d = new Date();
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday
-    const monday = new Date(d.setDate(diff));
-    monday.setHours(0, 0, 0, 0);
-    return monday;
-  });
+  const [calendarStudio, setCalendarStudio] = useState<{ id: string; timezone: string } | null>(null);
+  const timezone = calendarStudio?.id === activeTenantId ? calendarStudio?.timezone : undefined;
+  const [currentWeekStart, setCurrentWeekStart] = useState<Date>(() => localWeek(new Date(), 'Asia/Kolkata').monday);
 
   const [viewMode, setViewMode] = useState<'week' | 'day'>('week');
   const [selectedDayOffset, setSelectedDayOffset] = useState<number>(0);
@@ -60,7 +62,6 @@ export default function ScheduleCalendarPage() {
   const [rescheduleEndTime, setRescheduleEndTime] = useState('');
   const [rescheduleDeliveryMode, setRescheduleDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
   const [rescheduleDropInPrice, setRescheduleDropInPrice] = useState('');
-  const [rescheduleMeetingUrl, setRescheduleMeetingUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const client = getApiClient();
@@ -68,6 +69,22 @@ export default function ScheduleCalendarPage() {
   if (activeTenantId) client.setTenantId(activeTenantId);
 
   const canManage = activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'INSTRUCTOR';
+
+  useEffect(() => {
+    if (!activeTenantId || !token) return;
+    let current = true;
+    setSessions([]);
+    setSelectedBranch('');
+    setSelectedInstructor('');
+    client.getOrganizationSettings().then(org => {
+      if (!current) return;
+      const week = localWeek(new Date(), org.timezone);
+      setCurrentWeekStart(week.monday);
+      setSelectedDayOffset(week.weekday);
+      setCalendarStudio({ id: activeTenantId, timezone: org.timezone });
+    }).catch((err: Error) => { if (current) setError(err.message || 'Could not load studio timezone'); });
+    return () => { current = false; };
+  }, [activeTenantId, token, client]);
 
   // Load Filters Lookup Data
   useEffect(() => {
@@ -100,31 +117,19 @@ export default function ScheduleCalendarPage() {
   }, [activeTenantId, selectedBranch, rescheduleSession?.branchId, branches]);
 
   // Calculate Date Boundaries
-  const weekDays = Array.from({ length: 7 }).map((_, i) => {
-    const d = new Date(currentWeekStart);
-    d.setDate(d.getDate() + i);
-    return d;
-  });
-
-  const startDate =
-    viewMode === 'week'
-      ? weekDays[0].toISOString()
-      : new Date(weekDays[selectedDayOffset].setHours(0, 0, 0, 0)).toISOString();
-
-  const endDate =
-    viewMode === 'week'
-      ? new Date(new Date(weekDays[6]).setHours(23, 59, 59, 999)).toISOString()
-      : new Date(new Date(weekDays[selectedDayOffset]).setHours(23, 59, 59, 999)).toISOString();
+  const weekDays = Array.from({ length: 7 }, (_, day) => shiftDay(currentWeekStart, day));
+  const windowStart = viewMode === 'week' ? weekDays[0] : weekDays[selectedDayOffset];
+  const windowEnd = shiftDay(windowStart, viewMode === 'week' ? 7 : 1);
 
   // Load Sessions for current window
   const loadSessions = async () => {
-    if (!activeTenantId) return;
+    if (!activeTenantId || !timezone) return;
     try {
       setLoading(true);
       setError(null);
       const res = await client.getSessions({
-        startDate,
-        endDate,
+        startDate: studioInstant(calendarKey(windowStart), '00:00', timezone).toISOString(),
+        endDate: studioInstant(calendarKey(windowEnd), '00:00', timezone).toISOString(),
         branchId: selectedBranch || undefined,
         instructorId: selectedInstructor || undefined,
         status: (selectedStatus as SessionStatusType) || undefined,
@@ -141,6 +146,7 @@ export default function ScheduleCalendarPage() {
     loadSessions();
   }, [
     activeTenantId,
+    timezone,
     currentWeekStart,
     viewMode,
     selectedDayOffset,
@@ -151,23 +157,19 @@ export default function ScheduleCalendarPage() {
 
   // Navigate Weeks
   const navigateWeek = (weeks: number) => {
-    const next = new Date(currentWeekStart);
-    next.setDate(next.getDate() + weeks * 7);
-    setCurrentWeekStart(next);
+    setCurrentWeekStart(current => shiftDay(current, weeks * 7));
   };
 
   const jumpToToday = () => {
-    const d = new Date();
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-    const monday = new Date(d.setDate(diff));
-    monday.setHours(0, 0, 0, 0);
-    setCurrentWeekStart(monday);
-    setSelectedDayOffset(0);
+    if (!timezone) return;
+    const week = localWeek(new Date(), timezone);
+    setCurrentWeekStart(week.monday);
+    setSelectedDayOffset(week.weekday);
   };
 
   // Open Reschedule Modal
   const openRescheduleModal = (session: SessionDetails) => {
+    if (!timezone) return;
     setRescheduleSession(session);
     setRescheduleRoomId(session.roomId);
     setRescheduleInstructorId(session.instructorId);
@@ -175,38 +177,32 @@ export default function ScheduleCalendarPage() {
     const startObj = new Date(session.startTimestamp);
     const endObj = new Date(session.endTimestamp);
 
-    setRescheduleDate(startObj.toISOString().slice(0, 10));
-    setRescheduleStartTime(
-      startObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-    );
-    setRescheduleEndTime(
-      endObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-    );
+    setRescheduleDate(studioLocalDate(startObj, timezone));
+    setRescheduleStartTime(studioLocalTime(startObj, timezone));
+    setRescheduleEndTime(studioLocalTime(endObj, timezone));
     setRescheduleDeliveryMode(session.deliveryMode || 'OFFLINE');
     setRescheduleDropInPrice(session.dropInPrice != null ? String(session.dropInPrice) : '');
-    setRescheduleMeetingUrl(session.meetingUrl || '');
   };
 
   // Submit Reschedule / Substitute
   const handleSaveReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rescheduleSession) return;
+    if (!rescheduleSession || !timezone) return;
     try {
       setSubmitting(true);
       setError(null);
 
-      // Reconstruct UTC timestamps from the edited date and time
-      const startDateTime = new Date(`${rescheduleDate}T${rescheduleStartTime}:00.000Z`).toISOString();
-      const endDateTime = new Date(`${rescheduleDate}T${rescheduleEndTime}:00.000Z`).toISOString();
+      const start = studioInstant(rescheduleDate, rescheduleStartTime, timezone);
+      const end = studioInstant(rescheduleDate, rescheduleEndTime, timezone);
+      if (!(start < end)) throw new Error('Choose a valid studio time with the class end after the start.');
 
       await client.updateSession(rescheduleSession.id, {
         roomId: rescheduleRoomId,
         instructorId: rescheduleInstructorId,
-        startTimestamp: startDateTime,
-        endTimestamp: endDateTime,
+        startTimestamp: start.toISOString(),
+        endTimestamp: end.toISOString(),
         deliveryMode: rescheduleDeliveryMode,
         dropInPrice: rescheduleDropInPrice.trim() ? Number(rescheduleDropInPrice) : null,
-        meetingUrl: rescheduleMeetingUrl.trim() || null,
       });
 
       setRescheduleSession(null);
@@ -243,7 +239,7 @@ export default function ScheduleCalendarPage() {
   // Group sessions by local date (YYYY-MM-DD)
   const sessionsByDate: Record<string, SessionDetails[]> = {};
   sessions.forEach((s) => {
-    const key = new Date(s.startTimestamp).toISOString().slice(0, 10);
+    const key = timezone ? studioLocalDate(new Date(s.startTimestamp), timezone) : s.sessionDate;
     if (!sessionsByDate[key]) sessionsByDate[key] = [];
     sessionsByDate[key].push(s);
   });
@@ -265,7 +261,7 @@ export default function ScheduleCalendarPage() {
             Studio Schedule & Calendar
           </h1>
           <p className="text-sm text-stone-600">
-            Real-time schedule of yoga classes, room assignments, and instructor rosters.
+            Yoga classes, room assignments, and instructor rosters{timezone ? ` · ${timezone}` : ''}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -335,7 +331,7 @@ export default function ScheduleCalendarPage() {
             Next Week ›
           </Button>
           <span className="ml-2 text-sm font-semibold text-stone-800">
-            {weekDays[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} –{' '}
+            {weekDays[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })} –{' '}
             {weekDays[6].toLocaleDateString(undefined, {
               month: 'short',
               day: 'numeric',
@@ -400,7 +396,7 @@ export default function ScheduleCalendarPage() {
               }`}
             >
               <div className="text-xs uppercase text-stone-500">
-                {d.toLocaleDateString(undefined, { weekday: 'short' })}
+                {d.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })}
               </div>
               <div className="text-lg">{d.getDate()}</div>
             </button>
@@ -422,7 +418,7 @@ export default function ScheduleCalendarPage() {
           {(viewMode === 'week' ? weekDays : [weekDays[selectedDayOffset]]).map((day) => {
             const dateKey = day.toISOString().slice(0, 10);
             const daySessions = sessionsByDate[dateKey] || [];
-            const isToday = new Date().toISOString().slice(0, 10) === dateKey;
+            const isToday = timezone && studioLocalDate(new Date(), timezone) === dateKey;
 
             return (
               <div
@@ -437,7 +433,7 @@ export default function ScheduleCalendarPage() {
                 <div className="mb-3 flex items-center justify-between border-b border-stone-200 pb-2 dark:border-stone-800">
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                      {day.toLocaleDateString(undefined, { weekday: 'short' })}
+                      {day.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })}
                     </span>
                     <span
                       className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-extrabold ${
@@ -446,7 +442,7 @@ export default function ScheduleCalendarPage() {
                           : 'text-stone-900 dark:text-stone-100'
                       }`}
                     >
-                      {day.getDate()}
+                      {day.getUTCDate()}
                     </span>
                   </div>
                   <span className="text-[11px] text-stone-400 font-medium">
@@ -464,10 +460,12 @@ export default function ScheduleCalendarPage() {
                   ) : (
                     daySessions.map((session) => {
                       const startTime = new Date(session.startTimestamp).toLocaleTimeString([], {
+                        timeZone: timezone,
                         hour: '2-digit',
                         minute: '2-digit',
                       });
                       const endTime = new Date(session.endTimestamp).toLocaleTimeString([], {
+                        timeZone: timezone,
                         hour: '2-digit',
                         minute: '2-digit',
                       });
@@ -722,18 +720,9 @@ export default function ScheduleCalendarPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-stone-700">
-                  Online Meeting URL (Optional — Google Meet / Zoom)
-                </label>
-                <input
-                  type="url"
-                  value={rescheduleMeetingUrl}
-                  onChange={(e) => setRescheduleMeetingUrl(e.target.value)}
-                  placeholder="https://meet.google.com/... or https://zoom.us/j/..."
-                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
+              {rescheduleDeliveryMode !== 'OFFLINE' && (
+                <p className="text-sm text-emerald-700">This session uses its automatic private video room. Its join link appears in each student's class pass.</p>
+              )}
 
               <div className="mt-6 flex justify-end gap-3">
                 <Button
@@ -760,7 +749,7 @@ export default function ScheduleCalendarPage() {
             <p className="mb-4 text-xs text-stone-600">
               Provide a reason for cancelling the session on{' '}
               <strong className="text-stone-900">
-                {new Date(cancelModalSession.startTimestamp).toLocaleDateString()}
+                {new Date(cancelModalSession.startTimestamp).toLocaleDateString(undefined, { timeZone: timezone })}
               </strong>
               . This instance will be marked as cancelled.
             </p>

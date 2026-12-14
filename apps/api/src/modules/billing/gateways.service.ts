@@ -33,6 +33,7 @@ import {
 
 @Injectable()
 export class GatewaysService {
+  private requireSandbox(){if(process.env.NODE_ENV!=='test'||process.env.ALLOW_TEST_PAYMENT_SANDBOX!=='true')throw new BadRequestException('Online payment gateway is not implemented. Use verified manual invoice payments.');}
   constructor(private readonly audit: AuditService) {}
 
   async getConfigs(tenantId: string, branchScope?: BranchScopeContext) {
@@ -134,6 +135,7 @@ export class GatewaysService {
     userId: string,
     branchScope?: BranchScopeContext
   ): Promise<CheckoutSessionDetails> {
+    this.requireSandbox();
     const invoice = await prisma.taxInvoice.findFirst({
       where: {
         id: data.invoiceId,
@@ -315,6 +317,7 @@ export class GatewaysService {
     signatureHeader: string,
     tenantIdHeader?: string
   ) {
+    this.requireSandbox();
     let payload: any;
     try {
       payload = JSON.parse(rawBody);
@@ -396,7 +399,8 @@ export class GatewaysService {
       },
     });
 
-    const webhookSecret = config?.webhookSecret || 'test_webhook_secret';
+    if(!config?.isEnabled||!config.isTestMode||!config.webhookSecret)throw new UnauthorizedException('Configured test gateway required');
+    const webhookSecret = config.webhookSecret;
     let isValidSignature = false;
 
     if (provider === PaymentGatewayProvider.RAZORPAY) {
@@ -414,7 +418,7 @@ export class GatewaysService {
     }
 
     // In development/test sandbox mode only, allow mock signatures for synthetic integration testing
-    const isDevOrTest = process.env.NODE_ENV !== 'production';
+    const isDevOrTest = process.env.NODE_ENV === 'test' && process.env.ALLOW_TEST_PAYMENT_SANDBOX === 'true';
     if (isDevOrTest && (signatureHeader === 'test_sandbox_signature' || signatureHeader === 'mock_valid_signature')) {
       isValidSignature = true;
     }
@@ -476,9 +480,9 @@ export class GatewaysService {
     if (matchedPayment) {
       if (isPaymentSuccess) {
         await prisma.$transaction(async (tx) => {
-          // 1. Mark payment COMPLETED
-          await tx.paymentTransaction.update({
-            where: { id: matchedPayment.id },
+          // Claim pending payment exactly once. Multiple event types may describe the same payment.
+          const claim = await tx.paymentTransaction.updateMany({
+            where: { id: matchedPayment.id,status:PaymentStatus.PENDING },
             data: {
               status: PaymentStatus.COMPLETED,
               gatewayPaymentId: gatewayPaymentId ?? matchedPayment.gatewayPaymentId,
@@ -488,8 +492,8 @@ export class GatewaysService {
             },
           });
 
-          // 2. Update Invoice balance & status
-          if (matchedPayment.invoiceId) {
+          // 2. Update Invoice balance & status only on first transition
+          if (claim.count===1 && matchedPayment.invoiceId) {
             const invoice = await tx.taxInvoice.findUnique({
               where: { id: matchedPayment.invoiceId },
             });
@@ -542,8 +546,8 @@ export class GatewaysService {
         });
       } else if (isPaymentFailed) {
         await prisma.$transaction(async (tx) => {
-          await tx.paymentTransaction.update({
-            where: { id: matchedPayment.id },
+          await tx.paymentTransaction.updateMany({
+            where: { id: matchedPayment.id,status:PaymentStatus.PENDING },
             data: {
               status: PaymentStatus.FAILED,
               reconciliationStatus: ReconciliationStatus.DISCREPANCY,
@@ -651,6 +655,7 @@ export class GatewaysService {
     }
 
     assertBranchAllowed(payment.branchId, branchScope);
+    if(payment.gatewayProvider==='RAZORPAY'&&payment.idempotencyKey?.startsWith('rzp:'))throw new BadRequestException('Verified Razorpay transaction cannot be manually relinked');
 
     const updated = await prisma.paymentTransaction.update({
       where: { id: payment.id },

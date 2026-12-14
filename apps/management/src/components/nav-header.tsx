@@ -1,10 +1,285 @@
 'use client';
+import { staffAccess, staffHome } from '../lib/staff-access';
 import Link from 'next/link';
-import {usePathname,useRouter} from 'next/navigation';
-import {useState} from 'react';
-import {useAuth} from '../context/auth-context';
-import {useTheme} from '../context/theme-context';
-import {Menu,X,Sun,Moon,LogOut,LayoutDashboard,Calendar,Users,GraduationCap,BookOpen,Wallet,Settings,Layers,Film,ClipboardCheck,Building2,UserCheck} from 'lucide-react';
-const operations=[['Dashboard','/dashboard',LayoutDashboard],['Admissions & recruitment','/admissions',GraduationCap],['Institute management','/institute',Building2],['Schedule','/classes/schedule',Calendar],['Classes & batches','/classes',BookOpen],['Bookings','/bookings',ClipboardCheck],['Students','/students',Users],['Teachers','/teachers',UserCheck],['Leads','/leads',Users],['Billing','/billing',Wallet],['Payroll','/payroll',Wallet],['Membership plans','/memberships/plans',Wallet],['Kiosk','/kiosk',ClipboardCheck],['Asana library','/asana-library',BookOpen],['Sequences','/sequences',Layers],['Media library','/media-library',Film],['Studio settings','/settings',Settings]] as const;
-const teaching=[['Instructor dashboard','/instructor',LayoutDashboard],['Assigned courses','/teaching',GraduationCap],['Schedule','/classes/schedule',Calendar],['Asana library','/asana-library',BookOpen],['Sequences','/sequences',Layers],['Media library','/media-library',Film],['Class history','/conductor/history',ClipboardCheck]] as const;
-export function NavHeader(){const {user,activeRole,activeTenantId,memberships,switchTenant,logout,isLoading}=useAuth();const {theme,toggleTheme}=useTheme();const path=usePathname();const router=useRouter();const [open,setOpen]=useState(false);const [error,setError]=useState('');const instructor=activeRole==='INSTRUCTOR'||activeRole==='THERAPIST';const owner=activeRole==='OWNER'||activeRole==='MANAGER';const links=instructor?teaching:owner?operations:activeRole==='ACCOUNTANT'?operations.filter(l=>['/dashboard','/billing','/payroll','/institute','/admissions'].includes(l[1])):activeRole==='RECEPTIONIST'?operations.filter(l=>['/dashboard','/admissions','/classes/schedule','/classes','/bookings','/students','/leads','/kiosk'].includes(l[1])):[];const home=instructor?'/instructor':user?'/dashboard':'/';return <header className="sticky top-0 z-40 border-b border-stone-200 bg-white/95 dark:border-stone-800 dark:bg-stone-950/95"><div className="mx-auto flex max-w-screen-2xl items-center gap-3 px-4 py-3"><button aria-label="Toggle navigation" onClick={()=>setOpen(!open)} className="rounded-lg border p-2">{open?<X size={18}/>:<Menu size={18}/>}</button><Link href={home} className="mr-auto font-semibold tracking-tight text-emerald-700 dark:text-emerald-300">YogaOS <span className="hidden sm:inline">{instructor?'Instructor':'Management'}</span></Link>{user&&memberships.length>0&&<select aria-label="Institute" className="max-w-36 rounded-lg border bg-transparent p-2 text-xs sm:max-w-64" value={activeTenantId||''} onChange={async e=>{setError('');try{await switchTenant(e.target.value);const m=memberships.find(x=>x.tenantId===e.target.value);router.replace(m?.role==='INSTRUCTOR'||m?.role==='THERAPIST'?'/instructor':'/dashboard');setOpen(false)}catch(err){setError(err instanceof Error?err.message:'Cannot switch institute')}}}>{memberships.map(m=><option key={m.id} value={m.tenantId}>{m.organizationName} · {m.role}</option>)}</select>}<button aria-label="Toggle theme" onClick={toggleTheme} className="p-2">{theme==='dark'?<Sun size={18}/>:<Moon size={18}/>}</button>{!isLoading&&(user?<button aria-label="Sign out" className="rounded-lg border p-2" onClick={async()=>{await logout();setOpen(false);router.replace('/login')}}><LogOut size={18}/></button>:<Link className="text-sm" href="/login">Sign in</Link>)}</div>{error&&<p className="px-4 text-sm text-red-600">{error}</p>}{user&&links.length>0&&<nav className="hidden gap-4 overflow-auto border-t px-5 py-2 text-sm md:flex">{links.slice(0,6).map(([label,href])=><Link key={href} href={href} className={`whitespace-nowrap rounded-md px-2 py-1 ${path===href?'bg-emerald-700 text-white':''}`}>{label}</Link>)}</nav>}{open&&<nav aria-label="Management navigation" className="absolute left-0 top-full max-h-[85vh] w-72 space-y-1 overflow-auto rounded-br-xl border bg-white p-4 shadow-xl dark:border-stone-800 dark:bg-stone-900">{user?<><p className="mb-3 text-xs uppercase tracking-wider text-stone-500">{user.fullName} · {activeRole||'Onboarding'}</p>{links.map(([label,href,Icon])=><Link key={href} href={href} onClick={()=>setOpen(false)} className={`flex items-center gap-3 rounded-lg p-2.5 text-sm ${path===href?'bg-emerald-700 text-white':'hover:bg-stone-100 dark:hover:bg-stone-800'}`}><Icon size={17}/>{label}</Link>)}{!activeRole&&user.canCreateStudio&&<Link href="/dashboard" onClick={()=>setOpen(false)}>Set up studio</Link>}<Link className="block p-2 text-sm" href="/accept-invite" onClick={()=>setOpen(false)}>Accept invitation</Link></>:<><Link href="/login" onClick={()=>setOpen(false)} className="block p-2">Staff sign in</Link><Link href="/register" onClick={()=>setOpen(false)} className="block p-2">Create institute</Link></>}</nav>}</header>}
+import { usePathname, useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { useAuth } from '../context/auth-context';
+import { useTheme } from '../context/theme-context';
+import {
+  Menu,
+  X,
+  Sun,
+  Moon,
+  LogOut,
+  LayoutDashboard,
+  Calendar,
+  Users,
+  GraduationCap,
+  BookOpen,
+  Wallet,
+  Settings,
+  Layers,
+  Film,
+  ClipboardCheck,
+  Building2,
+  UserCheck,
+  ChevronDown,
+} from 'lucide-react';
+const operations = [
+  ['Dashboard', '/dashboard', LayoutDashboard],
+  ['Students', '/students', Users],
+  ['Payments & invoices', '/billing/invoices', Wallet],
+  ['YTTC management', '/yttc', GraduationCap],
+  ['Schedule', '/classes/schedule', Calendar],
+  ['Membership plans', '/memberships/plans', Wallet],
+  ['Admissions & recruitment', '/admissions', GraduationCap],
+  ['Classes & batches', '/classes', BookOpen],
+  ['Bookings', '/bookings', ClipboardCheck],
+  ['Institute management', '/institute', Building2],
+  ['Teachers', '/teachers', UserCheck],
+  ['Leads', '/leads', Users],
+  ['Billing overview', '/billing', Wallet],
+  ['Payroll', '/payroll', Wallet],
+  ['Kiosk', '/kiosk', ClipboardCheck],
+  ['Asana library', '/asana-library', BookOpen],
+  ['Sequences', '/sequences', Layers],
+  ['Media library', '/media-library', Film],
+  ['Studio settings', '/settings', Settings],
+] as const;
+const teaching = [
+  ['Instructor dashboard', '/instructor', LayoutDashboard],
+  ['Assigned courses', '/teaching', GraduationCap],
+  ['Schedule', '/classes/schedule', Calendar],
+  ['Asana library', '/asana-library', BookOpen],
+  ['Sequences', '/sequences', Layers],
+  ['Media library', '/media-library', Film],
+  ['Class history', '/conductor/history', ClipboardCheck],
+] as const;
+const operationSections = [
+  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes', '/bookings', '/kiosk'] },
+  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/memberships/plans', '/yttc', '/admissions', '/teachers', '/leads'] },
+  { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/billing/invoices', '/billing', '/payroll'] },
+  { id: 'studio', label: 'Studio & resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences', '/media-library', '/settings'] },
+] as const;
+const teachingSections = [
+  { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/teaching', '/classes/schedule', '/conductor/history'] },
+  { id: 'resources', label: 'Practice resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences', '/media-library'] },
+] as const;
+export function NavHeader() {
+  const { user, activeRole, activeTenantId, memberships, switchTenant, logout, isLoading } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const path = usePathname();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const instructor = activeRole === 'INSTRUCTOR' || activeRole === 'THERAPIST';
+  const owner = activeRole === 'OWNER' || activeRole === 'MANAGER';
+  const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
+  const menu = instructor
+    ? teaching
+    : owner
+      ? operations
+      : activeRole === 'ACCOUNTANT'
+        ? operations.filter((l) => ['/billing/invoices', '/billing', '/payroll', '/institute'].includes(l[1]))
+        : activeRole === 'RECEPTIONIST'
+          ? operations.filter((l) =>
+              [
+                '/dashboard',
+                '/students',
+                '/billing/invoices',
+                '/classes/schedule',
+                '/admissions',
+                '/classes',
+                '/bookings',
+                '/leads',
+                '/kiosk',
+              ].includes(l[1]),
+            )
+          : [];
+  const links = menu.filter(([, href]) => {
+    if (href === '/admissions') return access.admissions;
+    if (href === '/yttc') return access.academics;
+    if (href === '/billing/invoices') return access.invoices;
+    if (href === '/billing') return access.financials;
+    return true;
+  });
+  const activeHref = links
+    .filter(([, href]) => path === href || path.startsWith(`${href}/`))
+    .sort((a, b) => b[1].length - a[1].length)[0]?.[1];
+  const primaryLink = links.find(([, href]) => href === (instructor ? '/instructor' : '/dashboard')) ?? links[0];
+  const PrimaryIcon = primaryLink?.[2] ?? LayoutDashboard;
+  const sections = (instructor ? teachingSections : operationSections)
+    .map((section) => ({
+      ...section,
+      links: links.filter((link) => link[1] !== primaryLink?.[1] && section.hrefs.some((href) => href === link[1])),
+    }))
+    .filter((section) => section.links.length > 0);
+  const activeSection = sections.find((section) => section.links.some((link) => link[1] === activeHref));
+  const home = user ? staffHome(activeRole) : '/';
+  return (
+    <header className="sticky top-0 z-40 border-b border-stone-200 bg-white/95 dark:border-stone-800 dark:bg-stone-950/95">
+      <div className="mx-auto flex max-w-screen-2xl items-center gap-1.5 px-2 py-3 sm:gap-3 sm:px-4">
+        <button
+          aria-expanded={open}
+          aria-label="Toggle navigation"
+          onClick={() => {
+            if (!open) setExpandedGroup(activeSection?.id ?? sections[0]?.id ?? null);
+            setOpen(!open);
+          }}
+          className="rounded-lg border p-2"
+        >
+          {open ? <X size={18} /> : <Menu size={18} />}
+        </button>
+        <Link
+          href={home}
+          className="mr-auto font-semibold tracking-tight text-emerald-700 dark:text-emerald-300"
+        >
+          YogaOS <span className="hidden sm:inline">{instructor ? 'Instructor' : 'Management'}</span>
+        </Link>
+        {user && memberships.length > 0 && (
+          <select
+            aria-label="Institute"
+            className="min-w-0 max-w-36 rounded-lg border bg-transparent p-2 text-xs sm:max-w-64"
+            value={activeTenantId || ''}
+            onChange={async (e) => {
+              setError('');
+              try {
+                await switchTenant(e.target.value);
+                const m = memberships.find((x) => x.tenantId === e.target.value);
+                router.replace(staffHome(m?.role));
+                setOpen(false);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Cannot switch institute');
+              }
+            }}
+          >
+            {memberships.map((m) => (
+              <option key={m.id} value={m.tenantId}>
+                {m.organizationName} · {m.role}
+              </option>
+            ))}
+          </select>
+        )}
+        <button aria-label="Toggle theme" onClick={toggleTheme} className="p-2">
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+        </button>
+        {!isLoading &&
+          (user ? (
+            <button
+              aria-label="Sign out"
+              className="rounded-lg border p-2"
+              onClick={async () => {
+                await logout();
+                setOpen(false);
+                router.replace('/login');
+              }}
+            >
+              <LogOut size={18} />
+            </button>
+          ) : (
+            <Link className="text-sm" href="/login">
+              Sign in
+            </Link>
+          ))}
+      </div>
+      {error && <p className="px-4 text-sm text-red-600">{error}</p>}
+      {user && links.length > 0 && (
+        <nav
+          aria-label="Quick navigation"
+          className="flex gap-1 overflow-x-auto border-t px-2 py-2 text-xs md:gap-4 md:px-5 md:text-sm"
+        >
+          {links.slice(0, 6).map(([label, href]) => (
+            <Link
+              key={href}
+              href={href}
+              className={`whitespace-nowrap rounded-md px-2 py-2 ${activeHref === href ? 'bg-emerald-700 text-white' : ''}`}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
+      {open && (
+        <nav
+          aria-label="Management navigation"
+          className="absolute left-0 top-full max-h-[calc(100dvh-7rem)] w-[min(22rem,calc(100vw-1rem))] space-y-3 overflow-y-auto rounded-br-xl border bg-white p-4 shadow-xl dark:border-stone-800 dark:bg-stone-900"
+        >
+          {user ? (
+            <>
+              <p className="mb-3 text-xs uppercase tracking-wider text-stone-500">
+                {user.fullName} · {activeRole || 'Onboarding'}
+              </p>
+              {primaryLink && (
+                <Link
+                  href={primaryLink[1]}
+                  aria-current={activeHref === primaryLink[1] ? 'page' : undefined}
+                  onClick={() => setOpen(false)}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold ${activeHref === primaryLink[1] ? 'bg-emerald-700 text-white' : 'hover:bg-stone-100 dark:hover:bg-stone-800'}`}
+                >
+                  <PrimaryIcon size={18} aria-hidden="true" />
+                  {primaryLink[0]}
+                </Link>
+              )}
+              <div className="space-y-2">
+                {sections.map((section) => {
+                  const expanded = expandedGroup === section.id;
+                  const containsActive = section.links.some((link) => link[1] === activeHref);
+                  return (
+                    <section key={section.id} className="overflow-hidden rounded-xl border border-stone-200 dark:border-stone-700">
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        aria-controls={`nav-group-${section.id}`}
+                        onClick={() => setExpandedGroup(expanded ? null : section.id)}
+                        className={`flex w-full items-center gap-3 px-3 py-3 text-left text-sm font-semibold ${containsActive ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : 'hover:bg-stone-50 dark:hover:bg-stone-800'}`}
+                      >
+                        <section.Icon size={18} aria-hidden="true" />
+                        <span className="flex-1">{section.label}</span>
+                        <span className="text-xs font-medium text-stone-500 dark:text-stone-400">{section.links.length}</span>
+                        <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${expanded ? 'rotate-180' : ''}`} />
+                      </button>
+                      {expanded && (
+                        <div id={`nav-group-${section.id}`} className="space-y-0.5 border-t border-stone-200 p-2 dark:border-stone-700">
+                          {section.links.map(([label, href, Icon]) => (
+                            <Link
+                              key={href}
+                              href={href}
+                              aria-current={activeHref === href ? 'page' : undefined}
+                              onClick={() => setOpen(false)}
+                              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${activeHref === href ? 'bg-emerald-700 font-semibold text-white' : 'hover:bg-stone-100 dark:hover:bg-stone-800'}`}
+                            >
+                              <Icon size={16} aria-hidden="true" />
+                              {label}
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+              {!activeRole && user.canCreateStudio && (
+                <Link href="/dashboard" onClick={() => setOpen(false)}>
+                  Set up studio
+                </Link>
+              )}
+              <Link className="block border-t border-stone-200 px-3 pt-3 text-sm text-stone-600 hover:text-emerald-700 dark:border-stone-700 dark:text-stone-300" href="/accept-invite" onClick={() => setOpen(false)}>
+                Accept invitation
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link href="/login" onClick={() => setOpen(false)} className="block p-2">
+                Staff sign in
+              </Link>
+              <Link href="/register" onClick={() => setOpen(false)} className="block p-2">
+                Create institute
+              </Link>
+            </>
+          )}
+        </nav>
+      )}
+    </header>
+  );
+}

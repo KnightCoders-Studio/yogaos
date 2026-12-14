@@ -9,10 +9,12 @@ import { ConflictValidationService } from './conflict-validation.service.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { TenantContextService } from '../../common/context/tenant-context.js';
+import { ClassScheduleMaintenance } from './class-schedule-maintenance.service.js';
 
 @Module({
   controllers: [ClassTypesController, BatchesController, SessionsController],
   providers: [
+    ClassScheduleMaintenance,
     ClassTypesService,
     BatchesService,
     SessionsService,

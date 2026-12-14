@@ -36,14 +36,17 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   const [cancelBookingItem, setCancelBookingItem] = useState<BookingDetails | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
-  // Magic Join Link & Online Meeting URL
+  // Student class passes
   const [copiedBookingId, setCopiedBookingId] = useState<string | null>(null);
-  const [editingMeetingUrl, setEditingMeetingUrl] = useState(false);
-  const [meetingUrlDraft, setMeetingUrlDraft] = useState('');
-  const [savingMeetingUrl, setSavingMeetingUrl] = useState(false);
   const [rosterFilter, setRosterFilter] = useState<'ALL' | 'ATTEMPTED' | 'PENDING' | 'MISSED'>('ALL');
   const [finalizingMissed, setFinalizingMissed] = useState(false);
   const [completingSession, setCompletingSession] = useState(false);
+  const [clock, setClock] = useState(Date.now);
+  const [correction, setCorrection] = useState<BookingDetails | null>(null);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
 
   const client = getApiClient();
@@ -63,7 +66,6 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       setError(null);
       const data = await client.getSessionRoster(sessionId);
       setRoster(data);
-      setMeetingUrlDraft(data.meetingUrl || '');
     } catch (err: any) {
       setError(err.message || 'Failed to load session roster');
     } finally {
@@ -148,34 +150,23 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   // 1-Click Attendance Marking
   const handleMarkAttendance = async (
     bookingId: string,
-    status: 'ATTENDED' | 'NO_SHOW' | 'LATE_CANCEL' | 'BOOKED'
+    status: 'ATTENDED' | 'NO_SHOW' | 'LATE_CANCEL' | 'BOOKED',
+    notes?: string
   ) => {
-    const prevRoster = roster;
+    if (busyBookingId) return;
     setError(null);
+    setActionSuccess(null);
     setBusyBookingId(bookingId);
-    if (prevRoster) {
-      setRoster({
-        ...prevRoster,
-        bookings: prevRoster.bookings.map((b) =>
-          b.id === bookingId
-            ? {
-                ...b,
-                status,
-                checkedInAt: status === 'ATTENDED' ? new Date().toISOString() : status === 'BOOKED' ? null : b.checkedInAt,
-              }
-            : b
-        ),
-      });
-    }
     try {
       await client.markAttendance(bookingId, {
         status,
-        checkInMethod: 'FRONT_DESK_ROSTER',
+        checkInMethod: notes ? 'MANUAL_OVERRIDE' : 'FRONT_DESK_ROSTER',
+        notes,
       });
-      setActionSuccess(`Attendance status updated to ${status}.`);
-      void loadRoster(true);
+      setCorrection(null);
+      setActionSuccess(notes ? 'Full attendance saved with the correction reason.' : `Attendance updated to ${status.replaceAll('_', ' ')}.`);
+      await loadRoster(true);
     } catch (err: any) {
-      setRoster(prevRoster);
       setError(err.message || 'Failed to update attendance');
     } finally {
       setBusyBookingId(null);
@@ -194,7 +185,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       });
       setCancelBookingItem(null);
       setCancelReason('');
-      setActionSuccess('Booking cancelled. (Waitlist auto-promoted if queue existed).');
+      setActionSuccess('Booking cancelled. Review the waitlist to fill the available spot.');
       await loadRoster();
     } catch (err: any) {
       setError(err.message || 'Failed to cancel booking');
@@ -236,28 +227,6 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       setTimeout(() => setCopiedBookingId((prev) => (prev === booking.id ? null : prev)), 2000);
     } catch {
       setActionSuccess(`Student Join Link: ${url}`);
-    }
-  };
-
-  const handleSaveMeetingUrl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      setSavingMeetingUrl(true);
-      setError(null);
-      await client.updateSession(sessionId, {
-        meetingUrl: meetingUrlDraft.trim() || null,
-      });
-      setEditingMeetingUrl(false);
-      setActionSuccess(
-        meetingUrlDraft.trim()
-          ? 'Online meeting link updated for this session.'
-          : 'Online meeting link cleared.'
-      );
-      await loadRoster();
-    } catch (err: any) {
-      setError(err.message || 'Failed to save online meeting link');
-    } finally {
-      setSavingMeetingUrl(false);
     }
   };
 
@@ -335,6 +304,10 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
   }
 
   const isFull = roster.availableCapacity <= 0;
+  const ended = clock >= Date.parse(roster.endTimestamp);
+  const canFinalize = roster.status !== 'CANCELLED' && clock >= Date.parse(roster.endTimestamp) + 15 * 60000;
+  const open = !ended && ['SCHEDULED','IN_PROGRESS'].includes(roster.status);
+  const checkInOpen = open && clock >= Date.parse(roster.startTimestamp) - 15 * 60000;
 
   return (
     <div className="w-full py-2 sm:py-4">
@@ -395,50 +368,41 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
             )}
           </div>
           <p className="mt-1 text-sm text-stone-600">
-            {new Date(roster.startTimestamp).toLocaleDateString(undefined, {
+            {new Date(roster.startTimestamp).toLocaleDateString(undefined, { timeZone: roster.timezone,
               weekday: 'long',
               month: 'short',
               day: 'numeric',
               year: 'numeric',
             })}{' '}
             •{' '}
-            {new Date(roster.startTimestamp).toLocaleTimeString([], {
+            {new Date(roster.startTimestamp).toLocaleTimeString([], { timeZone: roster.timezone,
               hour: '2-digit',
               minute: '2-digit',
             })}{' '}
             -{' '}
-            {new Date(roster.endTimestamp).toLocaleTimeString([], {
+            {new Date(roster.endTimestamp).toLocaleTimeString([], { timeZone: roster.timezone,
               hour: '2-digit',
               minute: '2-digit',
             })}{' '}
             • 📍 {roster.roomName} ({roster.branchName}) • 🧘 {roster.instructorName}
           </p>
-          {(roster.liveRoomUrl || roster.meetingUrl) && roster.deliveryMode !== 'OFFLINE' && !editingMeetingUrl && (
+          {roster.deliveryMode !== 'OFFLINE' && (
             <p className="mt-1 text-xs text-emerald-700">
-              📹 Live Room:{' '}
+              📹 Private video room opens at class time.{' '}
               <Link href={`/live/${sessionId}`} className="underline font-semibold mr-2">
-                Open In-Platform Classroom
+                Open classroom
               </Link>
-              <span className="text-stone-400">
-                ({roster.liveRoomUrl || roster.meetingUrl})
-              </span>
             </p>
           )}
         </div>
 
-        {canManage && (
+        {canManage && open && (
           <div className="flex flex-wrap items-center gap-2">
-            {roster.deliveryMode !== 'OFFLINE' && (
+            {activeRole !== 'RECEPTIONIST' && roster.deliveryMode !== 'OFFLINE' && (
               <Link href={`/live/${sessionId}`}>
                 <Button variant="outline">🎥 Live Classroom</Button>
               </Link>
             )}
-            <Button
-              variant="outline"
-              onClick={() => setEditingMeetingUrl((prev) => !prev)}
-            >
-              {roster.meetingUrl ? 'Edit Video Link' : '+ Set Online Video Link'}
-            </Button>
             {!isFull ? (
               <Button
                 onClick={() => {
@@ -464,34 +428,32 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
         )}
       </div>
 
-      {editingMeetingUrl && canManage && (
-        <form
-          onSubmit={handleSaveMeetingUrl}
-          className="mb-6 flex flex-col sm:flex-row gap-2 rounded-lg border border-stone-200 bg-stone-50 p-3"
-        >
-          <input
-            type="url"
-            value={meetingUrlDraft}
-            onChange={(e) => setMeetingUrlDraft(e.target.value)}
-            placeholder="https://meet.google.com/... or https://zoom.us/j/..."
-            className="flex-1 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-          />
-          <div className="flex items-center gap-2">
-            <Button type="submit" size="sm" disabled={savingMeetingUrl}>
-              {savingMeetingUrl ? 'Saving...' : 'Save Link'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setEditingMeetingUrl(false)}
-            >
-              Cancel
-            </Button>
+      <p className="mb-4 rounded-lg bg-stone-100 p-3 text-sm dark:bg-stone-900">
+        {roster.status === 'CANCELLED' ? 'This class was cancelled.' : ended
+          ? 'Correct a missed check-in only after verifying full attendance. No-shows can be recorded 15 minutes after class.'
+          : 'Studio check-in opens 15 minutes before class and closes at the end. Online attendance is recorded in the classroom.'}
+        {roster.timezone && ' · ' + roster.timezone}
+      </p>
+      {correction && <div role="dialog" aria-modal="true" aria-label="Correct attendance" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+        <form className="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-xl bg-white p-5 dark:bg-stone-900"
+          onSubmit={event => {
+            event.preventDefault();
+            const reason = String(new FormData(event.currentTarget).get('reason')).trim();
+            if (!reason) { setError('Enter a reason for the correction.'); return; }
+            void handleMarkAttendance(correction.id, 'ATTENDED', reason);
+          }}>
+          <h2 className="font-bold">Confirm full attendance</h2>
+          <p className="text-sm">This records the full class for {correction.studentName} and updates their progress.</p>
+          <label className="block text-sm">How was full attendance verified?
+            <textarea name="reason" required autoFocus maxLength={500} className="mt-1 w-full rounded-lg border bg-transparent p-2" />
+          </label>
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={!!busyBookingId}>Save correction</Button>
+            <Button type="button" variant="outline" disabled={!!busyBookingId} onClick={() => {setCorrection(null);setError(null);}}>Cancel</Button>
           </div>
         </form>
-      )}
-
+      </div>}
       {/* Capacity & Attendance Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <Card>
@@ -601,7 +563,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                   : `Missed (${roster.trackingSummary?.missedCount ?? 0})`}
               </button>
             ))}
-            {canManage && (roster.trackingSummary?.inProgressCount ?? 0) > 0 && (
+            {canManage && activeRole !== 'RECEPTIONIST' && roster.status !== 'CANCELLED' && ended && (roster.trackingSummary?.inProgressCount ?? 0) > 0 && (
               <Button
                 size="sm"
                 variant="primary"
@@ -613,7 +575,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                   : `Complete Class (${roster.trackingSummary?.inProgressCount})`}
               </Button>
             )}
-            {canManage && (roster.trackingSummary?.pendingCount ?? 0) > 0 && (
+            {canManage && canFinalize && (roster.trackingSummary?.pendingCount ?? 0) > 0 && (
               <Button
                 size="sm"
                 variant="outline"
@@ -629,7 +591,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-stone-700">
+              <table className="w-full text-left text-sm text-stone-700 max-md:block max-md:[&_thead]:sr-only max-md:[&_tbody]:block max-md:[&_tr]:block max-md:[&_tr]:py-3 max-md:[&_td]:block max-md:[&_td]:py-1 max-md:[&_td]:text-left max-md:[&_td]:break-words">
                 <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500">
                   <tr>
                     <th className="px-4 py-3">Student Name</th>
@@ -661,7 +623,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                     }
                     return filteredBookings.map((b) => {
                       const isAttended = b.status === 'ATTENDED';
-                      const isCancelled = b.status === 'CANCELLED';
+                      const isCancelled = b.status === 'CANCELLED' || b.status === 'LATE_CANCEL' || roster.status === 'CANCELLED';
                       const isNoShow = b.status === 'NO_SHOW';
                       const isLateCancel = b.status === 'LATE_CANCEL';
                       const isComputedMissed = b.trackingOutcome === 'MISSED';
@@ -745,7 +707,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                               <div className="space-y-0.5">
                                 <div>
                                   <span className="font-semibold text-stone-800">
-                                    In {new Date(b.checkedInAt).toLocaleTimeString([], {
+                                    In {new Date(b.checkedInAt).toLocaleTimeString([], { timeZone: roster.timezone,
                                       hour: '2-digit',
                                       minute: '2-digit',
                                     })}
@@ -755,7 +717,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                 {b.checkedOutAt && (
                                   <div className="text-stone-600">
                                     Out{' '}
-                                    {new Date(b.checkedOutAt).toLocaleTimeString([], {
+                                    {new Date(b.checkedOutAt).toLocaleTimeString([], { timeZone: roster.timezone,
                                       hour: '2-digit',
                                       minute: '2-digit',
                                     })}{' '}
@@ -770,8 +732,12 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                           {canManage && (
                             <td className="px-4 py-3 text-right">
                               {!isCancelled ? (
-                                <div className="inline-flex items-center gap-1.5">
-                                  {!isAttended ? (
+                                <div className="inline-flex flex-wrap items-center gap-1.5">
+                                  {!isAttended ? ended ? (
+                                    <Button size="sm" disabled={!!busyBookingId} onClick={() => {setError(null);setCorrection(b);}}>Correct attendance</Button>
+                                  ) : b.attendanceMode === 'ONLINE' || roster.deliveryMode === 'ONLINE' ? (
+                                    <span className="text-xs">Online check-in</span>
+                                  ) : checkInOpen ? (
                                     <Button
                                       size="sm"
                                       disabled={busyBookingId === b.id}
@@ -779,7 +745,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                     >
                                       ✓ Check In
                                     </Button>
-                                  ) : (
+                                  ) : <span className="text-xs">Check-in closed</span> : (
                                     <>
                                       {b.completionStatus === 'IN_PROGRESS' && (
                                         <Button
@@ -821,16 +787,16 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                       </Link>
                                     </>
                                   )}
-                                  {!isAttended && (
+                                  {!isAttended && !isNoShow && (
                                     <>
-                                      <button
+                                      {canFinalize && <button
                                         disabled={busyBookingId === b.id}
                                         onClick={() => handleMarkAttendance(b.id, 'NO_SHOW')}
                                         className="rounded px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800 transition-all duration-150 active:scale-[0.97] cursor-pointer disabled:opacity-50"
                                       >
                                         No-Show
-                                      </button>
-                                      <button
+                                      </button>}
+                                      {open && <><button
                                         disabled={busyBookingId === b.id}
                                         onClick={() => handleMarkAttendance(b.id, 'LATE_CANCEL')}
                                         className="rounded px-2 py-1 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800 transition-all duration-150 active:scale-[0.97] cursor-pointer disabled:opacity-50"
@@ -843,7 +809,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                                         className="rounded px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50 transition-all duration-150 active:scale-[0.97] cursor-pointer disabled:opacity-50"
                                       >
                                         Cancel
-                                      </button>
+                                      </button></>}
                                     </>
                                   )}
                                 </div>
@@ -1093,7 +1059,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
             <h2 className="mb-2 text-lg font-bold text-stone-900">Cancel Booking</h2>
             <p className="mb-4 text-xs text-stone-600">
-              Cancel booking for <strong className="text-stone-900">{cancelBookingItem.studentName}</strong>. If a waitlist queue exists, the top student will automatically be promoted.
+              Cancel booking for <strong className="text-stone-900">{cancelBookingItem.studentName}</strong>. You can confirm a waitlisted student from the roster.
             </p>
             <form onSubmit={handleCancelBooking} className="space-y-4">
               <div>

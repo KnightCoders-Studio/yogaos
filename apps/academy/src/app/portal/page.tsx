@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { getApiClient } from '@yogaos/api-client';
+import {BookedWeekCalendar} from '../../components/weekly-membership-calendar';
+import {RazorpayCheckout} from '../../components/razorpay-checkout';
+import { downloadInvoicePdf, getApiClient } from '@yogaos/api-client';
+import { instituteRequest } from '../../lib/institute-api';
 import type { StudentPortalDashboard, StudentTrackedBooking } from '@yogaos/contracts';
 import {
   StudentAnalyticsCharts,
@@ -40,16 +43,21 @@ import {
   Ticket,
   User,
   Video,
-  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 
 const STUDENT_TOKEN_KEY = 'yogaos_student_token';
 
-const VALID_SECTIONS: PortalSection[] = ['overview', 'wallet', 'classes', 'book', 'history', 'pricing', 'fees'];
+const VALID_SECTIONS: PortalSection[] = ['overview', 'classes', 'book', 'history', 'pricing', 'fees'];
 
 type AvailablePlanItem = NonNullable<StudentPortalDashboard['availablePlans']>[number];
+type BillingHistory = {
+  invoices: NonNullable<StudentPortalDashboard['feesSummary']>['invoices'];
+  payments: (NonNullable<StudentPortalDashboard['feesSummary']>['payments'][number] & { invoiceId: string | null; invoiceNumber: string | null; refundedAmount: number })[];
+  hasMoreInvoices: boolean;
+  hasMorePayments: boolean;
+};
 
 export default function StudentPortalPage() {
   const [studentToken, setStudentToken] = useState<string | null>(null);
@@ -57,9 +65,14 @@ export default function StudentPortalPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [billingHistory, setBillingHistory] = useState<BillingHistory | null>(null);
+  const [billingPage, setBillingPage] = useState(0);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingError, setBillingError] = useState<string | null>(null);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<PortalSection>('overview');
   const isTraining=!!dashboard?.academyJourney&&dashboard.academyJourney!=='student';
-  useEffect(()=>{if(isTraining&&(activeSection==='pricing'||activeSection==='wallet')){setActiveSection('overview');window.history.replaceState({},'','/portal');}},[isTraining,activeSection]);
+  useEffect(()=>{if(activeSection==='wallet'||(isTraining&&activeSection==='pricing')){setActiveSection('overview');window.history.replaceState({},'','/portal');}},[isTraining,activeSection]);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'attempted' | 'missed'>('all');
   const [bookingSessionId, setBookingSessionId] = useState<string | null>(null);
   const [requestingPlanId, setRequestingPlanId] = useState<string | null>(null);
@@ -137,20 +150,53 @@ export default function StudentPortalPage() {
   }, []);
 
   useEffect(() => {
+    if (activeSection !== 'fees' || !studentToken) return;
+    let current = true;
+    setBillingHistory(null);
+    setBillingPage(0);
+    setBillingLoading(true);
+    setBillingError(null);
+    instituteRequest<BillingHistory>('/public/student-portal/billing-history?page=1', studentToken)
+      .then(data => { if (current) { setBillingHistory(data); setBillingPage(1); } })
+      .catch(err => { if (current) setBillingError(err?.message || 'Could not load payment history'); })
+      .finally(() => { if (current) setBillingLoading(false); });
+    return () => { current = false; };
+  }, [activeSection, studentToken]);
+
+  const loadMoreBilling = async () => {
+    if (!studentToken || billingLoading || !billingHistory) return;
+    try {
+      setBillingLoading(true);
+      setBillingError(null);
+      const nextPage = billingPage + 1;
+      const data = await instituteRequest<BillingHistory>(`/public/student-portal/billing-history?page=${nextPage}`, studentToken);
+      setBillingHistory(previous => previous ? {
+        invoices: [...previous.invoices, ...data.invoices],
+        payments: [...previous.payments, ...data.payments],
+        hasMoreInvoices: data.hasMoreInvoices,
+        hasMorePayments: data.hasMorePayments,
+      } : data);
+      setBillingPage(nextPage);
+    } catch (err: any) {
+      setBillingError(err?.message || 'Could not load more payments');
+    } finally {
+      setBillingLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const refresh=()=>{if(studentToken)void loadDashboard(studentToken)};
+    window.addEventListener('focus',refresh);
+    return()=>window.removeEventListener('focus',refresh);
+  },[studentToken,loadDashboard]);
+
+  useEffect(() => {
     const init = async () => {
       const urlParams = new URLSearchParams(window.location.search);
       const urlJoinToken = urlParams.get('joinToken');
       if (urlJoinToken) {
-        try {
-          setLoading(true);
-          const res = await getApiClient().loginStudentWithToken({ joinToken: urlJoinToken });
-          persistStudentSession(res);
-          window.history.replaceState({}, '', '/portal');
-          await loadDashboard(res.token);
-          return;
-        } catch (err: any) {
-          setError(err?.message || 'Invalid join token');
-        }
+        window.location.replace(`/join/${encodeURIComponent(urlJoinToken)}`);
+        return;
       }
 
       const saved = localStorage.getItem(STUDENT_TOKEN_KEY);
@@ -327,11 +373,7 @@ export default function StudentPortalPage() {
       );
       setDashboard(updated);
       syncProfileCache(updated);
-      const included = dashboard?.availableSessions.find(s=>s.id===sessionInstanceId)?.includedInCourse;
-      const remMsg = included ? 'Included in your course — no wallet credit deducted.' : updated.wallet?.hasUnlimitedPass
-        ? 'Unlimited Pass used.'
-        : `1 credit reserved (Wallet balance: ${updated.wallet?.totalAvailableCredits ?? 0}).`;
-      setActionMsg(`Booked (${attendanceMode || 'class'})! ${remMsg}`);
+      setActionMsg(`Booked (${attendanceMode || 'class'})! Your class is in My Classes.`);
       navigateSection('classes');
     } catch (err: any) {
       setError(err?.message || 'Failed to book class.');
@@ -356,24 +398,19 @@ export default function StudentPortalPage() {
       syncProfileCache(updated);
       const planName = checkoutPlan.name;
       const isCoursePkg = checkoutPlan.planType === 'COURSE_PACKAGE';
-      const creditsLabel = isCoursePkg
-        ? `enrolled in ${checkoutPlan.batchName || planName} (upcoming classes auto-booked)`
-        : checkoutPlan.creditCount !== null
-        ? `${checkoutPlan.creditCount} class credits added to your Credits Wallet`
-        : 'Unlimited access activated';
       setCheckoutPlan(null);
       setBuyUtrReference('');
       if (payNow) {
         setActionMsg(
           isCoursePkg
-            ? `Course Package active! You are ${creditsLabel} — no need to book classes one by one.`
-            : `Payment successful! "${planName}" is now active and ${creditsLabel}.`
+            ? `Course Package active! Check your scheduled bookings.`
+            : `Payment successful! "${planName}" is now active.`
         );
-        navigateSection(isCoursePkg ? 'classes' : 'wallet');
+        navigateSection('classes');
       } else {
         setActionMsg(
-          `Fee challan generated for "${planName}". Once paid at the studio desk, ${
-            isCoursePkg ? 'your course auto-enrolls automatically' : 'credits activate automatically'
+          `Fee challan ready for "${planName}". Once paid at the studio desk, ${
+            isCoursePkg ? 'your course auto-enrolls automatically' : 'membership access activates after verification'
           }.`
         );
         navigateSection('fees');
@@ -430,7 +467,6 @@ export default function StudentPortalPage() {
                 [
                   { id: 'otp', label: 'Mobile OTP' },
                   { id: 'pin', label: 'Mobile + PIN' },
-                  { id: 'token', label: 'Join Token' },
                 ] as const
               ).map((m) => (
                 <button
@@ -839,38 +875,13 @@ export default function StudentPortalPage() {
 
       {/* Streak, Wallet & Tracking Stats Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {!isTraining&&<Card
-          className="col-span-2 md:col-span-1 border-emerald-200 dark:border-emerald-900/60 cursor-pointer hover:border-emerald-400 transition-colors"
-          onClick={() => navigateSection('wallet')}
-        >
-          <CardHeader className="p-3 sm:p-4 pb-1">
-            <CardTitle className="text-[11px] sm:text-xs font-semibold uppercase text-emerald-700 dark:text-emerald-400 flex items-center justify-between gap-1.5">
-              <span className="inline-flex items-center gap-1.5">
-                <Wallet className="h-4 w-4 shrink-0" />
-                Credits Wallet
-              </span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-3 sm:p-4 pt-1">
-            <div className="text-2xl sm:text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">
-              {dashboard.wallet?.hasUnlimitedPass
-                ? '∞'
-                : dashboard.wallet?.totalAvailableCredits ?? 0}
-            </div>
-            <p className="text-[11px] sm:text-xs text-stone-500 mt-1">
-              {dashboard.wallet?.hasUnlimitedPass
-                ? 'Unlimited pass active'
-                : `${dashboard.wallet?.activePassCount ?? 0} active pass(es)`}
-            </p>
-          </CardContent>
-        </Card>}
+        {!isTraining&&<Card className="border-emerald-200 cursor-pointer" onClick={()=>navigateSection('classes')}><CardHeader className="p-3 pb-1"><CardTitle className="text-xs uppercase">My memberships</CardTitle></CardHeader><CardContent className="p-3"><div className="text-3xl font-bold text-emerald-700">{dashboard.memberships.filter(m=>m.status==='ACTIVE'&&new Date(m.expiryDate)>=new Date()).length}</div><p className="text-xs text-stone-500">Active packages</p></CardContent></Card>}
 
         <Card>
           <CardHeader className="p-3 sm:p-4 pb-1">
             <CardTitle className="text-[11px] sm:text-xs font-semibold uppercase text-stone-500 flex items-center gap-1.5">
               <Flame className="h-4 w-4 text-amber-500 shrink-0" />
-              Current Streak
+              Current class streak
             </CardTitle>
           </CardHeader>
           <CardContent className="p-3 sm:p-4 pt-1">
@@ -885,14 +896,14 @@ export default function StudentPortalPage() {
           <CardHeader className="p-3 sm:p-4 pb-1">
             <CardTitle className="text-[11px] sm:text-xs font-semibold uppercase text-stone-500 flex items-center gap-1.5">
               <Award className="h-4 w-4 text-emerald-600 shrink-0" />
-              Best Streak
+              Best class streak
             </CardTitle>
           </CardHeader>
           <CardContent className="p-3 sm:p-4 pt-1">
             <div className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-100">
               {tracking.bestStreak}
             </div>
-            <p className="text-[11px] sm:text-xs text-stone-500 mt-1">Personal record</p>
+            <p className="text-[11px] sm:text-xs text-stone-500 mt-1">Full classes in a row</p>
           </CardContent>
         </Card>
 
@@ -933,6 +944,7 @@ export default function StudentPortalPage() {
           </CardContent>
         </Card>
       </div>
+      <Link href={isTraining ? '/training#rewards' : '/student#rewards'} className="inline-flex items-center gap-2 rounded-xl border border-amber-300 px-4 py-2 text-sm font-semibold text-amber-800 dark:border-amber-800 dark:text-amber-300">See daily streaks &amp; rewards <ArrowRight size={15} aria-hidden="true" /></Link>
 
       {/* SECTION: OVERVIEW (Analytics Charts + Next Class Spotlight) */}
       <div key={activeSection} className="animate-section-enter">
@@ -977,189 +989,6 @@ export default function StudentPortalPage() {
         </div>
       )}
 
-      {/* SECTION: CREDITS WALLET */}
-      {!isTraining && activeSection === 'wallet' && (
-        <div className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-                My Credits Wallet &amp; Passes
-              </h2>
-              <p className="text-xs text-stone-500">
-                1 class booking reserves 1 credit. Cancelled bookings refund credits straight back to your wallet.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="primary" onClick={() => navigateSection('pricing')}>
-                <CreditCard className="h-3.5 w-3.5 mr-1.5" /> Buy Plan / Add Credits
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => navigateSection('overview')}>
-                <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Overview
-              </Button>
-            </div>
-          </div>
-
-          {/* Wallet Balance Summary Hero */}
-          <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-600 to-teal-700 p-5 sm:p-6 text-white shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-100">
-                  <Wallet className="h-4 w-4" /> Available Class Credits
-                </div>
-                <div className="text-3xl sm:text-4xl font-extrabold">
-                  {dashboard.wallet?.hasUnlimitedPass
-                    ? '∞ Unlimited'
-                    : `${dashboard.wallet?.totalAvailableCredits ?? 0} Credits`}
-                </div>
-                <p className="text-xs text-emerald-100">
-                  {dashboard.wallet?.nextExpiryDate
-                    ? `Next pass expires on ${new Date(dashboard.wallet.nextExpiryDate).toLocaleDateString()}`
-                    : 'No active pass yet — buy a studio plan to unlock class bookings.'}
-                </p>
-              </div>
-              <div className="grid grid-cols-3 gap-3 sm:gap-5 rounded-xl bg-white/10 p-3 sm:p-4 text-center backdrop-blur-sm">
-                <div>
-                  <div className="text-lg sm:text-xl font-bold">{dashboard.wallet?.totalAllocatedCredits ?? 0}</div>
-                  <div className="text-[10px] uppercase text-emerald-100">Purchased</div>
-                </div>
-                <div>
-                  <div className="text-lg sm:text-xl font-bold">{dashboard.wallet?.totalUsedCredits ?? 0}</div>
-                  <div className="text-[10px] uppercase text-emerald-100">Used / Booked</div>
-                </div>
-                <div>
-                  <div className="text-lg sm:text-xl font-bold">{dashboard.wallet?.activePassCount ?? 0}</div>
-                  <div className="text-[10px] uppercase text-emerald-100">Active Passes</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Active & Past Membership Passes */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <Ticket className="h-4 w-4 text-emerald-600" />
-                My Membership Passes ({dashboard.memberships.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {dashboard.memberships.length === 0 ? (
-                <div className="py-6 text-center space-y-2">
-                  <p className="text-xs text-stone-500">You don&apos;t have any active membership passes yet.</p>
-                  <Button size="sm" variant="primary" onClick={() => navigateSection('pricing')}>
-                    Browse Studio Plans &amp; Buy
-                  </Button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {dashboard.memberships.map((m) => {
-                    const total = m.totalCredits ?? 0;
-                    const rem = m.remainingCredits ?? 0;
-                    const pct = total > 0 ? Math.round((rem / total) * 100) : 100;
-                    return (
-                      <div
-                        key={m.id}
-                        className="rounded-xl border border-stone-200 p-4 text-xs space-y-2.5 dark:border-stone-800"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
-                            {m.planName}
-                          </span>
-                          <Badge variant={m.status === 'ACTIVE' ? 'success' : 'outline'}>
-                            {m.status}
-                          </Badge>
-                        </div>
-                        <div className="text-stone-500">
-                          {new Date(m.startDate).toLocaleDateString()} →{' '}
-                          {new Date(m.expiryDate).toLocaleDateString()} •{' '}
-                          {m.planType === 'TIME_UNLIMITED'
-                            ? 'Unlimited Classes'
-                            : `${rem} / ${total} credits remaining`}
-                        </div>
-                        {m.planType !== 'TIME_UNLIMITED' && (
-                          <div className="h-2 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-emerald-500 transition-all"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Credit Transaction Ledger */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Credit Wallet Transaction History</CardTitle>
-              <CardDescription className="text-xs">
-                Every credit purchase, class booking deduction, and cancellation refund
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {!dashboard.wallet?.ledger || dashboard.wallet.ledger.length === 0 ? (
-                <p className="text-xs text-stone-500 py-4 text-center">
-                  No credit transactions yet. Buy a Class Pack to load credits into your wallet.
-                </p>
-              ) : (
-                <div className="divide-y divide-stone-100 dark:divide-stone-800">
-                  {dashboard.wallet.ledger.map((tx) => {
-                    const isPositive = tx.creditsDelta >= 0;
-                    return (
-                      <div
-                        key={tx.id}
-                        className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`mt-0.5 flex h-7 w-7 items-center justify-center rounded-full shrink-0 ${
-                              isPositive
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400'
-                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400'
-                            }`}
-                          >
-                            {isPositive ? (
-                              <ArrowDownLeft className="h-4 w-4" />
-                            ) : (
-                              <ArrowUpRight className="h-4 w-4" />
-                            )}
-                          </div>
-                          <div>
-                            <div className="font-semibold text-stone-900 dark:text-stone-100">
-                              {tx.reason || tx.entryType.replace('_', ' ')}
-                            </div>
-                            <div className="text-[11px] text-stone-500">
-                              {tx.planName} • {new Date(tx.createdAt).toLocaleString()}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between sm:justify-end gap-3 pl-10 sm:pl-0">
-                          <span
-                            className={`font-extrabold text-sm ${
-                              isPositive
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-amber-700 dark:text-amber-400'
-                            }`}
-                          >
-                            {isPositive ? `+${tx.creditsDelta}` : tx.creditsDelta} Credit
-                          </span>
-                          <Badge variant="outline">Bal: {tx.balanceAfter}</Badge>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
       {/* SECTION: MY CLASSES (Upcoming & Active + Passes) */}
       {activeSection === 'classes' && (
         <div className="space-y-5">
@@ -1182,7 +1011,8 @@ export default function StudentPortalPage() {
             </div>
           </div>
 
-          <div className="space-y-3">
+          <BookedWeekCalendar dashboard={dashboard} onOpen={()=>document.getElementById('booked-class-list')?.scrollIntoView({behavior:'smooth'})}/>
+          <div id="booked-class-list" className="space-y-3">
             {dashboard.upcomingBookings.length === 0 ? (
               <Card>
                 <CardContent className="py-10 text-center space-y-2">
@@ -1224,7 +1054,7 @@ export default function StudentPortalPage() {
                     )}
                     <div className="text-stone-500 mt-1">
                       Valid till {new Date(m.expiryDate).toLocaleDateString()}
-                      {m.remainingCredits !== null && ` • ${m.remainingCredits} / ${m.totalCredits ?? 0} credits left`}
+
                     </div>
                   </div>
                 ))}
@@ -1251,48 +1081,12 @@ export default function StudentPortalPage() {
             </Button>
           </div>
 
-          {/* Wallet Credit Eligibility Banner inside Book Class */}
-          {isTraining ? <div className="rounded-xl border border-emerald-300 p-4 text-sm">Your assigned YTTC batch classes are included in your confirmed course enrollment.</div> : dashboard.wallet?.hasUnlimitedPass ? (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-              <span>
-                <strong>∞ Unlimited Pass Active</strong> — You can book any upcoming scheduled session.
-              </span>
-              <button
-                type="button"
-                onClick={() => navigateSection('wallet')}
-                className="font-semibold underline cursor-pointer"
-              >
-                View Wallet →
-              </button>
-            </div>
-          ) : (dashboard.wallet?.totalAvailableCredits ?? 0) > 0 ? (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-              <span>
-                🎟️ <strong>{dashboard.wallet?.totalAvailableCredits} Class Credit(s)</strong> in Wallet — 1 credit is deducted on booking (auto-refunded if you cancel).
-              </span>
-              <button
-                type="button"
-                onClick={() => navigateSection('wallet')}
-                className="font-semibold underline cursor-pointer"
-              >
-                Open Credits Wallet →
-              </button>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-              <span>
-                <strong>0 Credits in Wallet</strong> — Classes included in your active course can still be booked. Other classes require a plan.
-              </span>
-              <Button size="sm" variant="primary" onClick={() => navigateSection('pricing')}>
-                Buy Plan Now →
-              </Button>
-            </div>
-          )}
+          <div className="rounded-xl border border-emerald-300 p-4 text-sm">{isTraining?'Your assigned YTTC batch classes are included in your confirmed enrollment.':'Book sessions covered by your active membership. Fixed-batch packages include the assigned timetable, subject to capacity.'}</div>
 
           {dashboard.availableSessions.length === 0 ? (
             <Card>
               <CardContent className="py-10 text-center text-sm text-stone-500">
-                No upcoming classes scheduled for the next 7 days.
+                No upcoming classes scheduled for the next 15 days.
               </CardContent>
             </Card>
           ) : (
@@ -1475,7 +1269,7 @@ export default function StudentPortalPage() {
                 Studio Membership Plans &amp; Pricing ({dashboard.availablePlans?.length ?? 0})
               </h2>
               <p className="text-xs text-stone-500">
-                Prices set by your studio owner — generate an invoice and pay the studio to activate credits.
+                Prices set by your studio owner — generate an invoice and pay the studio to activate membership.
               </p>
             </div>
             <Button size="sm" variant="outline" onClick={() => navigateSection('overview')}>
@@ -1487,7 +1281,7 @@ export default function StudentPortalPage() {
             {!dashboard.availablePlans || dashboard.availablePlans.length === 0 ? (
               <Card className="md:col-span-3">
                 <CardContent className="py-10 text-center text-sm text-stone-500">
-                  No studio membership plans configured yet. Ask the studio owner to publish plans.
+                  No new plans available. Active packages are in My Classes; existing invoices are in Fees & Receipts.
                 </CardContent>
               </Card>
             ) : (
@@ -1573,7 +1367,7 @@ export default function StudentPortalPage() {
                           </div>
                         )}
                         <div className="text-[11px] text-emerald-800 dark:text-emerald-300">
-                          ✓ All classes auto-enrolled on payment (no manual booking needed)
+                          ✓ Classes auto-enrolled after payment, subject to capacity
                         </div>
                       </div>
                     )}
@@ -1583,9 +1377,7 @@ export default function StudentPortalPage() {
                         Access:{' '}
                         {isCoursePkg
                           ? 'Full course classes included'
-                          : plan.creditCount !== null
-                          ? `${plan.creditCount} sessions`
-                          : 'Unlimited studio access'}
+                          : 'Studio access during validity'}
                       </div>
                       {plan.taxRatePercent > 0 && <div>GST: {plan.taxRatePercent}%</div>}
                     </div>
@@ -1637,21 +1429,23 @@ export default function StudentPortalPage() {
 
           <Card>
             <CardContent className="pt-6 space-y-4">
-              {dashboard.feesSummary.invoices.length === 0 && dashboard.feesSummary.payments.length === 0 ? (
+              {billingError && <p role="alert" className="text-sm text-rose-600">{billingError}</p>}
+              {billingLoading && !billingHistory && <p role="status" className="text-sm text-stone-500">Loading full payment history…</p>}
+              {(billingHistory || dashboard.feesSummary).invoices.length === 0 && (billingHistory || dashboard.feesSummary).payments.length === 0 ? (
                 <p className="text-xs text-stone-500 py-4 text-center">No fee challans or payment receipts on record.</p>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <div className="text-xs font-semibold uppercase text-stone-500">Fee Challans / Invoices</div>
-                    {dashboard.feesSummary.invoices.length === 0 ? (
+                    {(billingHistory || dashboard.feesSummary).invoices.length === 0 ? (
                       <p className="text-xs text-stone-400">No invoices</p>
                     ) : (
-                      dashboard.feesSummary.invoices.map((inv) => (
+                      (billingHistory || dashboard.feesSummary).invoices.map((inv) => (
                         <div
                           key={inv.id}
-                          className="flex items-center justify-between rounded-lg border border-stone-200 p-2.5 text-xs dark:border-stone-800"
+                          className="space-y-3 rounded-lg border border-stone-200 p-2.5 text-xs dark:border-stone-800"
                         >
-                          <div>
+                          <div className="flex items-center justify-between gap-2"><div>
                             <div className="font-semibold text-stone-900 dark:text-stone-100">
                               {inv.invoiceNumber}
                             </div>
@@ -1664,18 +1458,33 @@ export default function StudentPortalPage() {
                             {inv.balanceDue > 0
                               ? `Due ₹${inv.balanceDue.toLocaleString('en-IN')}`
                               : 'Paid ✓'}
-                          </Badge>
+                          </Badge></div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button size="sm" variant="outline" disabled={!studentToken || downloadingInvoiceId === inv.id} onClick={async () => {
+                              if (!studentToken) return;
+                              try {
+                                setDownloadingInvoiceId(inv.id);
+                                setBillingError(null);
+                                await downloadInvoicePdf(`/public/student-portal/invoices/${inv.id}/pdf`, studentToken, inv.invoiceNumber);
+                              } catch (err: any) {
+                                setBillingError(err?.message || 'Could not download invoice PDF');
+                              } finally {
+                                setDownloadingInvoiceId(null);
+                              }
+                            }}>{downloadingInvoiceId === inv.id ? 'Preparing PDF…' : 'Download PDF'}</Button>
+                            {studentToken && dashboard.feesSummary?.invoices.find(row => row.id === inv.id)?.razorpayTestAvailable && ['ISSUED', 'PARTIALLY_PAID'].includes(inv.status) && inv.balanceDue > 0 && <RazorpayCheckout path={`/public/student-portal/invoice/${inv.id}/razorpay`} token={studentToken} onPaid={() => loadDashboard(studentToken)}/>}
+                          </div>
                         </div>
                       ))
                     )}
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-xs font-semibold uppercase text-stone-500">Payment Receipts</div>
-                    {dashboard.feesSummary.payments.length === 0 ? (
+                    <div className="text-xs font-semibold uppercase text-stone-500">Transaction history</div>
+                    {(billingHistory || dashboard.feesSummary).payments.length === 0 ? (
                       <p className="text-xs text-stone-400">No payments recorded yet</p>
                     ) : (
-                      dashboard.feesSummary.payments.map((pay) => (
+                      (billingHistory || dashboard.feesSummary).payments.map((pay) => (
                         <div
                           key={pay.id}
                           className="flex items-center justify-between rounded-lg border border-stone-200 p-2.5 text-xs dark:border-stone-800"
@@ -1685,8 +1494,11 @@ export default function StudentPortalPage() {
                               {pay.receiptNumber}
                             </div>
                             <div className="text-stone-500">
-                              {new Date(pay.paidAt).toLocaleDateString()} • {pay.paymentMode}
+                              {new Date(pay.paidAt).toLocaleString('en-IN')} • {pay.paymentMode}
                             </div>
+                            {pay.utrReference && <div className="text-stone-500">Ref: {pay.utrReference}</div>}
+                            {'invoiceNumber' in pay && pay.invoiceNumber && <div className="text-stone-500">Invoice: {pay.invoiceNumber}</div>}
+                            {'refundedAmount' in pay && pay.refundedAmount > 0 && <div className="text-rose-600">Refunded ₹{pay.refundedAmount.toLocaleString('en-IN')}</div>}
                           </div>
                           <span className="font-bold text-emerald-700 dark:text-emerald-400">
                             ₹{pay.amount.toLocaleString('en-IN')}
@@ -1697,6 +1509,7 @@ export default function StudentPortalPage() {
                   </div>
                 </div>
               )}
+              {billingHistory && (billingHistory.hasMoreInvoices || billingHistory.hasMorePayments) && <div className="text-center"><Button size="sm" variant="outline" disabled={billingLoading} onClick={loadMoreBilling}>{billingLoading ? 'Loading…' : 'Load more history'}</Button></div>}
             </CardContent>
           </Card>
         </div>
@@ -1741,9 +1554,7 @@ export default function StudentPortalPage() {
                   Validity: {checkoutPlan.validityDays} days •{' '}
                   {checkoutPlan.planType === 'COURSE_PACKAGE'
                     ? `Course: ${checkoutPlan.batchName || 'Included Batch'}`
-                    : checkoutPlan.creditCount !== null
-                    ? `${checkoutPlan.creditCount} Class Credits`
-                    : 'Unlimited Classes'}
+                    : 'Studio membership'}
                   {checkoutPlan.instructorName ? ` • Teacher: ${checkoutPlan.instructorName}` : ''}
                 </p>
                 {checkoutPlan.batchScheduleLabel && (
@@ -1807,19 +1618,17 @@ export default function StudentPortalPage() {
                 <span>
                   {checkoutPlan.planType === 'COURSE_PACKAGE'
                     ? 'Auto-Enrollment on Pay'
-                    : 'Credits Added Immediately on Pay'}
+                    : 'Membership activation after verified payment'}
                 </span>
                 <span className="text-emerald-600 dark:text-emerald-400">
                   {checkoutPlan.planType === 'COURSE_PACKAGE'
-                    ? 'All Course Classes ✓'
-                    : checkoutPlan.creditCount !== null
-                    ? `+${checkoutPlan.creditCount} Credits`
-                    : '∞ Unlimited'}
+                    ? 'Assigned batch, subject to capacity'
+                    : 'Studio access'}
                 </span>
               </div>
             </div>
 
-            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">Pay through your studio. Generate the invoice now; membership is activated only after the management team records verified payment.</p>
+            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">Generate the invoice now. In Fees & Receipts, pay at your studio or use Razorpay test checkout if configured. Membership activates only after verified payment.</p>
             <div className="space-y-2 pt-2">
               <Button variant="primary" className="w-full" disabled={buyingPlan} onClick={()=>handleBuyPlanSubmit(false)}>{buyingPlan?'Generating invoice…':'Generate invoice / pay at studio'}</Button>
             </div>

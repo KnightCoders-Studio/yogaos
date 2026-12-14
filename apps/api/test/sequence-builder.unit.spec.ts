@@ -124,7 +124,7 @@ describe('P15 Sequence Builder Unit Tests', () => {
         steps: [
           {
             stepOrder: 1,
-            asanaId: '11111111-1111-1111-1111-111111111111',
+            asanaId: '11111111-1111-4111-8111-111111111111',
             durationSeconds: 60,
             isBilateral: true,
             restIntervalSeconds: 10,
@@ -144,7 +144,7 @@ describe('P15 Sequence Builder Unit Tests', () => {
     it('rejects sequence step with invalid execution mode or negative rest', () => {
       const invalidStep = {
         stepOrder: 1,
-        asanaId: '11111111-1111-1111-1111-111111111111',
+        asanaId: '11111111-1111-4111-8111-111111111111',
         durationSeconds: 30,
         restIntervalSeconds: -5, // Negative rest invalid
       };

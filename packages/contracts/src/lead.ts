@@ -70,8 +70,8 @@ export const LeadListQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   status: LeadStatusEnum.optional(),
   source: LeadSourceEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20),
 });
 
 export type LeadListQuery = z.infer<typeof LeadListQuerySchema>;

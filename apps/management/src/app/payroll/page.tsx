@@ -1138,7 +1138,7 @@ export default function PayrollAndFeesPage() {
                     }}
                     className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
                   >
-                    <option value="">Unlinked / Advance Payment</option>
+                    <option value="">Unlinked / Advance Payment (does not activate a package)</option>
                     {collectTarget.openInvoices.map((inv) => (
                       <option key={inv.id} value={inv.id}>
                         {inv.invoiceNumber} — Due {formatInr(inv.balanceDue)}

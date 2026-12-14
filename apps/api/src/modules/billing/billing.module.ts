@@ -1,3 +1,4 @@
+import {RazorpayService} from './razorpay.service.js';
 import { Module } from '@nestjs/common';
 import { InvoicesController } from './invoices.controller.js';
 import { InvoicesService } from './invoices.service.js';
@@ -41,6 +42,7 @@ import { AuditService } from '../../common/services/audit.service.js';
     RenewalsService,
     RemindersService,
     GatewaysService,
+    RazorpayService,
     AuditService,
   ],
   exports: [
@@ -53,6 +55,7 @@ import { AuditService } from '../../common/services/audit.service.js';
     RenewalsService,
     RemindersService,
     GatewaysService,
+    RazorpayService,
   ],
 })
 export class BillingModule {}

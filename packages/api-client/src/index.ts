@@ -74,6 +74,7 @@ import {
   AttendanceRecordDetails,
   SessionRoster,
   PublicJoinInfo,
+  OnlineClassAccess,
   CreateMembershipPlanRequest,
   UpdateMembershipPlanRequest,
   MembershipPlanDetails,
@@ -399,25 +400,34 @@ export class ApiClient {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}`);
   }
 
-  async checkInPublicJoin(
-    token: string,
-    attendanceMode?: 'ONLINE' | 'OFFLINE'
-  ): Promise<PublicJoinInfo> {
+  async getStudentVideoAccess(token: string, studentToken: string): Promise<OnlineClassAccess> {
+    return this.request<OnlineClassAccess>(`/public/join/${encodeURIComponent(token)}/video-token`, {
+      method: 'POST', headers: { Authorization: `Bearer ${studentToken}` },
+    });
+  }
+
+  async getStaffVideoAccess(sessionId: string): Promise<OnlineClassAccess> {
+    return this.request<OnlineClassAccess>(`/bookings/roster/${encodeURIComponent(sessionId)}/video-token`, { method: 'POST' });
+  }
+
+  async checkInPublicJoin(token: string, studentToken: string): Promise<PublicJoinInfo> {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/checkin`, {
       method: 'POST',
-      ...(attendanceMode ? { body: JSON.stringify({ attendanceMode }) } : {}),
+      headers: { Authorization: `Bearer ${studentToken}` },
     });
   }
 
-  async heartbeatPublicJoin(token: string): Promise<PublicJoinInfo> {
+  async heartbeatPublicJoin(token: string, studentToken: string): Promise<PublicJoinInfo> {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/heartbeat`, {
       method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
     });
   }
 
-  async checkOutPublicJoin(token: string): Promise<PublicJoinInfo> {
+  async checkOutPublicJoin(token: string, studentToken: string): Promise<PublicJoinInfo> {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/checkout`, {
       method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
     });
   }
 
@@ -1034,6 +1044,7 @@ export class ApiClient {
 
   async getInvoices(query?: InvoiceListQuery): Promise<TaxInvoiceDetails[]> {
     const params = new URLSearchParams();
+    if (query?.outstanding) params.append('outstanding', query.outstanding);
     if (query?.studentId) params.append('studentId', query.studentId);
     if (query?.status) params.append('status', query.status);
     if (query?.startDate) params.append('startDate', query.startDate);
@@ -1567,4 +1578,24 @@ export function getApiClient(
     clientInstance = new ApiClient({ baseUrl: normalized });
   }
   return clientInstance;
+}
+
+export async function downloadInvoicePdf(path: string, token: string, filename: string, tenantId?: string) {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (tenantId) headers['X-Tenant-ID'] = tenantId;
+  const response = await fetch(`${getApiClient().getBaseUrl()}${path}`, { headers, cache: 'no-store', credentials: 'omit' });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error?.message || body?.message || `PDF download failed (${response.status})`);
+  }
+  const blob = await response.blob();
+  if (blob.type !== 'application/pdf' || blob.size < 5) throw new Error('Invoice PDF was not returned');
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `invoice-${filename.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

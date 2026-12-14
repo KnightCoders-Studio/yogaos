@@ -18,9 +18,9 @@ export type PayrollStatusType = z.infer<typeof PayrollStatusEnum>;
 
 export const UpdateInstructorCompensationSchema = z.object({
   payModel: InstructorPayModelEnum,
-  hourlyRate: z.coerce.number().min(0).optional().nullable(),
-  perSessionRate: z.coerce.number().min(0).optional().nullable(),
-  monthlySalary: z.coerce.number().min(0).optional().nullable(),
+  hourlyRate: z.coerce.number<number>().min(0).optional().nullable(),
+  perSessionRate: z.coerce.number<number>().min(0).optional().nullable(),
+  monthlySalary: z.coerce.number<number>().min(0).optional().nullable(),
   bankAccountHint: z.string().max(120).optional().nullable(),
 });
 export type UpdateInstructorCompensationRequest = z.input<
@@ -52,8 +52,8 @@ export const CreateTeacherPayoutSchema = z.object({
   instructorId: z.string().uuid(),
   periodStart: z.string().datetime(),
   periodEnd: z.string().datetime(),
-  bonusAmount: z.coerce.number().min(0).default(0),
-  deductionAmount: z.coerce.number().min(0).default(0),
+  bonusAmount: z.coerce.number<number>().min(0).default(0),
+  deductionAmount: z.coerce.number<number>().min(0).default(0),
   notes: z.string().max(500).optional().nullable(),
 });
 export type CreateTeacherPayoutRequest = z.input<typeof CreateTeacherPayoutSchema>;
@@ -122,7 +122,7 @@ export type StudentFeeLedgerRow = z.infer<typeof StudentFeeLedgerRowSchema>;
 export const CreateStudentFeeChallanSchema = z.object({
   studentId: z.string().uuid(),
   title: z.string().min(2).max(200),
-  amount: z.coerce.number().positive('Fee amount must be greater than zero'),
+  amount: z.coerce.number<number>().positive('Fee amount must be greater than zero'),
   dueDate: z.string().optional().nullable(),
   notes: z.string().max(500).optional().nullable(),
 });
@@ -133,7 +133,7 @@ export type CreateStudentFeeChallanRequest = z.input<
 export const CollectStudentFeeSchema = z.object({
   studentId: z.string().uuid(),
   invoiceId: z.string().uuid().optional().nullable(),
-  amount: z.coerce.number().positive('Payment amount must be positive'),
+  amount: z.coerce.number<number>().positive('Payment amount must be positive'),
   paymentMode: PaymentModeEnum,
   utrReference: z.string().max(120).optional().nullable(),
   notes: z.string().max(500).optional().nullable(),

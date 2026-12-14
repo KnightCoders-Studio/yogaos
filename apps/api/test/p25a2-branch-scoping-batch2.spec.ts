@@ -213,12 +213,12 @@ describe('P25a-2 Branch Scoping: Batch 2 Isolation (Classes, Bookings, Student P
     const [pAll, pB] = await Promise.all([
       plansService.createPlan(
         tenantId,
-        { name: 'All-Studio Pack', planType: 'CLASS_PACK', price: 3000, validityDays: 30, creditCount: 10, isMultiBranchValid: true },
+        { name: 'All-Studio Membership', planType: 'TIME_UNLIMITED', price: 3000, validityDays: 30, isMultiBranchValid: true },
         ownerUserId
       ),
       plansService.createPlan(
         tenantId,
-        { name: 'Branch B Only Pack', planType: 'CLASS_PACK', price: 2000, validityDays: 30, creditCount: 5, isMultiBranchValid: false, homeBranchId: branchBId },
+        { name: 'Branch B Only Membership', planType: 'TIME_UNLIMITED', price: 2000, validityDays: 30, isMultiBranchValid: false, homeBranchId: branchBId },
         ownerUserId
       ),
     ]);

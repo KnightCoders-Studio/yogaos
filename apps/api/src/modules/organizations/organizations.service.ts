@@ -10,6 +10,7 @@ import {
   MembershipSummary,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import { DEFAULT_INVENTORY_CATEGORIES } from '../institute/inventory-category-defaults.js';
 
 @Injectable()
 export class OrganizationsService {
@@ -37,6 +38,9 @@ export class OrganizationsService {
           currency: data.currency,
           timezone: data.timezone,
         },
+      });
+      await tx.instituteProductCategory.createMany({
+        data: DEFAULT_INVENTORY_CATEGORIES.map(category => ({ tenantId: org.id, ...category })),
       });
 
       const membership = await tx.organizationMember.create({

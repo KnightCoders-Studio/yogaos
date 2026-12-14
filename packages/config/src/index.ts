@@ -27,7 +27,7 @@ export const envSchema = z.object({
   POSTGRES_DB: z.string().default('yogaos_dev'),
   POSTGRES_PORT: z.coerce.number().default(15433),
   REDIS_HOST: z.string().default('localhost'),
-  REDIS_PORT: z.coerce.number().default(6380),
+  REDIS_PORT: z.coerce.number().default(16380),
   REDIS_PASSWORD: z.string().optional().default(''),
   JWT_SECRET: z.string().min(16).default('super_secret_dev_jwt_key_32_characters_minimum_length_required!'),
   JWT_EXPIRES_IN: z.string().default('7d'),

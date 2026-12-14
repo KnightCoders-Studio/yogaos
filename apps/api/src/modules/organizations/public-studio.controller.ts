@@ -1,5 +1,7 @@
+import {RateLimit,RateLimitGuard} from '../../common/guards/rate-limit.guard.js';
 import {
   Controller,
+  UseGuards,
   Get,
   Post,
   Param,
@@ -16,6 +18,8 @@ import {
 } from '@yogaos/contracts';
 
 @Controller('public/studios')
+@UseGuards(RateLimitGuard)
+@RateLimit(30,60)
 export class PublicStudioController {
   @Get(':slug')
   async getStudioBySlug(@Param('slug') slug: string): Promise<{
@@ -112,11 +116,13 @@ export class PublicStudioController {
       });
       if(!session)throw new NotFoundException('Trial class is not available');
       if (session) {
-        resolvedBranchId = resolvedBranchId || session.branchId;
+        if(resolvedBranchId&&resolvedBranchId!==session.branchId)throw new NotFoundException('Trial branch and session do not match');
+        resolvedBranchId = session.branchId;
         sessionSummary = `Requested Trial Session: ${session.classType.name} on ${session.startTimestamp.toISOString()}`;
       }
     }
 
+    if(resolvedBranchId&&!await prisma.branch.findFirst({where:{id:resolvedBranchId,tenantId:org.id,deletedAt:null,isActive:true}}))throw new NotFoundException('Trial branch not available');
     const combinedNotes = [sessionSummary, validated.notes].filter(Boolean).join('\n');
 
     const lead = await prisma.lead.create({

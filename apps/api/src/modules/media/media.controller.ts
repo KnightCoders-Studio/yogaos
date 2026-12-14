@@ -74,6 +74,7 @@ export class MediaController {
     @Req() req: FastifyRequest
   ) {
     const validated = UploadMediaFileSchema.parse(body);
+    if(validated.mediaType==='DOCUMENT')throw new BadRequestException('Private document storage is not configured');
     const base64Payload = validated.contentBase64.includes(',')
       ? validated.contentBase64.split(',')[1]
       : validated.contentBase64;

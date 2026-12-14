@@ -639,12 +639,6 @@ export const instituteResources: Record<string, InstituteResource> = {
     "permission": "institute:store_manage",
     "fields": [
       {
-        "key": "sku",
-        "label": "SKU",
-        "type": "text",
-        "required": true
-      },
-      {
         "key": "name",
         "label": "Product name",
         "type": "text",
@@ -653,18 +647,8 @@ export const instituteResources: Record<string, InstituteResource> = {
       {
         "key": "category",
         "label": "Category",
-        "type": "select",
-        "required": true,
-        "options": [
-          "MATS",
-          "BLOCKS",
-          "BELTS",
-          "CLOTHING",
-          "BOOKS",
-          "MEDITATION",
-          "EQUIPMENT",
-          "OTHER"
-        ]
+        "type": "text",
+        "required": true
       },
       {
         "key": "priceMinor",

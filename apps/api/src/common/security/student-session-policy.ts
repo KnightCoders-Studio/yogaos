@@ -1,0 +1,15 @@
+import {prisma} from '@yogaos/database';
+import {UnauthorizedException} from '@nestjs/common';
+import {isLearningJourney,journeyCourseFilter} from '../guards/academy-role.js';
+export async function assertStudentSessionOrigin(s:{parentSessionId:string|null;tenantId:string;studentId:string;academyJourney:string;student:{academyUserId:string|null}}){
+ if(!isLearningJourney(s.academyJourney))throw new UnauthorizedException('Invalid student account type');
+ if(!s.parentSessionId){
+  if(s.academyJourney!=='student'||s.student.academyUserId||await prisma.courseApplication.count({where:{tenantId:s.tenantId,studentId:s.studentId}}))throw new UnauthorizedException('Sign in to your Academy account');
+  return;
+ }
+ const p=await prisma.session.findUnique({where:{id:s.parentSessionId},include:{user:true}});
+ if(!p||p.portal!=='ACADEMY'||p.revokedAt||p.expiresAt<=new Date()||p.user.deletedAt||p.user.academyJourney!==s.academyJourney)throw new UnauthorizedException('Academy session expired. Sign in again.');
+ if(s.academyJourney==='student'&&s.student.academyUserId===p.userId)return;
+ const application=await prisma.courseApplication.findFirst({where:{tenantId:s.tenantId,studentId:s.studentId,userId:p.userId,status:'CONFIRMED',offering:{course:{kind:journeyCourseFilter(s.academyJourney)}},enrollment:{is:{status:{in:['ACTIVE','COMPLETED']}}}},select:{id:true}});
+ if(!application)throw new UnauthorizedException('Course enrollment or account link is no longer active');
+}

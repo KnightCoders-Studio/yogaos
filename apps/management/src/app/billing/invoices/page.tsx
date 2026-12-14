@@ -1,22 +1,35 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { staffAccess } from '../../../lib/staff-access';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Card, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   TaxInvoiceDetails,
-  StudentDetails,
-  CreateInvoiceRequest,
+  StudentSummary,
+  InvoiceStatus,
   CreateInvoiceLineItem,
 } from '@yogaos/contracts';
 
 export default function InvoicesDirectoryPage() {
-  const { activeTenantId, activeRole, token } = useAuth();
+  return <React.Suspense fallback={<p>Loading invoices…</p>}><InvoiceList /></React.Suspense>;
+}
+
+function InvoiceList() {
+  const searchParams = useSearchParams();
+  const due = searchParams.get('status') === 'due';
+  const [page, setPage] = useState(1);
+  const [revision, refresh] = React.useReducer(n => n + 1, 0);
+  const [studentSearch, setStudentSearch] = useState('');
+  const [studentError, setStudentError] = useState('');
+  const limit = 25;
+  const { activeTenantId, memberships, token } = useAuth();
   const [invoices, setInvoices] = useState<TaxInvoiceDetails[]>([]);
-  const [students, setStudents] = useState<any[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [students, setStudents] = useState<StudentSummary[]>([]);
+  const [statusFilter, setStatusFilter] = useState<InvoiceStatus | 'ALL' | 'DUE'>(due ? 'DUE' : 'ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,51 +37,56 @@ export default function InvoicesDirectoryPage() {
 
   // Create Invoice Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [customerGstin, setCustomerGstin] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [notes, setNotes] = useState('');
   const [lineItems, setLineItems] = useState<CreateInvoiceLineItem[]>([
-    { description: 'Yoga Studio Group Class Pack (10 Classes)', sacCode: '9992', quantity: 1, unitPrice: 3500, discountAmount: 0 },
+    { description: '', sacCode: '9992', quantity: 1, unitPrice: 0, discountAmount: 0 },
   ]);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
 
-  const canManage = activeRole === 'OWNER' || activeRole === 'MANAGER';
-  const canOperate = canManage || activeRole === 'RECEPTIONIST';
-
-  const loadInvoices = async () => {
-    if (!activeTenantId) return;
-    try {
-      setLoading(true);
-      setError(null);
-      const query: any = { limit: 100 };
-      if (statusFilter !== 'ALL') {
-        query.status = statusFilter;
-      }
-      const [invs, studs] = await Promise.all([
-        client.getInvoices(query),
-        client.getStudents().catch(() => null),
-      ]);
-      if (invs) {
-        setInvoices(invs);
-      }
-      if (studs) {
-        const list = 'students' in (studs as any) ? (studs as any).students : Array.isArray(studs) ? studs : [];
-        setStudents(list);
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load invoices');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const access = staffAccess(memberships.find(m => m.tenantId === activeTenantId));
+  const canOperate = access.collect;
+  useEffect(() => {
+    setStatusFilter(due ? 'DUE' : 'ALL');
+    setPage(1);
+  }, [due]);
 
   useEffect(() => {
-    loadInvoices();
-  }, [activeTenantId, statusFilter]);
+    if (!activeTenantId) return;
+    let current = true;
+    setLoading(true);
+    setError(null);
+    setInvoices([]);
+    const timer = setTimeout(() => {
+      client.getInvoices({
+        page, limit, search: searchTerm.trim() || undefined,
+        ...(statusFilter === 'DUE' ? { outstanding: 'true' } : statusFilter === 'ALL' ? {} : { status: statusFilter }),
+      }).then(rows => { if (current) setInvoices(rows); })
+        .catch(err => { if (current) setError(err.message || 'Could not load invoices'); })
+        .finally(() => { if (current) setLoading(false); });
+    }, searchTerm ? 250 : 0);
+    return () => { current = false; clearTimeout(timer); };
+  }, [activeTenantId, client, statusFilter, searchTerm, page, revision]);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    let current = true;
+    setStudentError('');
+    setStudents([]);
+    const timer = setTimeout(() => {
+      client.getStudents({ search: studentSearch.trim() || undefined, limit: 50 })
+        .then(result => { if (current) setStudents(result.students); })
+        .catch(err => { if (current) setStudentError(err.message || 'Could not load students'); });
+    }, 200);
+    return () => { current = false; clearTimeout(timer); };
+  }, [client, studentSearch, showCreateModal]);
 
   const handleAddLineItem = () => {
     setLineItems([
@@ -90,19 +108,21 @@ export default function InvoicesDirectoryPage() {
 
   const handleCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     if (!selectedStudentId) {
-      setError('Please select a student');
+      setCreateError('Please select a student');
       return;
     }
     for (const item of lineItems) {
       if (!item.description || item.unitPrice < 0 || (item.quantity ?? 1) <= 0) {
-        setError('Please check line items: description, positive price and quantity are required');
+        setCreateError('Check the description, price and quantity for each item.');
         return;
       }
     }
 
     try {
-      setError(null);
+      setCreating(true);
+      setCreateError('');
       const res = await client.createInvoice({
         studentId: selectedStudentId,
         customerGstin: customerGstin || undefined,
@@ -119,47 +139,42 @@ export default function InvoicesDirectoryPage() {
         setDueDate('');
         setNotes('');
         setLineItems([
-          { description: 'Yoga Studio Group Class Pack (10 Classes)', sacCode: '9992', quantity: 1, unitPrice: 3500, discountAmount: 0 },
+          { description: '', sacCode: '9992', quantity: 1, unitPrice: 0, discountAmount: 0 },
         ]);
-        loadInvoices();
+        setPage(1);
+        refresh();
       }
     } catch (err: any) {
-      setError(err?.message || 'Failed to create tax invoice');
+      setCreateError(err?.message || 'Failed to create tax invoice');
+    } finally {
+      setCreating(false);
     }
   };
 
-  const filteredInvoices = invoices.filter((inv) => {
-    if (!searchTerm) return true;
-    const term = searchTerm.toLowerCase();
-    return (
-      inv.invoiceNumber.toLowerCase().includes(term) ||
-      inv.customerName.toLowerCase().includes(term) ||
-      (inv.customerPhone && inv.customerPhone.includes(term))
-    );
-  });
-
+  const filteredInvoices = invoices;
   return (
-    <div className="container mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="container mx-auto max-w-7xl py-3 sm:px-6">
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <Link href="/billing" className="text-xs text-stone-500 hover:text-emerald-700">
-              ← Back to Billing
+            <Link href={access.financials ? "/billing" : "/dashboard"} className="text-xs text-stone-500 hover:text-emerald-700">
+              ← {access.financials ? "Billing overview" : "Dashboard"}
             </Link>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-900">Tax Invoices Directory</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900">Payments & invoices</h1>
           <p className="text-sm text-stone-500">
-            GST-compliant tax invoices, place of supply calculations, and payment tracking.
+            Open the existing invoice to record money received. Full payment activates a linked membership.
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <button type="button" onClick={refresh} disabled={loading} className="rounded-lg border px-3 py-2 text-sm">Refresh</button>
           {canOperate && (
             <Button
               variant="primary"
               size="sm"
               className="bg-emerald-700 hover:bg-emerald-800 text-white"
-              onClick={() => setShowCreateModal(true)}
+              onClick={() => { setCreateError(''); setShowCreateModal(true); }}
             >
               + Create Tax Invoice
             </Button>
@@ -187,33 +202,43 @@ export default function InvoicesDirectoryPage() {
           <div className="w-full md:w-72">
             <input
               type="text"
-              placeholder="Search by invoice #, student name..."
+              aria-label="Search invoices" placeholder="Invoice number, student or phone"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => { setPage(1); setSearchTerm(e.target.value); }}
               className="w-full rounded-md border border-stone-300 px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
             />
           </div>
-          <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto">
-            {['ALL', 'ISSUED', 'PARTIALLY_PAID', 'PAID', 'VOID'].map((st) => (
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            {(['DUE', 'ALL', 'ISSUED', 'PARTIALLY_PAID', 'PAID', 'VOID'] as const).map((st) => (
               <button
                 key={st}
-                onClick={() => setStatusFilter(st)}
+                aria-pressed={statusFilter === st} onClick={() => { setPage(1); setStatusFilter(st); }}
                 className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                   statusFilter === st
                     ? 'bg-emerald-700 text-white'
                     : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                 }`}
               >
-                {st}
+                {st === 'DUE' ? 'Pending fees' : st.replaceAll('_',' ')}
               </button>
             ))}
           </div>
         </CardContent>
       </Card>
 
-      {/* Invoices Table */}
-      <Card>
-        <div className="overflow-x-auto">
+      {loading ? <p role="status">Loading invoices…</p> : !error && <Card>
+        <div className="divide-y md:hidden">
+          {!invoices.length && <p className="p-5 text-sm">No invoices match these filters.</p>}
+          {invoices.map(inv => <Link key={inv.id} href={`/billing/invoices/${inv.id}`}
+            className="block space-y-2 break-words p-4 text-sm">
+            <p className="font-semibold">{inv.customerName}</p>
+            <p className="text-xs">{inv.invoiceNumber} · {new Date(inv.issueDate).toLocaleDateString('en-IN')}</p>
+            <p>{inv.lineItems[0]?.description}</p>
+            <p>{inv.status.replaceAll('_',' ')} · {inv.currency} {inv.balanceDue.toLocaleString('en-IN')} due</p>
+            <span className="inline-block font-semibold text-emerald-700 dark:text-emerald-300">{canOperate && inv.balanceDue > 0 && !inv.gatewayReserved && ['ISSUED','PARTIALLY_PAID'].includes(inv.status) ? 'Review & collect' : 'View invoice'} →</span>
+          </Link>)}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm text-stone-600">
             <thead className="bg-stone-50 text-xs uppercase text-stone-400 border-b border-stone-200">
               <tr>
@@ -291,7 +316,7 @@ export default function InvoicesDirectoryPage() {
                     <td className="px-4 py-3 text-right">
                       <Link href={`/billing/invoices/${inv.id}`}>
                         <Button variant="outline" size="sm" className="text-xs">
-                          View & Print
+                          {canOperate && inv.balanceDue > 0 && !inv.gatewayReserved && ['ISSUED', 'PARTIALLY_PAID'].includes(inv.status) ? 'Review & collect' : 'View & download'}
                         </Button>
                       </Link>
                     </td>
@@ -301,7 +326,12 @@ export default function InvoicesDirectoryPage() {
             </tbody>
           </table>
         </div>
-      </Card>
+      </Card>}
+      {(page > 1 || invoices.length === limit) && <div className="mt-4 flex justify-center gap-4 text-sm">
+        <button disabled={loading || page === 1} onClick={() => setPage(page - 1)}>← Previous</button>
+        <span>Page {page}</span>
+        <button disabled={loading || invoices.length < limit} onClick={() => setPage(page + 1)}>Next →</button>
+      </div>}
 
       {/* Create Invoice Modal */}
       {showCreateModal && (
@@ -315,9 +345,13 @@ export default function InvoicesDirectoryPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 uppercase mb-1">
+                    Search students
+                    <input type="search" className="my-2 w-full rounded-lg border p-2" value={studentSearch}
+                      onChange={e => { setSelectedStudentId(''); setStudentSearch(e.target.value); }} placeholder="Name or phone" />
                     Student *
                   </label>
-                  <select
+                  {studentError && <p role="alert">{studentError}</p>}
+                  <select aria-label="Student"
                     value={selectedStudentId}
                     onChange={(e) => setSelectedStudentId(e.target.value)}
                     required
@@ -461,16 +495,17 @@ export default function InvoicesDirectoryPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
+              {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
+              <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-stone-200">
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowCreateModal(false)}
+                  disabled={creating} onClick={() => setShowCreateModal(false)}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" className="bg-emerald-700 text-white">
-                  Generate Tax Invoice
+                <Button type="submit" disabled={creating} variant="primary" className="bg-emerald-700 text-white">
+                  {creating ? 'Creating…' : 'Generate Tax Invoice'}
                 </Button>
               </div>
             </form>

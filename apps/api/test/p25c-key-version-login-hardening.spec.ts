@@ -217,7 +217,7 @@ describe('P25c Security Hardening: Startup Secret Guard, Encryption Key Versioni
     );
 
     // 3. Re-encrypt to v2 and confirm a v2-only CryptoService (no v1 key!) decrypts it cleanly
-    const reencryptSummary = await reencryptHealthDisclaimers(cryptoDual, { targetVersion: 2 });
+    const reencryptSummary = await reencryptHealthDisclaimers(cryptoDual, { targetVersion: 2, tenantId: org.id });
     expect(reencryptSummary.updated).toBeGreaterThanOrEqual(1);
 
     const afterDb = await prisma.studentHealthDisclaimer.findUniqueOrThrow({
@@ -311,7 +311,8 @@ describe('P25c Security Hardening: Startup Secret Guard, Encryption Key Versioni
 
     // Unrecognized fresh IP gets EMAIL_STEP_UP_REQUIRED challenge
     const unrecognizedIp = '192.0.2.77';
-    let issuedChallengeToken = '';
+    const issuedChallengeToken = 'f'.repeat(64);
+    const challengeToken = vi.spyOn(cryptoSvc, 'generateRandomToken').mockReturnValueOnce(issuedChallengeToken);
     try {
       await authService.login({ email, password }, { ip: unrecognizedIp });
       throw new Error('Expected EMAIL_STEP_UP_REQUIRED');
@@ -319,8 +320,10 @@ describe('P25c Security Hardening: Startup Secret Guard, Encryption Key Versioni
       expect(err).toBeInstanceOf(UnauthorizedException);
       const body = err.getResponse() as any;
       expect(body.code).toBe('EMAIL_STEP_UP_REQUIRED');
-      expect(typeof body.challengeToken).toBe('string');
-      issuedChallengeToken = body.challengeToken;
+      expect(body.challengeToken).toBeUndefined();
+      expect(challengeToken).toHaveBeenCalledTimes(1);
+    } finally {
+      challengeToken.mockRestore();
     }
 
     // Verify challenge token consumes it in EmailLoginChallenge and blocks replay

@@ -101,11 +101,14 @@ export class RefundsService {
       );
     }
 
+    if(payment.invoice?.academyCourseApplicationId||payment.studentMembershipId||payment.invoice?.membershipPlanId|| (payment.invoiceId&&await prisma.instituteEnrollment.count({where:{tenantId,invoiceId:payment.invoiceId}})))throw new BadRequestException('Linked course or membership refunds require an entitlement reversal workflow. Contact the finance administrator.');
     const now = new Date();
     const refundMode = (data.refundMode as PaymentMode) || payment.paymentMode;
 
     // 3. Process Refund in Transaction
     const result = await prisma.$transaction(async (tx) => {
+      const current=await tx.paymentTransaction.findFirst({where:{id:payment.id,tenantId}});
+      if(!current||Number(current.refundedAmount)!==currentRefunded||!([PaymentStatus.COMPLETED,PaymentStatus.PARTIALLY_REFUNDED] as string[]).includes(current.status))throw new BadRequestException('Payment changed. Refresh and retry.');
       const refundNumber = await this.numberingService.getNextRefundNumber(tx, tenantId, now);
 
       let creditNoteId: string | null = null;
@@ -115,7 +118,8 @@ export class RefundsService {
       if (payment.invoiceId && payment.invoice) {
         creditNoteNumber = await this.numberingService.getNextCreditNoteNumber(tx, tenantId, now);
 
-        const invoice = payment.invoice;
+        const invoice = await tx.taxInvoice.findFirst({where:{id:payment.invoiceId,tenantId}});
+        if(!invoice)throw new BadRequestException('Invoice no longer available');
         const totalInvoice = Number(invoice.totalAmount);
         const ratio = totalInvoice > 0 ? data.amount / totalInvoice : 1;
         const proportionalTax = Math.round(Number(invoice.totalTax) * ratio * 100) / 100;
@@ -146,6 +150,7 @@ export class RefundsService {
           data: {
             amountPaid: newPaid,
             balanceDue: newBalance,
+            status: newPaid<=0 ? 'ISSUED' : newBalance<=0.001 ? 'PAID' : 'PARTIALLY_PAID',
           },
         });
       }
@@ -206,7 +211,7 @@ export class RefundsService {
       });
 
       return refundRecord;
-    });
+    },{isolationLevel:'Serializable'});
 
     await this.audit.log({
       tenantId,

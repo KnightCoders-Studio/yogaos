@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import {
   prisma,
@@ -20,10 +21,11 @@ import {
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
-import { classifyBookingOutcome, resolveLiveRoomUrl } from '../students/student-tracking.util.js';
+import { classifyBookingOutcome } from '../students/student-tracking.util.js';
+import { ATTENDANCE_GRACE_MS, onlineClassIsOpen, studioCheckInIsOpen } from '../../common/security/class-pass-policy.js';
 import {
   BranchScopeContext,
-  assertBranchAllowed,
+  assertSessionAccess,
 } from '../../common/utils/branch-scope.util.js';
 
 @Injectable()
@@ -42,7 +44,8 @@ export class AttendanceService {
     bookingId: string,
     data: MarkAttendanceRequest,
     userId: string,
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
+    onlineParticipantVerified = false,
   ): Promise<AttendanceRecordDetails> {
     const booking = await prisma.booking.findFirst({
       where: { id: bookingId, tenantId },
@@ -56,7 +59,7 @@ export class AttendanceService {
       throw new NotFoundException(`Booking with ID ${bookingId} not found`);
     }
 
-    assertBranchAllowed(booking.session.branchId, branchScope);
+    assertSessionAccess(booking.session, branchScope);
 
     if (booking.session.status === 'CANCELLED') {
       throw new BadRequestException('Cannot mark attendance for a cancelled session');
@@ -64,13 +67,32 @@ export class AttendanceService {
 
     const targetStatus = data.status as BookingStatus;
     const checkInMethod = (data.checkInMethod as CheckInMethod) || CheckInMethod.FRONT_DESK_ROSTER;
-    const resolvedAttendanceMode: DeliveryMode =
-      (data.attendanceMode as DeliveryMode) ||
-      (booking.attendanceMode === DeliveryMode.ONLINE || booking.session.deliveryMode === DeliveryMode.ONLINE
-        ? DeliveryMode.ONLINE
-        : DeliveryMode.OFFLINE);
-
+    const resolvedAttendanceMode = booking.attendanceMode;
     const now = new Date();
+    if (targetStatus === 'NO_SHOW' && now.getTime() < booking.session.endTimestamp.getTime() + ATTENDANCE_GRACE_MS) {
+      throw new BadRequestException('No-shows can be finalized 15 minutes after a class ends');
+    }
+    if (data.attendanceMode && data.attendanceMode !== resolvedAttendanceMode) {
+      throw new BadRequestException('Attendance mode must match the booking');
+    }
+    if (checkInMethod === CheckInMethod.ONLINE_TOKEN && !onlineParticipantVerified) {
+      throw new BadRequestException('Online presence must be verified by the video classroom');
+    }
+    if (targetStatus === 'ATTENDED') {
+      if (booking.status === 'CANCELLED' || booking.status === 'LATE_CANCEL') {
+        throw new BadRequestException('The booking has been cancelled');
+      }
+      if (checkInMethod === CheckInMethod.MANUAL_OVERRIDE) {
+        if (now < booking.session.endTimestamp) throw new BadRequestException('Attendance corrections are for finished classes only');
+        if (!data.notes?.trim()) throw new BadRequestException('Enter a reason for the attendance correction');
+      } else if (resolvedAttendanceMode === 'ONLINE') {
+        if (!onlineParticipantVerified || !onlineClassIsOpen(booking.session, now)) {
+          throw new BadRequestException('Online check-in requires a connection during the scheduled class');
+        }
+      } else if (booking.session.deliveryMode === 'ONLINE' || !studioCheckInIsOpen(booking.session, now)) {
+        throw new BadRequestException('Studio check-in opens 15 minutes before the class and closes at class end');
+      }
+    }
     const totalSessionMinutes = Math.max(
       1,
       Math.round((booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()) / 60000)
@@ -81,18 +103,20 @@ export class AttendanceService {
       : AttendanceCompletionStatus.IN_PROGRESS;
 
     const record = await prisma.$transaction(async (tx) => {
+      const current=await tx.booking.findFirst({where:{id:booking.id,tenantId}});
+      if(!current||current.status!==booking.status||current.isPassCreditDeducted!==booking.isPassCreditDeducted)throw new BadRequestException('Booking changed. Refresh and retry.');
       // 1. Handle Pass Credit Deduction / Refund
       let creditDeducted = booking.isPassCreditDeducted;
       if (targetStatus === BookingStatus.ATTENDED) {
         if (booking.studentMembershipId && !booking.isPassCreditDeducted) {
-          await this.creditLedger.redeemCredit(
+          const redemption=await this.creditLedger.redeemCredit(
             tx,
             tenantId,
             booking.studentMembershipId,
             booking.id,
             userId
           );
-          creditDeducted = true;
+          creditDeducted = redemption.remainingCredits!==null;
         }
       } else if (targetStatus === BookingStatus.LATE_CANCEL) {
         if (booking.studentMembershipId && booking.isPassCreditDeducted) {
@@ -157,7 +181,7 @@ export class AttendanceService {
         }
         return null;
       }
-    });
+    },{isolationLevel:'Serializable'});
 
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -228,38 +252,41 @@ export class AttendanceService {
       throw new BadRequestException('Student must check in before checking out.');
     }
 
-    assertBranchAllowed(booking.session.branchId, branchScope);
+    assertSessionAccess(booking.session, branchScope);
 
     const now = new Date();
-    const attendedMinutes = Math.max(
-      1,
-      Math.round((now.getTime() - booking.attendance.checkedInAt.getTime()) / 60000)
-    );
-    const totalSessionMins = Math.max(
-      1,
-      Math.round(
-        (booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()) / 60000
-      )
-    );
-    const stayedNearEnd =
-      now.getTime() >= booking.session.endTimestamp.getTime() - 10 * 60000;
+    if (booking.attendance.checkedOutAt) throw new BadRequestException('Attendance already checked out');
+    if (booking.session.status === 'CANCELLED' || !['ATTENDED', 'BOOKED'].includes(booking.status)) {
+      throw new BadRequestException('This booking is no longer eligible for check-out');
+    }
+    const onlinePass=booking.attendance.checkInMethod===CheckInMethod.ONLINE_TOKEN;
+    if (!onlinePass && now.getTime() >= booking.session.endTimestamp.getTime() + ATTENDANCE_GRACE_MS) {
+      throw new BadRequestException('Studio check-out has closed. Ask staff to review the attendance record.');
+    }
+    const durationMs = booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime();
+    const attendedMs = onlinePass ? booking.attendance.heartbeatSeconds * 1000 : Math.max(0,
+      Math.min(now.getTime(), booking.session.endTimestamp.getTime()) -
+      Math.max(booking.attendance.checkedInAt.getTime(), booking.session.startTimestamp.getTime()));
+    const attendedMinutes = Math.floor(attendedMs / 60000);
     const completionStatus =
-      stayedNearEnd || attendedMinutes >= totalSessionMins * 0.75
+      attendedMs >= durationMs * 0.75
         ? AttendanceCompletionStatus.COMPLETED
         : AttendanceCompletionStatus.LEFT_EARLY;
 
-    const updated = await prisma.attendanceRecord.update({
-      where: { id: booking.attendance.id },
+    const result = await prisma.attendanceRecord.updateMany({
+      where: { id: booking.attendance.id, checkedOutAt: null, lastHeartbeatAt: booking.attendance.lastHeartbeatAt },
       data: {
-        checkedOutAt: now,
+        checkedOutAt: onlinePass && now > booking.session.endTimestamp ? booking.session.endTimestamp : now,
         lastHeartbeatAt: now,
         attendedMinutes,
         completionStatus,
         notes: data.notes !== undefined ? data.notes : booking.attendance.notes,
       },
-      include: {
-        checkedInByUser: { select: { fullName: true } },
-      },
+    });
+    if (!result.count) throw new ConflictException('Attendance changed. Refresh and try again.');
+    const updated = await prisma.attendanceRecord.findUniqueOrThrow({
+      where: { id: booking.attendance.id },
+      include: { checkedInByUser: { select: { fullName: true } } },
     });
 
     await this.audit.log({
@@ -314,31 +341,37 @@ export class AttendanceService {
       throw new NotFoundException(`Class session with ID ${sessionId} not found`);
     }
 
-    assertBranchAllowed(session.branchId, branchScope);
+    assertSessionAccess(session, branchScope);
 
     const now = new Date();
+    if (session.status === 'CANCELLED' || now < session.endTimestamp) {
+      throw new BadRequestException('Attendance can be finalized after the class ends');
+    }
     const totalSessionMins = Math.max(
       1,
       Math.round((session.endTimestamp.getTime() - session.startTimestamp.getTime()) / 60000)
     );
 
     let completedCount = 0;
+    let partialCount = 0;
     for (const b of session.bookings) {
       if (b.attendance && b.attendance.completionStatus === AttendanceCompletionStatus.IN_PROGRESS) {
-        const mins = Math.max(
-          totalSessionMins,
-          Math.round((now.getTime() - b.attendance.checkedInAt.getTime()) / 60000)
-        );
-        await prisma.attendanceRecord.update({
-          where: { id: b.attendance.id },
+        const minutes = b.attendance.checkInMethod === CheckInMethod.ONLINE_TOKEN
+          ? Math.min(totalSessionMins, Math.floor(b.attendance.heartbeatSeconds / 60))
+          : Math.max(0, Math.floor((session.endTimestamp.getTime() -
+              Math.max(session.startTimestamp.getTime(), b.attendance.checkedInAt.getTime())) / 60000));
+        const completed = minutes >= totalSessionMins * 0.75;
+        const updated = await prisma.attendanceRecord.updateMany({
+          where: { id: b.attendance.id, completionStatus: AttendanceCompletionStatus.IN_PROGRESS },
           data: {
             checkedOutAt: now,
             lastHeartbeatAt: now,
-            attendedMinutes: mins,
-            completionStatus: AttendanceCompletionStatus.COMPLETED,
+            attendedMinutes: minutes,
+            completionStatus: completed ? AttendanceCompletionStatus.COMPLETED : AttendanceCompletionStatus.LEFT_EARLY,
           },
         });
-        completedCount += 1;
+        if (completed) completedCount += updated.count;
+        else partialCount += updated.count;
       }
     }
 
@@ -348,7 +381,7 @@ export class AttendanceService {
       action: 'SESSION_ATTENDANCE_COMPLETED',
       resourceType: 'ClassSessionInstance',
       resourceId: sessionId,
-      details: { completedCount },
+      details: { completedCount, partialCount },
     });
 
     return { completedCount };
@@ -364,6 +397,7 @@ export class AttendanceService {
       include: {
         classType: { select: { name: true } },
         batch: { select: { name: true } },
+        organization: { select: { timezone: true } },
         branch: { select: { name: true } },
         room: { select: { name: true } },
         instructor: { select: { fullName: true } },
@@ -406,7 +440,7 @@ export class AttendanceService {
       throw new NotFoundException(`Class session with ID ${sessionId} not found`);
     }
 
-    assertBranchAllowed(session.branchId, branchScope);
+    assertSessionAccess(session, branchScope);
 
     const activeBookings = session.bookings.filter(
       (b) => b.status === BookingStatus.BOOKED || b.status === BookingStatus.ATTENDED
@@ -569,6 +603,7 @@ export class AttendanceService {
 
     return {
       sessionId: session.id,
+      timezone: session.organization.timezone,
       className: session.classType.name,
       batchName: session.batch?.name || null,
       branchName: session.branch.name,
@@ -588,8 +623,8 @@ export class AttendanceService {
         session.dropInPrice !== null && session.dropInPrice !== undefined
           ? Number(session.dropInPrice)
           : null,
-      meetingUrl: session.meetingUrl ?? null,
-      liveRoomUrl: resolveLiveRoomUrl(session.id, session.deliveryMode, session.meetingUrl),
+      meetingUrl: null,
+      liveRoomUrl: null,
       trackingSummary: {
         totalBooked: activeBookings.length + summaryMissed,
         attemptedCount: summaryAttempted,
@@ -611,33 +646,32 @@ export class AttendanceService {
   ): Promise<{ markedCount: number }> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionId, tenantId },
-      select: { branchId: true },
+      select: { branchId: true, instructorId: true, status: true, endTimestamp: true },
     });
     if (!session) {
       throw new NotFoundException(`Class session with ID ${sessionId} not found`);
     }
 
-    assertBranchAllowed(session.branchId, branchScope);
+    assertSessionAccess(session, branchScope);
 
-    const unchecked = await prisma.booking.findMany({
+    const cutoff = new Date(Date.now() - ATTENDANCE_GRACE_MS);
+    if (session.status === 'CANCELLED' || session.endTimestamp > cutoff) {
+      throw new BadRequestException('No-shows can be finalized 15 minutes after a class ends');
+    }
+    const result = await prisma.booking.updateMany({
       where: {
         tenantId,
         sessionInstanceId: sessionId,
         status: BookingStatus.BOOKED,
+        session: { status: { not: 'CANCELLED' }, endTimestamp: { lte: cutoff } },
       },
-      select: { id: true },
+      data: { status: BookingStatus.NO_SHOW },
     });
 
-    for (const b of unchecked) {
-      await this.markAttendance(
-        tenantId,
-        b.id,
-        { status: 'NO_SHOW', checkInMethod: 'FRONT_DESK_ROSTER', notes: 'Marked missed / no-show' },
-        userId,
-        branchScope
-      );
-    }
-
-    return { markedCount: unchecked.length };
+    await this.audit.log({
+      tenantId, userId, branchId: session.branchId, action: 'SESSION_NO_SHOWS_FINALIZED',
+      resourceType: 'ClassSessionInstance', resourceId: sessionId, details: { markedCount: result.count },
+    });
+    return { markedCount: result.count };
   }
 }

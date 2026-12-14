@@ -2,29 +2,31 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-} from '@nestjs/common';
-import { prisma, InvoiceStatus } from '@yogaos/database';
+} from "@nestjs/common";
+import { prisma, InvoiceStatus, type Prisma } from "@yogaos/database";
 import {
   CreateInvoiceRequest,
   TaxInvoiceDetails,
   InvoiceListQuery,
-} from '@yogaos/contracts';
-import { TaxCalculator } from './tax-calculator.js';
-import { NumberingService } from './numbering.service.js';
-import { TaxSettingsService } from './tax-settings.service.js';
-import { AuditService } from '../../common/services/audit.service.js';
+} from "@yogaos/contracts";
+import {ownedPlanWhere,unsettledPlanWhere} from '../student-plans/purchase-policy.js';
+import { TaxCalculator } from "./tax-calculator.js";
+import { NumberingService } from "./numbering.service.js";
+import { TaxSettingsService } from "./tax-settings.service.js";
+import { AuditService } from "../../common/services/audit.service.js";
+import { createInvoicePdf } from './invoice-pdf.js';
 import {
   BranchScopeContext,
   assertBranchAllowed,
   applyBranchFilter,
-} from '../../common/utils/branch-scope.util.js';
+} from "../../common/utils/branch-scope.util.js";
 
 @Injectable()
 export class InvoicesService {
   constructor(
     private readonly numberingService: NumberingService,
     private readonly taxSettingsService: TaxSettingsService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
   ) {}
 
   async createInvoice(
@@ -32,7 +34,7 @@ export class InvoicesService {
     data: CreateInvoiceRequest,
     userId: string,
     branchScope?: BranchScopeContext,
-    academyCourseApplicationId?: string
+    academyCourseApplicationId?: string,
   ): Promise<TaxInvoiceDetails> {
     const student = await prisma.student.findFirst({
       where: { id: data.studentId, tenantId, deletedAt: null },
@@ -40,7 +42,9 @@ export class InvoicesService {
     });
 
     if (!student) {
-      throw new NotFoundException(`Student with ID ${data.studentId} not found`);
+      throw new NotFoundException(
+        `Student with ID ${data.studentId} not found`,
+      );
     }
 
     let branch = null;
@@ -49,26 +53,77 @@ export class InvoicesService {
         where: { id: data.branchId, tenantId, deletedAt: null },
       });
       if (!branch) {
-        throw new NotFoundException(`Branch with ID ${data.branchId} not found`);
+        throw new NotFoundException(
+          `Branch with ID ${data.branchId} not found`,
+        );
       }
     } else if (student.homeBranch) {
       branch = student.homeBranch;
     }
 
+    assertBranchAllowed(student.homeBranchId, branchScope);
     assertBranchAllowed(branch?.id || null, branchScope);
 
     if (data.studentMembershipId) {
       const membership = await prisma.studentMembership.findFirst({
-        where: { id: data.studentMembershipId, tenantId, deletedAt: null },
+        where: {
+          id: data.studentMembershipId,
+          tenantId,
+          studentId: student.id,
+          deletedAt: null,
+        },
       });
       if (!membership) {
-        throw new NotFoundException(`Student membership with ID ${data.studentMembershipId} not found`);
+        throw new NotFoundException(
+          `Student membership with ID ${data.studentMembershipId} not found`,
+        );
       }
     }
 
+    const membershipTerms = async (db: Prisma.TransactionClient) => {
+      if (!data.membershipPlanId) return undefined;
+      const plan = await db.membershipPlan.findFirst({
+        where: {
+          id: data.membershipPlanId,
+          tenantId,
+          isActive: true,
+          deletedAt: null,
+        },
+      });
+      if (!plan) throw new BadRequestException("Membership plan unavailable");
+      if (plan.planType !== "COURSE_PACKAGE" && plan.planType !== "TIME_UNLIMITED") throw new BadRequestException("Legacy class-credit plans are no longer sold. Choose a time-based membership.");
+      if (
+        plan.homeBranchId &&
+        !plan.isMultiBranchValid &&
+        plan.homeBranchId !== student.homeBranchId
+      )
+        throw new BadRequestException("Membership plan branch mismatch");
+      if (data.studentMembershipId)
+        throw new BadRequestException(
+          "Use a new plan invoice or an existing membership invoice, not both",
+        );
+      const quoted = data.lineItems.reduce((total, line) => total + (line.quantity ?? 1) * line.unitPrice, 0);
+      if (Math.abs(quoted - Number(plan.price)) > 0.001)
+        throw new BadRequestException(
+          "Plan invoice price must match configured plan",
+        );
+      return {
+        name: plan.name,
+        planType: plan.planType,
+        validityDays: plan.validityDays,
+        price: plan.price.toString(),
+        batchId: plan.batchId,
+        autoEnrollClasses: plan.autoEnrollClasses,
+        isMultiBranchValid: plan.isMultiBranchValid,
+        homeBranchId: plan.homeBranchId ?? student.homeBranchId ?? null,
+        creditCount: plan.creditCount,
+        attendanceMode: plan.attendanceMode,
+      };
+    };
     const taxSettings = await this.taxSettingsService.getTaxSettings(tenantId);
 
-    const supplierStateCode = branch?.stateCode || taxSettings.supplierStateCode || 'DL';
+    const supplierStateCode =
+      branch?.stateCode || taxSettings.supplierStateCode || "DL";
     const customerStateCode = (
       data.customerStateCode ||
       student.billingStateCode ||
@@ -88,6 +143,19 @@ export class InvoicesService {
     const now = new Date();
 
     const invoice = await prisma.$transaction(async (tx) => {
+      const membershipTermsSnapshot = await membershipTerms(tx);
+      if(data.membershipPlanId){
+        const scope={tenantId,studentId:student.id,membershipPlanId:data.membershipPlanId};
+        if(await tx.studentMembership.findFirst({where:{...scope,...ownedPlanWhere(now)}}))throw new BadRequestException('This package is already owned. Renew after expiry.');
+        if(await tx.taxInvoice.findFirst({where:{AND:[scope,unsettledPlanWhere()]}}))throw new BadRequestException('An invoice already exists for this package. Use the existing invoice or contact the studio.');
+      }
+      if (academyCourseApplicationId) {
+        const admission = await tx.courseApplication.findFirst({
+          where: { id: academyCourseApplicationId, tenantId, studentId: student.id, status: 'APPROVED' },
+          select: { id: true },
+        });
+        if (!admission) throw new BadRequestException('Admission changed. Refresh and review the application.');
+      }
       const { invoiceNumber, fiscalYear, sequenceNumber } =
         await this.numberingService.getNextInvoiceNumber(tx, tenantId, now);
 
@@ -98,6 +166,7 @@ export class InvoicesService {
           studentId: student.id,
           studentMembershipId: data.studentMembershipId || null,
           membershipPlanId: data.membershipPlanId || null,
+          membershipTermsSnapshot,
           academyCourseApplicationId,
           invoiceNumber,
           fiscalYear,
@@ -105,7 +174,7 @@ export class InvoicesService {
           status: InvoiceStatus.ISSUED,
           issueDate: now,
           dueDate: data.dueDate ? new Date(data.dueDate) : null,
-          currency: 'INR',
+          currency: "INR",
           subtotal: calculation.subtotal,
           discountAmount: calculation.discountAmount,
           taxableAmount: calculation.taxableAmount,
@@ -117,7 +186,7 @@ export class InvoicesService {
           amountPaid: 0.0,
           balanceDue: calculation.totalAmount,
           supplierGstin: taxSettings.gstin || null,
-          supplierLegalName: taxSettings.legalEntityName || 'Yoga Studio',
+          supplierLegalName: taxSettings.legalEntityName || "Yoga Studio",
           supplierStateCode,
           supplierAddress: (taxSettings.billingAddress as any) ?? undefined,
           customerName: student.fullName,
@@ -147,19 +216,21 @@ export class InvoicesService {
         include: {
           lineItems: true,
           branch: { select: { name: true } },
-          student: { select: { fullName: true, mobilePhone: true, email: true } },
+          student: {
+            select: { fullName: true, mobilePhone: true, email: true },
+          },
         },
       });
 
       return created;
-    });
+    }, {isolationLevel:"Serializable"});
 
     await this.audit.log({
       tenantId,
       branchId: invoice.branchId ?? undefined,
       userId,
-      action: 'INVOICE_ISSUED',
-      resourceType: 'TaxInvoice',
+      action: "INVOICE_ISSUED",
+      resourceType: "TaxInvoice",
       resourceId: invoice.id,
       details: {
         invoiceNumber: invoice.invoiceNumber,
@@ -177,18 +248,21 @@ export class InvoicesService {
   async getInvoices(
     tenantId: string,
     query: InvoiceListQuery = {},
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
   ): Promise<TaxInvoiceDetails[]> {
     const where: any = {
       tenantId,
-      ...applyBranchFilter('branchId', query.branchId, branchScope),
+      ...applyBranchFilter("branchId", query.branchId, branchScope),
     };
 
     if (query.studentId) {
       where.studentId = query.studentId;
     }
 
-    if (query.status) {
+    if (query.outstanding === 'true') {
+      where.status = { in: [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID] };
+      where.balanceDue = { gt: 0 };
+    } else if (query.status) {
       where.status = query.status;
     }
 
@@ -202,8 +276,9 @@ export class InvoicesService {
 
     if (query.search) {
       where.OR = [
-        { invoiceNumber: { contains: query.search, mode: 'insensitive' } },
-        { customerName: { contains: query.search, mode: 'insensitive' } },
+        { invoiceNumber: { contains: query.search, mode: "insensitive" } },
+        { customerName: { contains: query.search, mode: "insensitive" } },
+        { customerPhone: { contains: query.search } },
       ];
     }
 
@@ -217,7 +292,7 @@ export class InvoicesService {
         branch: { select: { name: true } },
         student: { select: { fullName: true, mobilePhone: true, email: true } },
       },
-      orderBy: { issueDate: 'desc' },
+      orderBy: [{ issueDate: "desc" }, { id: "desc" }],
       skip: (page - 1) * limit,
       take: limit,
     });
@@ -228,11 +303,14 @@ export class InvoicesService {
   async getInvoice(
     tenantId: string,
     id: string,
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
   ): Promise<TaxInvoiceDetails> {
     const invoice = await prisma.taxInvoice.findFirst({
       where: { id, tenantId },
       include: {
+        academyCourseApplication: { select: {
+          id: true, status: true, offering: { select: { course: { select: { kind: true } } } },
+        } },
         lineItems: true,
         branch: { select: { name: true } },
         student: { select: { fullName: true, mobilePhone: true, email: true } },
@@ -248,12 +326,22 @@ export class InvoicesService {
     return this.mapToDto(invoice);
   }
 
+  async getInvoicePdf(tenantId: string, id: string, branchScope?: BranchScopeContext) {
+    const invoice = await this.getInvoice(tenantId, id, branchScope);
+    const payments = await prisma.paymentTransaction.findMany({
+      where: { tenantId, invoiceId: id, status: 'COMPLETED' },
+      select: { receiptNumber: true, paidAt: true, amount: true, paymentMode: true, utrReference: true },
+      orderBy: { paidAt: 'asc' },
+    });
+    return { invoice, pdf: await createInvoicePdf(invoice, payments) };
+  }
+
   async voidInvoice(
     tenantId: string,
     id: string,
     reason: string,
     userId: string,
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
   ): Promise<TaxInvoiceDetails> {
     const existing = await prisma.taxInvoice.findFirst({
       where: { id, tenantId },
@@ -270,21 +358,24 @@ export class InvoicesService {
 
     assertBranchAllowed(existing.branchId, branchScope);
 
+    if (existing.razorpayKeyId) throw new BadRequestException("Razorpay checkout requires reconciliation before voiding");
     if (existing.status === InvoiceStatus.VOID) {
       return this.mapToDto(existing);
     }
 
     if (Number(existing.amountPaid) > 0) {
       throw new BadRequestException(
-        'Cannot void an invoice with recorded payments. Issue a refund or credit note instead.'
+        "Cannot void an invoice with recorded payments. Issue a refund or credit note instead.",
       );
     }
 
     const updated = await prisma.taxInvoice.update({
-      where: { id },
+      where: { id, razorpayKeyId:null, amountPaid:existing.amountPaid, status:existing.status },
       data: {
         status: InvoiceStatus.VOID,
-        notes: existing.notes ? `${existing.notes}\n[VOID]: ${reason}` : `[VOID]: ${reason}`,
+        notes: existing.notes
+          ? `${existing.notes}\n[VOID]: ${reason}`
+          : `[VOID]: ${reason}`,
       },
       include: {
         lineItems: true,
@@ -297,8 +388,8 @@ export class InvoicesService {
       tenantId,
       branchId: existing.branchId ?? undefined,
       userId,
-      action: 'INVOICE_VOIDED',
-      resourceType: 'TaxInvoice',
+      action: "INVOICE_VOIDED",
+      resourceType: "TaxInvoice",
       resourceId: id,
       details: {
         invoiceNumber: existing.invoiceNumber,
@@ -321,6 +412,12 @@ export class InvoicesService {
       studentEmail: inv.student?.email || inv.customerEmail,
       studentMembershipId: inv.studentMembershipId,
       membershipPlanId: inv.membershipPlanId ?? null,
+      gatewayReserved: !!inv.razorpayKeyId,
+      admission: inv.academyCourseApplication ? {
+        id: inv.academyCourseApplication.id,
+        status: inv.academyCourseApplication.status,
+        kind: inv.academyCourseApplication.offering.course.kind,
+      } : null,
       invoiceNumber: inv.invoiceNumber,
       fiscalYear: inv.fiscalYear,
       sequenceNumber: inv.sequenceNumber,

@@ -216,9 +216,7 @@ export class RenewalsService {
         : targetPlan.planType === 'SINGLE_DROP_IN'
         ? targetPlan.creditCount || 1
         : targetPlan.creditCount;
-    const autoEnrollSnapshot = Boolean(
-      targetPlan.autoEnrollClasses || targetPlan.planType === 'COURSE_PACKAGE'
-    );
+    const autoEnrollSnapshot = Boolean(targetPlan.batchId && targetPlan.autoEnrollClasses);
 
     const price =
       data.customPrice !== undefined
@@ -242,6 +240,7 @@ export class RenewalsService {
           membershipPlanId: targetPlan.id,
           homeBranchId: existing.homeBranchId,
           batchIdSnapshot: targetPlan.batchId ?? null,
+          attendanceModeSnapshot: targetPlan.attendanceMode,
           autoEnrollSnapshot,
           planNameSnapshot: targetPlan.name,
           planTypeSnapshot: targetPlan.planType,

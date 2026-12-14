@@ -63,7 +63,7 @@ export const OrganizationTaxSettingsSchema = z.object({
     .regex(/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/, 'Invalid Indian 10-character PAN format')
     .optional()
     .nullable(),
-  defaultTaxRatePercent: z.coerce.number().min(0).max(100).default(18.0),
+  defaultTaxRatePercent: z.coerce.number<number>().min(0).max(100).default(18.0),
   defaultSacCode: z.string().trim().default('9992'),
   supplierStateCode: z.string().trim().length(2, 'State code must be 2 characters (e.g. DL, 29)').default('DL'),
   billingAddress: z.any().optional().nullable(),
@@ -71,7 +71,12 @@ export const OrganizationTaxSettingsSchema = z.object({
 
 export type OrganizationTaxSettings = z.infer<typeof OrganizationTaxSettingsSchema>;
 
-export const UpdateOrganizationTaxSettingsSchema = OrganizationTaxSettingsSchema.partial();
+export const UpdateOrganizationTaxSettingsSchema = OrganizationTaxSettingsSchema.partial().extend({
+  isGstRegistered: OrganizationTaxSettingsSchema.shape.isGstRegistered.unwrap().optional(),
+  defaultTaxRatePercent: OrganizationTaxSettingsSchema.shape.defaultTaxRatePercent.unwrap().optional(),
+  defaultSacCode: OrganizationTaxSettingsSchema.shape.defaultSacCode.unwrap().optional(),
+  supplierStateCode: OrganizationTaxSettingsSchema.shape.supplierStateCode.unwrap().optional(),
+});
 export type UpdateOrganizationTaxSettingsRequest = z.input<typeof UpdateOrganizationTaxSettingsSchema>;
 
 // ----------------------------------------------------------------------------
@@ -80,10 +85,10 @@ export type UpdateOrganizationTaxSettingsRequest = z.input<typeof UpdateOrganiza
 export const CreateInvoiceLineItemSchema = z.object({
   description: z.string().trim().min(1, 'Description is required').max(255),
   sacCode: z.string().trim().default('9992'),
-  quantity: z.coerce.number().int().min(1).default(1),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
-  discountAmount: z.coerce.number().min(0).default(0),
-  taxRatePercent: z.coerce.number().min(0).max(100).optional(),
+  quantity: z.coerce.number<number>().int().min(1).default(1),
+  unitPrice: z.coerce.number<number>().min(0, 'Unit price cannot be negative'),
+  discountAmount: z.coerce.number<number>().min(0).default(0),
+  taxRatePercent: z.coerce.number<number>().min(0).max(100).optional(),
 });
 
 export type CreateInvoiceLineItem = z.input<typeof CreateInvoiceLineItemSchema>;
@@ -117,7 +122,7 @@ export const CreateInvoiceSchema = z.object({
   dueDate: z.string().optional().nullable(),
   customerGstin: z.string().trim().optional().nullable(),
   customerStateCode: z.string().trim().max(2).optional().nullable(),
-  discountAmount: z.coerce.number().min(0).default(0),
+  discountAmount: z.coerce.number<number>().min(0).default(0),
   notes: z.string().trim().max(500).optional().nullable(),
   lineItems: z.array(CreateInvoiceLineItemSchema).min(1, 'At least one line item is required'),
 });
@@ -135,6 +140,8 @@ export const TaxInvoiceDetailsSchema = z.object({
   studentEmail: z.string().nullable().optional(),
   studentMembershipId: z.string().nullable().optional(),
   membershipPlanId: z.string().nullable().optional(),
+  admission: z.object({ id: z.string(), status: z.string(), kind: z.string() }).nullable().optional(),
+  gatewayReserved: z.boolean().optional(),
   invoiceNumber: z.string(),
   fiscalYear: z.string(),
   sequenceNumber: z.number(),
@@ -171,14 +178,15 @@ export const TaxInvoiceDetailsSchema = z.object({
 export type TaxInvoiceDetails = z.infer<typeof TaxInvoiceDetailsSchema>;
 
 export const InvoiceListQuerySchema = z.object({
+  outstanding: z.enum(['true', 'false']).optional(),
   studentId: z.string().uuid().optional(),
   branchId: z.string().uuid().optional(),
   status: InvoiceStatusEnum.optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
   search: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type InvoiceListQuery = z.input<typeof InvoiceListQuerySchema>;
@@ -191,7 +199,7 @@ export const RecordPaymentSchema = z.object({
   invoiceId: z.string().uuid().optional().nullable(),
   studentMembershipId: z.string().uuid().optional().nullable(),
   branchId: z.string().uuid().optional().nullable(),
-  amount: z.coerce.number().positive('Payment amount must be greater than zero'),
+  amount: z.coerce.number<number>().positive('Payment amount must be greater than zero'),
   paymentMode: PaymentModeEnum,
   utrReference: z.string().trim().max(100).optional().nullable(),
   notes: z.string().trim().max(500).optional().nullable(),
@@ -238,8 +246,8 @@ export const PaymentListQuerySchema = z.object({
   invoiceId: z.string().uuid().optional(),
   paymentMode: PaymentModeEnum.optional(),
   status: PaymentStatusEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type PaymentListQuery = z.input<typeof PaymentListQuerySchema>;
@@ -249,7 +257,7 @@ export type PaymentListQuery = z.input<typeof PaymentListQuerySchema>;
 // ----------------------------------------------------------------------------
 export const ProcessRefundSchema = z.object({
   paymentTransactionId: z.string().uuid('Valid payment ID is required'),
-  amount: z.coerce.number().positive('Refund amount must be greater than zero'),
+  amount: z.coerce.number<number>().positive('Refund amount must be greater than zero'),
   reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(255),
   refundMode: PaymentModeEnum.optional().nullable(),
   utrReference: z.string().trim().max(100).optional().nullable(),
@@ -288,8 +296,8 @@ export const RefundListQuerySchema = z.object({
   studentId: z.string().uuid().optional(),
   branchId: z.string().uuid().optional(),
   paymentTransactionId: z.string().uuid().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type RefundListQuery = z.input<typeof RefundListQuerySchema>;

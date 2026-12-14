@@ -11,6 +11,7 @@ import {
   BookingDetails,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {
   BranchScopeContext,
   assertBranchAllowed,
@@ -45,8 +46,8 @@ export class WaitlistService {
       throw new NotFoundException(`Class session with ID ${data.sessionInstanceId} not found`);
     }
     assertBranchAllowed(session.branchId, branchScope);
-    if (session.status === 'CANCELLED' || session.status === 'COMPLETED') {
-      throw new BadRequestException(`Cannot join waitlist for ${session.status.toLowerCase()} session`);
+    if (session.status !== 'SCHEDULED' || session.startTimestamp <= new Date()) {
+      throw new BadRequestException('Waitlist is available before a scheduled class starts');
     }
 
     // 3. Check if already has active booking
@@ -81,7 +82,12 @@ export class WaitlistService {
     }
 
     // 5. Transactionally compute FIFO rank and insert
-    const entry = await prisma.$transaction(async (tx) => {
+    const entry = await serializableTransaction(async (tx) => {
+      const stillWaiting = await tx.waitlistEntry.findFirst({
+        where: { tenantId, sessionInstanceId: data.sessionInstanceId, studentId: data.studentId, status: WaitlistStatus.WAITING },
+        select: { id: true },
+      });
+      if (stillWaiting) throw new ConflictException('Student is already on the active waitlist for this session');
       const maxRankAgg = await tx.waitlistEntry.aggregate({
         where: {
           tenantId,
@@ -227,7 +233,15 @@ export class WaitlistService {
     }
 
     // Transactionally verify capacity and promote
-    const booking = await prisma.$transaction(async (tx) => {
+    const booking = await serializableTransaction(async (tx) => {
+      const session = await tx.classSessionInstance.findFirst({
+        where: { id: entry.sessionInstanceId, tenantId, status: 'SCHEDULED', startTimestamp: { gt: new Date() } },
+        select: { capacity: true },
+      });
+      if (!session) throw new BadRequestException('The scheduled class is no longer open for promotion');
+      if (entry.student.status !== 'ACTIVE' || entry.student.deletedAt) {
+        throw new BadRequestException('The student is no longer eligible for this class');
+      }
       const activeBookingsCount = await tx.booking.count({
         where: {
           tenantId,
@@ -236,9 +250,9 @@ export class WaitlistService {
         },
       });
 
-      if (activeBookingsCount >= entry.session.capacity) {
+      if (activeBookingsCount >= session.capacity) {
         throw new ConflictException(
-          `Cannot promote waitlist: Session is at full capacity (${activeBookingsCount}/${entry.session.capacity}).`
+          `Cannot promote waitlist: Session is at full capacity (${activeBookingsCount}/${session.capacity}).`
         );
       }
 
@@ -298,13 +312,14 @@ export class WaitlistService {
         },
       });
 
-      await tx.waitlistEntry.update({
-        where: { id: entry.id },
+      const promoted = await tx.waitlistEntry.updateMany({
+        where: { id: entry.id, tenantId, status: WaitlistStatus.WAITING },
         data: {
           status: WaitlistStatus.PROMOTED,
           promotedToBookingId: createdBooking.id,
         },
       });
+      if (!promoted.count) throw new ConflictException('The waitlist entry changed. Refresh and retry.');
 
       return createdBooking;
     });

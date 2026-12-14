@@ -150,7 +150,8 @@ export class MediaService {
     const mediaType = data.mediaType as MediaType;
     this.validateMediaFile(mediaType, data.mimeType, data.fileSize);
 
-    const assetTenantId = data.isSharedReference ? null : tenantId;
+    if(!tenantId||data.isSharedReference)throw new ForbiddenException('Tenant media only; shared platform assets are read-only');
+    const assetTenantId = tenantId;
 
     const media = await prisma.mediaAsset.create({
       data: {
@@ -201,7 +202,7 @@ export class MediaService {
     const existing = await this.getMedia(tenantId, id);
 
     // If tenant-scoped, ensure caller belongs to the owning tenant
-    if (existing.tenantId && existing.tenantId !== tenantId) {
+    if (!tenantId || existing.tenantId !== tenantId) {
       throw new ForbiddenException('Access denied: cannot update media from another organization');
     }
 
@@ -238,7 +239,7 @@ export class MediaService {
   ) {
     const existing = await this.getMedia(tenantId, id);
 
-    if (existing.tenantId && existing.tenantId !== tenantId) {
+    if (!tenantId || existing.tenantId !== tenantId) {
       throw new ForbiddenException('Access denied: cannot replace media from another organization');
     }
 
@@ -277,7 +278,7 @@ export class MediaService {
   async archiveMedia(tenantId: string | null, id: string, userId: string) {
     const existing = await this.getMedia(tenantId, id);
 
-    if (existing.tenantId && existing.tenantId !== tenantId) {
+    if (!tenantId || existing.tenantId !== tenantId) {
       throw new ForbiddenException('Access denied: cannot archive media from another organization');
     }
 
