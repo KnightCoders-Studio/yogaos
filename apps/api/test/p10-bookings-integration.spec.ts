@@ -459,7 +459,7 @@ describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)
       ).rejects.toThrow(ConflictException);
     });
 
-    it('should automatically promote top waitlisted student when an enrolled student cancels (FR-BKG-03)', async () => {
+    it('releases the seat on cancellation and lets staff confirm the queued student', async () => {
       // Find Student 1's booking
       const b1 = await prisma.booking.findFirst({
         where: {
@@ -482,7 +482,11 @@ describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)
       expect(cancelled.status).toBe(BookingStatus.CANCELLED);
       expect(cancelled.cancellationReason).toBe('Travel clash');
 
-      // Verify waitlist entry was automatically promoted
+      const waiting = await prisma.waitlistEntry.findUnique({ where: { id: waitlistEntry1Id } });
+      expect(waiting?.status).toBe(WaitlistStatus.WAITING);
+      expect(waiting?.promotedToBookingId).toBeNull();
+      await waitlistService.promoteWaitlistEntry(tenantA, waitlistEntry1Id, userStaffA);
+
       const updatedWaitlist = await prisma.waitlistEntry.findUnique({
         where: { id: waitlistEntry1Id },
       });

@@ -57,16 +57,16 @@ export const CreateAsanaSchema = z.object({
   instructions: z.string().trim().max(5000).optional(),
   alignmentCues: z.string().trim().max(3000).optional(),
   category: AsanaCategoryEnum,
-  difficulty: AsanaDifficultyEnum.default('BEGINNER').optional(),
-  status: AsanaStatusEnum.default('PUBLISHED').optional(),
-  anatomicalFocus: z.array(z.string().trim()).default([]).optional(),
-  benefits: z.array(z.string().trim()).default([]).optional(),
-  contraindications: z.array(z.string().trim()).default([]).optional(),
+  difficulty: AsanaDifficultyEnum.optional(),
+  status: AsanaStatusEnum.optional(),
+  anatomicalFocus: z.array(z.string().trim()).optional(),
+  benefits: z.array(z.string().trim()).optional(),
+  contraindications: z.array(z.string().trim()).optional(),
   cautions: z.string().trim().max(2000).optional(),
-  prepPoses: z.array(z.string().trim()).default([]).optional(),
-  followUpPoses: z.array(z.string().trim()).default([]).optional(),
-  variations: z.array(z.string().trim()).default([]).optional(),
-  tags: z.array(z.string().trim()).default([]).optional(),
+  prepPoses: z.array(z.string().trim()).optional(),
+  followUpPoses: z.array(z.string().trim()).optional(),
+  variations: z.array(z.string().trim()).optional(),
+  tags: z.array(z.string().trim()).optional(),
   primaryMediaId: z.string().uuid().optional(),
 });
 export type CreateAsanaInput = z.infer<typeof CreateAsanaSchema>;
@@ -79,10 +79,10 @@ export const AsanaListQuerySchema = z.object({
   category: AsanaCategoryEnum.optional(),
   difficulty: AsanaDifficultyEnum.optional(),
   status: AsanaStatusEnum.optional(),
-  includeShared: z.coerce.boolean().default(true).optional(),
-  onlyCustom: z.coerce.boolean().default(false).optional(),
-  page: z.coerce.number().int().min(1).default(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
+  includeShared: z.coerce.boolean<boolean>().default(true).optional(),
+  onlyCustom: z.coerce.boolean<boolean>().default(false).optional(),
+  page: z.coerce.number<number>().int().min(1).default(1).optional(),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
 });
 export type AsanaListQuery = z.infer<typeof AsanaListQuerySchema>;
 
@@ -107,7 +107,7 @@ export const CreateMediaAssetSchema = z.object({
   storageKey: z.string().min(1).max(512),
   durationSeconds: z.number().int().min(0).optional(),
   sha256Hash: z.string().max(64).optional(),
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
   isSharedReference: z.boolean().default(false).optional(),
 });
 export type CreateMediaAssetInput = z.infer<typeof CreateMediaAssetSchema>;
@@ -134,10 +134,10 @@ export const MediaListQuerySchema = z.object({
   search: z.string().optional(),
   mediaType: MediaTypeEnum.optional(),
   mediaStatus: MediaStatusEnum.optional(),
-  includeArchived: z.coerce.boolean().default(false).optional(),
-  includeShared: z.coerce.boolean().default(true).optional(),
-  page: z.coerce.number().int().min(1).default(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
+  includeArchived: z.coerce.boolean<boolean>().default(false).optional(),
+  includeShared: z.coerce.boolean<boolean>().default(true).optional(),
+  page: z.coerce.number<number>().int().min(1).default(1).optional(),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
 });
 export type MediaListQuery = z.infer<typeof MediaListQuerySchema>;
 

@@ -20,6 +20,7 @@ out/
 .env.development.local
 .env.test.local
 .env.production.local
+infrastructure/vps/.env.production
 !.env.example
 
 # Docker / Database volumes
@@ -54,3 +55,5 @@ coverage/
 # Prisma generated artifacts
 generated/
 uploads/
+backups/
+infrastructure/vps/livekit.yaml

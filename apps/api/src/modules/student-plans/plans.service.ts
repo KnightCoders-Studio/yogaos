@@ -9,6 +9,7 @@ import {
   UpdateMembershipPlanRequest,
   MembershipPlanDetails,
   MembershipPlanListQuery,
+  classAttendanceModes,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import {
@@ -26,6 +27,7 @@ const PLAN_BATCH_INCLUDE = {
   batch: {
     select: {
       name: true,
+      deliveryMode: true,
       daysOfWeek: true,
       startTime: true,
       endTime: true,
@@ -45,6 +47,7 @@ export class PlansService {
     userId: string,
     branchScope?: BranchScopeContext
   ): Promise<MembershipPlanDetails> {
+    if (data.planType !== 'COURSE_PACKAGE' && data.planType !== 'TIME_UNLIMITED') throw new BadRequestException('New plans must be time-based memberships or fixed-batch packages');
     assertBranchAllowed(data.homeBranchId ?? null, branchScope, false);
     if (data.homeBranchId) {
       const branch = await prisma.branch.findFirst({
@@ -55,6 +58,8 @@ export class PlansService {
       }
     }
 
+    let homeBranchId = data.homeBranchId ?? null;
+    let attendanceMode = data.attendanceMode ?? null;
     if (data.batchId) {
       const batch = await prisma.classBatch.findFirst({
         where: { id: data.batchId, tenantId, deletedAt: null },
@@ -63,6 +68,19 @@ export class PlansService {
         throw new NotFoundException(`Class batch with ID ${data.batchId} not found`);
       }
       assertBranchAllowed(batch.branchId, branchScope);
+      if (attendanceMode && !classAttendanceModes(batch.deliveryMode, attendanceMode).length) {
+        throw new BadRequestException('Attendance mode must match the selected batch');
+      }
+      if (!attendanceMode && batch.deliveryMode !== 'HYBRID') attendanceMode = batch.deliveryMode;
+      if (data.planType === 'TIME_UNLIMITED') {
+        throw new BadRequestException('Studio-wide memberships cannot be linked to a fixed batch');
+      }
+      if (data.isMultiBranchValid === false) {
+        if (homeBranchId && homeBranchId !== batch.branchId) {
+          throw new BadRequestException('Membership branch must match the assigned batch');
+        }
+        homeBranchId = batch.branchId;
+      }
     }
 
     if (data.planType === 'COURSE_PACKAGE' && !data.batchId) {
@@ -76,8 +94,7 @@ export class PlansService {
         ? data.creditCount || 1
         : data.creditCount;
 
-    const autoEnrollClasses =
-      data.planType === 'COURSE_PACKAGE' ? true : Boolean(data.autoEnrollClasses);
+    const autoEnrollClasses = Boolean(data.batchId && (data.autoEnrollClasses ?? data.planType === 'COURSE_PACKAGE'));
 
     const plan = await prisma.membershipPlan.create({
       data: {
@@ -85,6 +102,7 @@ export class PlansService {
         name: data.name,
         description: data.description ?? null,
         planType: data.planType as PlanType,
+        attendanceMode,
         price: data.price,
         taxRatePercent: data.taxRatePercent ?? 18.0,
         sacCode: data.sacCode ?? '9992',
@@ -93,7 +111,7 @@ export class PlansService {
         maxFreezesAllowed: data.maxFreezesAllowed ?? 0,
         maxFreezeDays: data.maxFreezeDays ?? 0,
         isMultiBranchValid: data.isMultiBranchValid ?? true,
-        homeBranchId: data.homeBranchId ?? null,
+        homeBranchId,
         batchId: data.batchId ?? null,
         autoEnrollClasses,
         yogaStyle: data.yogaStyle?.trim() || null,
@@ -150,14 +168,34 @@ export class PlansService {
       }
     }
 
-    if (data.batchId) {
+    const batchId = data.batchId === undefined ? existing.batchId : data.batchId;
+    const multiBranch = data.isMultiBranchValid ?? existing.isMultiBranchValid;
+    let homeBranchId = data.homeBranchId === undefined ? existing.homeBranchId : data.homeBranchId;
+    let attendanceMode = data.attendanceMode === undefined ? existing.attendanceMode : data.attendanceMode;
+    if (existing.planType === 'COURSE_PACKAGE' && !batchId) {
+      throw new BadRequestException('Fixed-batch memberships must have an assigned batch');
+    }
+    if (existing.planType === 'TIME_UNLIMITED' && data.batchId) {
+      throw new BadRequestException('Studio-wide memberships cannot be linked to a fixed batch');
+    }
+    if (batchId && (data.batchId !== undefined || existing.planType === 'COURSE_PACKAGE')) {
       const batch = await prisma.classBatch.findFirst({
-        where: { id: data.batchId, tenantId, deletedAt: null },
+        where: { id: batchId, tenantId, deletedAt: null },
       });
       if (!batch) {
         throw new NotFoundException(`Class batch with ID ${data.batchId} not found`);
       }
       assertBranchAllowed(batch.branchId, branchScope);
+      if (attendanceMode && !classAttendanceModes(batch.deliveryMode, attendanceMode).length) {
+        throw new BadRequestException('Attendance mode must match the selected batch');
+      }
+      if (!attendanceMode && batch.deliveryMode !== 'HYBRID') attendanceMode = batch.deliveryMode;
+      if (!multiBranch) {
+        if (homeBranchId && homeBranchId !== batch.branchId) {
+          throw new BadRequestException('Membership branch must match the assigned batch');
+        }
+        homeBranchId = batch.branchId;
+      }
     }
 
     const updated = await prisma.membershipPlan.update({
@@ -178,14 +216,10 @@ export class PlansService {
         maxFreezesAllowed: data.maxFreezesAllowed !== undefined ? data.maxFreezesAllowed : undefined,
         maxFreezeDays: data.maxFreezeDays !== undefined ? data.maxFreezeDays : undefined,
         isMultiBranchValid: data.isMultiBranchValid !== undefined ? data.isMultiBranchValid : undefined,
-        homeBranchId: data.homeBranchId !== undefined ? data.homeBranchId : undefined,
+        homeBranchId,
+        attendanceMode,
         batchId: data.batchId !== undefined ? data.batchId : undefined,
-        autoEnrollClasses:
-          existing.planType === 'COURSE_PACKAGE'
-            ? data.autoEnrollClasses ?? true
-            : data.autoEnrollClasses !== undefined
-            ? data.autoEnrollClasses
-            : undefined,
+        autoEnrollClasses: batchId ? data.autoEnrollClasses : false,
         yogaStyle: data.yogaStyle !== undefined ? (data.yogaStyle?.trim() || null) : undefined,
         imageUrl: data.imageUrl !== undefined ? (data.imageUrl?.trim() || null) : undefined,
         includedYogaTopics:

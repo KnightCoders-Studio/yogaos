@@ -10,4 +10,9 @@ describe('Institute payload validation',()=>{
  it('rejects mutable ownership of enrollment',()=>expect(()=>validateInstituteInput(instituteResources.enrollments!,{studentId:'student2'},enrollment)).toThrow());
  it('accepts a valid partial update',()=>expect(validateInstituteInput(instituteResources.enrollments!,{attendancePercent:90},enrollment).attendancePercent).toBe(90));
  it('rejects invalid URLs, dates and enum values',()=>{expect(()=>validateInstituteInput(instituteResources.assignments!,{courseId:'c',title:'Test',instructions:'Read',dueDate:'2026-02-30'})).toThrow();expect(()=>validateInstituteInput(instituteResources.pages!,{slug:'home',title:'Home',content:'Content',imageUrl:'javascript:alert(1)',status:'PUBLISHED'})).toThrow();expect(()=>validateInstituteInput(instituteResources.stock!,{...stock,kind:'UNKNOWN'})).toThrow();});
+ it('does not accept client-supplied product SKUs',()=>{
+   const product={name:'Yoga mat',category:'MATS',priceMinor:120000,reorderLevel:2,status:'ACTIVE'};
+   expect(validateInstituteInput(instituteResources.products!,product)).toEqual(product);
+   expect(()=>validateInstituteInput(instituteResources.products!,{...product,sku:'MANUAL-001'})).toThrow();
+ });
 });

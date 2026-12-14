@@ -76,9 +76,9 @@ export const SequenceListQuerySchema = z.object({
   search: z.string().optional(),
   targetLevel: SequenceLevelEnum.optional(),
   status: SequenceStatusEnum.optional(),
-  isStudioTemplate: z.coerce.boolean().optional(),
-  page: z.coerce.number().int().min(1).default(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
+  isStudioTemplate: z.coerce.boolean<boolean>().optional(),
+  page: z.coerce.number<number>().int().min(1).default(1).optional(),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
 });
 export type SequenceListQuery = z.infer<typeof SequenceListQuerySchema>;
 

@@ -9,7 +9,7 @@ const { envSchema } = require('../dist/index.js');
 test('[smoke] envSchema provides safe defaults for development/local runs', () => {
   const parsed = envSchema.parse({});
   assert.equal(parsed.PORT, 4000);
-  assert.equal(parsed.REDIS_PORT, 6379);
+  assert.equal(parsed.REDIS_PORT, 16380);
   assert.equal(parsed.NODE_ENV, 'development');
 });
 

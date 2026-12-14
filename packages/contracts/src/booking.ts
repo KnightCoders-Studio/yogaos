@@ -117,8 +117,8 @@ export const BookingListQuerySchema = z.object({
   sessionInstanceId: z.string().uuid().optional(),
   studentId: z.string().uuid().optional(),
   status: BookingStatusEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type BookingListQuery = z.input<typeof BookingListQuerySchema>;
@@ -193,6 +193,7 @@ export type AttendanceRecordDetails = z.infer<typeof AttendanceRecordDetailsSche
 // ----------------------------------------------------------------------------
 export const SessionRosterSchema = z.object({
   sessionId: z.string().uuid(),
+  timezone: z.string().optional(),
   className: z.string(),
   batchName: z.string().nullable(),
   branchName: z.string(),
@@ -227,6 +228,13 @@ export const SessionRosterSchema = z.object({
 
 export type SessionRoster = z.infer<typeof SessionRosterSchema>;
 
+export type OnlineClassAccess = {
+  serverUrl: string;
+  token: string;
+  endsAt: string;
+  serverTime: string;
+};
+
 // ----------------------------------------------------------------------------
 // Public Student Magic Join Token Schemas
 // ----------------------------------------------------------------------------
@@ -253,6 +261,7 @@ export const PublicJoinInfoSchema = z.object({
   joinToken: z.string(),
   bookingStatus: BookingStatusEnum,
   attendanceMode: DeliveryModeEnum,
+  onlineClassOpen: z.boolean().optional(),
   checkedInAt: z.string().nullable(),
   checkedOutAt: z.string().nullable(),
   attendedMinutes: z.number().int(),

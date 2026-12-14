@@ -40,10 +40,14 @@ export default function StudentDetailPage() {
   const [studentInvoices, setStudentInvoices] = useState<TaxInvoiceDetails[]>([]);
   const [studentPayments, setStudentPayments] = useState<PaymentTransactionDetails[]>([]);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [selectedPaymentInvoiceId, setSelectedPaymentInvoiceId] = useState('');
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payMode, setPayMode] = useState<any>('UPI');
   const [payUtr, setPayUtr] = useState('');
   const [payNotes, setPayNotes] = useState('');
+  const payableInvoices = studentInvoices.filter(
+    (invoice) => ['ISSUED', 'PARTIALLY_PAID'].includes(invoice.status) && invoice.balanceDue > 0,
+  );
 
   // Membership Modals state
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -273,16 +277,34 @@ export default function StudentDetailPage() {
     }
   };
 
+  const openPaymentModal = (invoice?: TaxInvoiceDetails) => {
+    const selected = invoice ?? payableInvoices[0];
+    setSelectedPaymentInvoiceId(selected?.id ?? '');
+    setPayAmount(selected?.balanceDue ?? 0);
+    setError(null);
+    setShowPaymentModal(true);
+  };
+
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (payAmount <= 0) {
       setError('Please provide a positive payment amount');
       return;
     }
+    const selectedInvoice = payableInvoices.find((invoice) => invoice.id === selectedPaymentInvoiceId);
+    if (payableInvoices.length > 0 && !selectedInvoice) {
+      setError('Select the invoice this payment settles. An unlinked receipt will not activate a plan.');
+      return;
+    }
+    if (selectedInvoice && payAmount > selectedInvoice.balanceDue) {
+      setError('Payment amount cannot exceed the selected invoice balance.');
+      return;
+    }
     try {
       setError(null);
       const res = await client.recordPayment({
         studentId,
+        invoiceId: selectedInvoice?.id,
         amount: Number(payAmount),
         paymentMode: payMode,
         utrReference: payUtr || undefined,
@@ -292,6 +314,7 @@ export default function StudentDetailPage() {
       if (res) {
         setMessage(`Payment recorded successfully: Receipt #${res.receiptNumber || res.id}`);
         setShowPaymentModal(false);
+        setSelectedPaymentInvoiceId('');
         setPayAmount(0);
         setPayUtr('');
         setPayNotes('');
@@ -942,13 +965,13 @@ export default function StudentDetailPage() {
                     All Invoices
                   </Button>
                 </Link>
-                {(activeRole === 'OWNER' || activeRole === 'MANAGER' || isFrontDesk) && (
+                {(activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'ACCOUNTANT' || isFrontDesk) && (
                   <Button
                     size="sm"
                     className="bg-emerald-700 hover:bg-emerald-800 text-white"
-                    onClick={() => setShowPaymentModal(true)}
+                    onClick={() => openPaymentModal()}
                   >
-                    + Record Payment
+                    + Collect Payment
                   </Button>
                 )}
               </div>
@@ -999,6 +1022,11 @@ export default function StudentDetailPage() {
                               View
                             </Button>
                           </Link>
+                          {['ISSUED', 'PARTIALLY_PAID'].includes(inv.status) && inv.balanceDue > 0 && (
+                            <Button variant="primary" size="sm" className="text-[10px] px-2 py-0.5" onClick={() => openPaymentModal(inv)}>
+                              Collect
+                            </Button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -1422,11 +1450,37 @@ export default function StudentDetailPage() {
       {showPaymentModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-bold text-stone-900 mb-2">Record Payment</h3>
+            <h3 className="text-lg font-bold text-stone-900 mb-2">Collect Payment</h3>
             <p className="text-xs text-stone-500 mb-4">
-              Record receipt of payment for {student.fullName}.
+              Confirm money received for {student.fullName}, then record the receipt against the correct invoice.
             </p>
+            {error && <p role="alert" className="mb-3 rounded-md bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
             <form onSubmit={handleRecordPayment} className="space-y-4">
+              {payableInvoices.length > 0 ? (
+                <label className="block text-xs font-semibold text-stone-700 uppercase">
+                  Invoice *
+                  <select
+                    value={selectedPaymentInvoiceId}
+                    onChange={(e) => {
+                      setSelectedPaymentInvoiceId(e.target.value);
+                      setPayAmount(payableInvoices.find((invoice) => invoice.id === e.target.value)?.balanceDue ?? 0);
+                    }}
+                    required
+                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm font-normal normal-case"
+                  >
+                    <option value="">Select invoice</option>
+                    {payableInvoices.map((invoice) => (
+                      <option key={invoice.id} value={invoice.id}>
+                        {invoice.invoiceNumber} · ₹{invoice.balanceDue.toLocaleString('en-IN')} due
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  No open invoice for this student. A payment recorded here will not settle a plan purchase. Create an invoice first if this is a class or membership fee.
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-stone-700 uppercase mb-1">
@@ -1435,7 +1489,8 @@ export default function StudentDetailPage() {
                   <input
                     type="number"
                     step="0.01"
-                    min="1"
+                    min="0.01"
+                    max={payableInvoices.find((invoice) => invoice.id === selectedPaymentInvoiceId)?.balanceDue}
                     value={payAmount}
                     onChange={(e) => setPayAmount(Number(e.target.value))}
                     required

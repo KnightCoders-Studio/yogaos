@@ -31,7 +31,7 @@ export const CreateStudentSchema = z.object({
   emergencyContactPhone: z.string().min(6, 'Emergency contact phone is required').max(32),
   emergencyContactRelation: z.string().min(2, 'Emergency contact relation is required').max(64),
   status: StudentStatusEnum.optional().default('ACTIVE'),
-  billingAddress: z.record(z.any()).optional().nullable(),
+  billingAddress: z.record(z.string(), z.any()).optional().nullable(),
   billingStateCode: z.string().length(2).optional().nullable(),
   initialConsent: StudentConsentInputSchema.optional(),
   healthDisclaimer: StudentHealthDisclaimerInputSchema.optional(),
@@ -50,7 +50,7 @@ export const UpdateStudentSchema = z.object({
   emergencyContactPhone: z.string().min(6).max(32).optional(),
   emergencyContactRelation: z.string().min(2).max(64).optional(),
   status: StudentStatusEnum.optional(),
-  billingAddress: z.record(z.any()).optional().nullable(),
+  billingAddress: z.record(z.string(), z.any()).optional().nullable(),
   billingStateCode: z.string().length(2).optional().nullable(),
 });
 
@@ -85,7 +85,7 @@ export const StudentActivityDetailsSchema = z.object({
   title: z.string(),
   description: z.string().nullable(),
   performedByName: z.string().optional().nullable(),
-  metadata: z.record(z.any()).optional().nullable(),
+  metadata: z.record(z.string(), z.any()).optional().nullable(),
   createdAt: z.string(),
 });
 
@@ -128,7 +128,7 @@ export const StudentDetailsSchema = z.object({
   emergencyContactPhone: z.string(),
   emergencyContactRelation: z.string(),
   status: StudentStatusEnum,
-  billingAddress: z.record(z.any()).optional().nullable(),
+  billingAddress: z.record(z.string(), z.any()).optional().nullable(),
   billingStateCode: z.string().nullable(),
   hasHealthAlert: z.boolean().optional(),
   cautionBadge: z.string().optional(),
@@ -144,8 +144,8 @@ export const StudentListQuerySchema = z.object({
   search: z.string().optional(),
   branchId: z.string().uuid().optional(),
   status: StudentStatusEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20),
 });
 
 export type StudentListQuery = z.input<typeof StudentListQuerySchema>;
@@ -303,6 +303,7 @@ export const StudentPortalDashboardSchema = z.object({
       bookedCount: z.number().int(),
       alreadyBooked: z.boolean(),
       includedInCourse: z.boolean().optional(),
+      availableAttendanceModes: z.array(z.enum(['OFFLINE', 'ONLINE'])).optional(),
       deliveryMode: z.enum(['OFFLINE', 'ONLINE', 'HYBRID']).optional(),
       dropInPrice: z.number().nullable().optional(),
       meetingUrl: z.string().nullable(),
@@ -319,6 +320,7 @@ export const StudentPortalDashboardSchema = z.object({
         taxRatePercent: z.number(),
         validityDays: z.number().int(),
         creditCount: z.number().int().nullable(),
+        attendanceMode: z.enum(['OFFLINE', 'ONLINE']).nullable().optional(),
         batchId: z.string().uuid().nullable().optional(),
         batchName: z.string().nullable().optional(),
         batchScheduleLabel: z.string().nullable().optional(),
@@ -337,6 +339,7 @@ export const StudentPortalDashboardSchema = z.object({
       id: z.string().uuid(),
       planName: z.string(),
       planType: z.string(),
+      attendanceMode: z.enum(['OFFLINE', 'ONLINE']).nullable().optional(),
       status: z.string(),
       startDate: z.string(),
       expiryDate: z.string(),
@@ -383,6 +386,7 @@ export const StudentPortalDashboardSchema = z.object({
           amountPaid: z.number(),
           balanceDue: z.number(),
           status: z.string(),
+          razorpayTestAvailable: z.boolean().optional(),
         })
       ),
       payments: z.array(

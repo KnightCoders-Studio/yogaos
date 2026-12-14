@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { staffAccess } from '../../lib/staff-access';
+import { studioInstant, studioLocalDate } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
 import { StudioOnboardingWizard } from '../../components/onboarding-wizard';
 import { getApiClient } from '@yogaos/api-client';
@@ -21,20 +23,13 @@ import {
 import {
   Calendar,
   Users,
-  CreditCard,
-  Layers,
   Building2,
   RefreshCw,
   Plus,
   Play,
-  RotateCcw,
-  CheckCircle2,
   AlertTriangle,
   ArrowUpRight,
   TrendingUp,
-  Activity,
-  Radio,
-  SlidersHorizontal,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -45,22 +40,17 @@ export default function DashboardPage() {
   const [branches, setBranches] = useState<BranchDetails[]>([]);
   const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
-  const [dateFilter, setDateFilter] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
-  });
+  const [dateFilter, setDateFilter] = useState('');
+  const [timezone, setTimezone] = useState('');
+  const latestRequest = React.useRef(0);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
-  const [retryingId, setRetryingId] = useState<string | null>(null);
-
-  // New org modal
   const [creatingOrg, setCreatingOrg] = useState(false);
-  const [orgName, setOrgName] = useState('');
-  const [orgSlug, setOrgSlug] = useState('');
-
   const activeOrg = memberships.find((m) => m.tenantId === activeTenantId);
   const userRole = activeRole || activeOrg?.role || '';
-  const isOwnerOrManager = ['OWNER', 'MANAGER'].includes(userRole);
+  const access = staffAccess(activeOrg);
+  const isOwnerOrManager = access.manager;
+  const selectedDate = dateFilter || (timezone ? studioLocalDate(new Date(), timezone) : '');
 
   useEffect(() => {
     if (!activeTenantId) {
@@ -92,20 +82,27 @@ export default function DashboardPage() {
 
   const fetchDashboardData = useCallback(async () => {
     if (!activeTenantId) return;
+    const request = ++latestRequest.current;
     setLoadingMetrics(true);
     setErrorMsg(null);
     try {
       const client = getApiClient();
+      const zone = (await client.getOrganizationSettings()).timezone;
+      if (request !== latestRequest.current) return;
+      const day = dateFilter || studioLocalDate(new Date(), zone);
+      const tomorrow = new Date(Date.parse(day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
       const opsData = await client.getDashboardOperations({
         branchId: selectedBranchId || undefined,
-        startDate: dateFilter ? `${dateFilter}T00:00:00.000Z` : undefined,
-        endDate: dateFilter ? `${dateFilter}T23:59:59.999Z` : undefined,
+        startDate: studioInstant(day, '00:00', zone).toISOString(),
+        endDate: new Date(studioInstant(tomorrow, '00:00', zone).getTime() - 1).toISOString(),
       });
-      setData(opsData);
+      if (request === latestRequest.current) { setTimezone(zone); setData(opsData); }
     } catch (err: any) {
+      if (request !== latestRequest.current) return;
+      setData(null);
       setErrorMsg(err?.message || 'Failed to load operational dashboard metrics');
     } finally {
-      setLoadingMetrics(false);
+      if (request === latestRequest.current) setLoadingMetrics(false);
     }
   }, [activeTenantId, selectedBranchId, dateFilter]);
 
@@ -114,40 +111,6 @@ export default function DashboardPage() {
       fetchDashboardData();
     }
   }, [activeTenantId, fetchDashboardData]);
-
-  const handleRetryReminder = async (reminderId: string) => {
-    setRetryingId(reminderId);
-    setActionSuccessMsg(null);
-    try {
-      const client = getApiClient();
-      await client.retryBillingReminder(reminderId);
-      setActionSuccessMsg('Notification redelivery initiated successfully.');
-      await fetchDashboardData();
-    } catch (err: any) {
-      setErrorMsg(`Failed to retry notification: ${err?.message || 'Unknown error'}`);
-    } finally {
-      setRetryingId(null);
-    }
-  };
-
-  const handleCreateOrg = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const client = getApiClient();
-      await client.createOrganization({
-        name: orgName,
-        slug: orgSlug.toLowerCase(),
-        currency: 'INR',
-        timezone: 'Asia/Kolkata',
-      });
-      setCreatingOrg(false);
-      setOrgName('');
-      setOrgSlug('');
-      window.location.reload();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to create organization');
-    }
-  };
 
   if (isLoading) {
     return (
@@ -182,8 +145,6 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in-50 duration-300">
-      <Link href="/institute" className="block rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-semibold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">Institute Management — Courses, YTTC, retreats, store &amp; reports →</Link>
-      {activeOrg&&<Link href="/admissions" className="text-sm font-semibold text-emerald-700 underline dark:text-emerald-300">Admissions &amp; Recruitment →</Link>}{activeOrg&&<Link href={`${process.env.NEXT_PUBLIC_ACADEMY_URL||'http://localhost:3000'}/site/${activeOrg.organizationSlug}`} className="text-sm text-emerald-700 underline dark:text-emerald-300">Open public institute website →</Link>}
       {/* Top Header & Quick Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-stone-200/80 pb-6">
         <div>
@@ -199,13 +160,10 @@ export default function DashboardPage() {
                 {userRole}
               </Badge>
             )}
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200/70">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
-              Live Hub
-            </span>
+
           </div>
           <p className="mt-1.5 text-xs sm:text-sm text-stone-600">
-            Studio Operations & Live Metric Control Center • Logged in as <span className="font-semibold text-stone-900">{user.fullName}</span>
+            Signed in as <span className="font-semibold text-stone-900">{user.fullName}</span>
           </p>
         </div>
 
@@ -220,7 +178,7 @@ export default function DashboardPage() {
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loadingMetrics ? 'animate-spin' : ''}`} />
             {loadingMetrics ? 'Refreshing...' : 'Refresh'}
           </Button>
-          <Button
+          {user.canCreateStudio && activeOrg && <Button
             variant={creatingOrg ? 'outline' : 'primary'}
             size="sm"
             onClick={() => setCreatingOrg(!creatingOrg)}
@@ -232,16 +190,9 @@ export default function DashboardPage() {
                 New Studio
               </>
             )}
-          </Button>
+          </Button>}
         </div>
       </div>
-
-      {actionSuccessMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 text-xs sm:text-sm font-medium text-emerald-800 shadow-2xs">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-          <span>{actionSuccessMsg}</span>
-        </div>
-      )}
 
       {errorMsg && (
         <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50/80 p-4 text-xs sm:text-sm font-medium text-red-800 shadow-2xs">
@@ -263,48 +214,32 @@ export default function DashboardPage() {
 
       {activeOrg ? (
         <>
-          {/* Quick 1-Click Studio Shortcuts */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 p-2.5 dark:border-stone-800 dark:bg-stone-900/70">
-            <span className="px-1.5 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-              Quick Actions:
-            </span>
-            <Link href="/classes/schedule">
-              <Button variant="primary" size="sm" className="h-8 text-xs">
-                + Schedule Class
-              </Button>
-            </Link>
-            <Link href="/bookings">
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                Bookings &amp; Walk-In
-              </Button>
-            </Link>
-            <Link href="/students">
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                Students
-              </Button>
-            </Link>
-            <Link href="/teachers">
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                Teachers
-              </Button>
-            </Link>
-            <Link href="/memberships/plans">
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                Plans &amp; Pricing
-              </Button>
-            </Link>
-            <Link href="/payroll">
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                Payroll &amp; Fees
-              </Button>
-            </Link>
-            {isOwnerOrManager && (
-              <Link href="/settings">
-                <Button variant="outline" size="sm" className="h-8 text-xs">
-                  Branches, Rooms &amp; Team
-                </Button>
-              </Link>
-            )}
+          <nav aria-label="Studio tasks" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ...(access.invoices ? [['Pending fees', '/billing/invoices?status=due',
+                data?.financialSummary && !selectedBranchId && !loadingMetrics
+                  ? `${data.financialSummary.pendingInvoicesCount} unpaid or partially paid · Review payments`
+                  : 'Find a student, record payment and view receipts']] : []),
+              ['Classes & attendance', '/bookings', 'Open a roster, check in students or book a walk-in'],
+              ['Students', '/students', 'View student records and memberships'],
+              ...(access.admissions ? [['Course admissions', '/admissions', 'Review applications and confirm enrollment']] : []),
+              ...(access.academics ? [['YTTC management', '/yttc', 'Publish a batch, collect fees and track trainees']] : []),
+              ...(access.recruitment ? [['Teacher hiring', '/admissions?tab=teachers', 'Review candidates and schedule interviews']] : []),
+              ['Schedule', '/classes/schedule', 'View class times and instructors'],
+              ...(isOwnerOrManager ? [['Membership plans', '/memberships/plans', 'Set prices, validity and batch access']] : []),
+            ].map(([label, href, description]) => <Link key={href} href={href}
+              className="group rounded-xl border border-stone-200 p-4 hover:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-stone-700">
+              <span className="flex items-center justify-between gap-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">{label}<ArrowUpRight size={16} aria-hidden /></span>
+              <span className="mt-1 block text-xs leading-5 text-stone-600 dark:text-stone-300">{description}</span>
+            </Link>)}
+          </nav>
+          <div className="flex flex-wrap gap-x-5 gap-y-3 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+            {isOwnerOrManager && <>
+              <Link href="/classes">Classes &amp; batches</Link><Link href="/institute">Institute &amp; reports</Link>
+              <Link href="/teachers">Teachers</Link><Link href="/payroll">Payroll</Link><Link href="/settings">Studio settings</Link>
+            </>}
+            <Link href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/site/${activeOrg.organizationSlug}`}>Public institute page ↗</Link>
+            <Link href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/book/${activeOrg.organizationSlug}`}>Trial booking ↗</Link>
           </div>
 
           {branchesLoaded && branches.length === 0 && isOwnerOrManager && (
@@ -333,7 +268,7 @@ export default function DashboardPage() {
                   id="branch-select"
                   value={selectedBranchId}
                   onChange={(e) => setSelectedBranchId(e.target.value)}
-                  className="rounded-lg border border-stone-200 bg-stone-50/70 px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:border-emerald-500 focus:bg-white focus:outline-none cursor-pointer"
+                  className="min-w-0 max-w-44 rounded-lg border border-stone-200 bg-stone-50/70 px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:border-emerald-500 focus:bg-white focus:outline-none cursor-pointer"
                 >
                   <option value="">All Branches</option>
                   {branches.map((b) => (
@@ -346,19 +281,19 @@ export default function DashboardPage() {
 
               <div className="h-4 w-[1px] bg-stone-200 hidden sm:block" />
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Calendar className="h-4 w-4 text-stone-400 shrink-0" />
                 <label htmlFor="date-filter" className="text-xs font-semibold text-stone-600">Date:</label>
                 <input
                   id="date-filter"
                   type="date"
-                  value={dateFilter}
+                  value={selectedDate}
                   onChange={(e) => setDateFilter(e.target.value)}
                   className="rounded-lg border border-stone-200 bg-stone-50/70 px-2 py-1 text-xs font-medium text-stone-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => setDateFilter(new Date().toISOString().split('T')[0])}
+                  onClick={() => setDateFilter(timezone ? studioLocalDate(new Date(), timezone) : '')}
                   className="rounded-md bg-stone-100 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors"
                 >
                   Today
@@ -368,14 +303,13 @@ export default function DashboardPage() {
 
             <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
               <span className="h-1.5 w-1.5 rounded-full bg-stone-400" />
-              <span>Tenant:</span>
-              <span className="font-mono text-stone-700 truncate max-w-[150px] sm:max-w-none">{activeTenantId}</span>
+              <span>{timezone}</span>
             </div>
           </div>
 
           {/* Operational KPI Metric Cards */}
           {data && (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               {/* Classes & Capacity Card */}
               <Card className="hover:border-stone-300 dark:hover:border-stone-700 transition-colors">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
@@ -412,7 +346,7 @@ export default function DashboardPage() {
               <Card className="hover:border-stone-300 dark:hover:border-stone-700 transition-colors">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardDescription className="text-[11px] uppercase font-bold tracking-wider text-stone-500">
-                    Today Attendance
+                    Attendance
                   </CardDescription>
                   <div className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                     <Users className="h-4 w-4" />
@@ -440,39 +374,7 @@ export default function DashboardPage() {
                 </CardContent>
               </Card>
 
-              {/* Quick Studio Actions Card */}
-              <Card className="hover:border-stone-300 dark:hover:border-stone-700 transition-colors sm:col-span-2 lg:col-span-1">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardDescription className="text-[11px] uppercase font-bold tracking-wider text-stone-500">
-                    Quick Actions
-                  </CardDescription>
-                  <div className="rounded-lg bg-stone-100 p-1.5 text-stone-700 dark:bg-stone-800 dark:text-stone-300">
-                    <Layers className="h-4 w-4" />
-                  </div>
-                </CardHeader>
-                <CardContent className="grid grid-cols-2 gap-2 pt-1">
-                  <Link href="/students">
-                    <Button variant="outline" size="sm" className="w-full justify-start text-xs">
-                      + Students
-                    </Button>
-                  </Link>
-                  <Link href="/classes">
-                    <Button variant="outline" size="sm" className="w-full justify-start text-xs">
-                      + Classes
-                    </Button>
-                  </Link>
-                  <Link href="/bookings">
-                    <Button variant="outline" size="sm" className="w-full justify-start text-xs">
-                      60s Walk-In
-                    </Button>
-                  </Link>
-                  <Link href={`${process.env.NEXT_PUBLIC_ACADEMY_URL||'http://localhost:3000'}/book/${activeOrg.organizationSlug}`}>
-                    <Button variant="outline" size="sm" className="w-full justify-start text-xs">
-                      Trial Page ↗
-                    </Button>
-                  </Link>
-                </CardContent>
-              </Card>
+
             </div>
           )}
 
@@ -529,23 +431,33 @@ export default function DashboardPage() {
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                   <CardTitle className="text-base sm:text-lg font-bold text-stone-900">
-                    Today&apos;s Class Schedule & Conductor
+                    Class schedule &amp; attendance
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Live session list with real-time booking rosters, attendance, and Automated Conductor controls.
+                    {selectedDate} · {timezone} · Open a roster to take attendance.
                   </CardDescription>
                 </div>
-                <Link href="/conductor/history" className="shrink-0">
+                {isOwnerOrManager && <Link href="/conductor/history" className="shrink-0">
                   <Button variant="outline" size="sm" className="h-8 text-xs font-semibold">
                     <Play className="h-3.5 w-3.5 mr-1 text-emerald-600" />
                     Conductor History
                   </Button>
-                </Link>
+                </Link>}
               </div>
             </CardHeader>
             <CardContent className="pt-0 px-0 sm:px-6 pb-4">
-              {data && data.todaySessions.length > 0 ? (
-                <div className="overflow-x-auto">
+              {loadingMetrics ? <p role="status" className="p-4">Loading classes…</p> : data && data.todaySessions.length > 0 ? (
+                <>
+                <div className="divide-y px-4 md:hidden">
+                  {data.todaySessions.map(session => <div key={session.id} className="space-y-2 py-4 text-sm">
+                    <p className="font-bold">{session.classTemplateName} · {session.batchName}</p>
+                    <p>{new Date(session.startTime).toLocaleTimeString([], {timeZone: timezone, hour:'2-digit', minute:'2-digit'})} · {session.branchName} · {session.roomName}</p>
+                    <p>{session.instructorName} · {session.bookedCount}/{session.capacity} booked</p>
+                    <Link href={`/bookings/roster/${session.id}`} className="inline-block rounded-lg bg-emerald-800 px-4 py-3 text-white">Open roster</Link>
+                    {isOwnerOrManager && <Link className="ml-3 underline" href={`/conductor/${session.id}`}>Conductor</Link>}
+                  </div>)}
+                </div>
+                <div className="hidden overflow-x-auto md:block">
                   <table className="w-full text-left text-xs min-w-[700px]">
                     <thead className="border-y border-stone-200 bg-stone-50/80 text-stone-600 font-semibold uppercase text-[11px] tracking-wider">
                       <tr>
@@ -562,7 +474,7 @@ export default function DashboardPage() {
                       {data.todaySessions.map((session) => (
                         <tr key={session.id} className="hover:bg-stone-50/60 transition-colors">
                           <td className="py-3 px-4 font-mono font-medium text-stone-800 whitespace-nowrap">
-                            {new Date(session.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(session.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            {new Date(session.startTime).toLocaleTimeString([], { timeZone: timezone, hour: '2-digit', minute: '2-digit' })} - {new Date(session.endTime).toLocaleTimeString([], { timeZone: timezone, hour: '2-digit', minute: '2-digit' })}
                           </td>
                           <td className="py-3 px-4">
                             <p className="font-semibold text-stone-900">{session.classTemplateName}</p>
@@ -605,17 +517,18 @@ export default function DashboardPage() {
                             )}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <Link href={`/conductor/${session.id}`}>
+                            <Link href={`/bookings/roster/${session.id}`} className="mr-3 font-semibold text-emerald-700 underline dark:text-emerald-300">Roster</Link>
+                            {isOwnerOrManager && <Link href={`/conductor/${session.id}`}>
                               <Button variant="outline" size="sm" className="h-7 text-xs px-2.5">
                                 {session.conductorStatus ? 'Resume' : 'Launch'}
                               </Button>
-                            </Link>
+                            </Link>}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </div></>
               ) : (
                 <div className="py-10 text-center text-stone-500 px-4">
                   <Calendar className="mx-auto h-8 w-8 text-stone-300 mb-2" />

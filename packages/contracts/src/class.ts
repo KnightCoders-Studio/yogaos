@@ -17,14 +17,21 @@ export const CreateClassTypeSchema = z.object({
   defaultDurationMins: z.number().int().min(15).max(360).default(60),
   defaultCapacity: z.number().int().min(1).max(500).default(20),
   deliveryMode: DeliveryModeEnum.default('OFFLINE'),
-  dropInPrice: z.coerce.number().min(0).optional().nullable(),
+  dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
   intensity: z.string().max(64).optional().nullable(),
   isActive: z.boolean().default(true),
 });
 
 export type CreateClassTypeRequest = z.input<typeof CreateClassTypeSchema>;
 
-export const UpdateClassTypeSchema = CreateClassTypeSchema.partial();
+export const UpdateClassTypeSchema = CreateClassTypeSchema.partial().extend({
+  category: CreateClassTypeSchema.shape.category.unwrap().optional(),
+  level: CreateClassTypeSchema.shape.level.unwrap().optional(),
+  defaultDurationMins: CreateClassTypeSchema.shape.defaultDurationMins.unwrap().optional(),
+  defaultCapacity: CreateClassTypeSchema.shape.defaultCapacity.unwrap().optional(),
+  deliveryMode: CreateClassTypeSchema.shape.deliveryMode.unwrap().optional(),
+  isActive: CreateClassTypeSchema.shape.isActive.unwrap().optional(),
+});
 export type UpdateClassTypeRequest = z.input<typeof UpdateClassTypeSchema>;
 
 export const ClassTypeDetailsSchema = z.object({
@@ -51,9 +58,9 @@ export const ClassTypeListQuerySchema = z.object({
   search: z.string().optional(),
   category: z.string().optional(),
   level: ClassLevelEnum.optional(),
-  isActive: z.coerce.boolean().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  isActive: z.coerce.boolean<boolean>().optional(),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type ClassTypeListQuery = z.input<typeof ClassTypeListQuerySchema>;
@@ -77,7 +84,7 @@ export const CreateBatchSchema = z.object({
   scheduleType: BatchScheduleTypeEnum.default('RECURRING_WEEKLY'),
   status: BatchStatusEnum.default('ACTIVE'),
   deliveryMode: DeliveryModeEnum.default('OFFLINE'),
-  dropInPrice: z.coerce.number().min(0).optional().nullable(),
+  dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
   meetingUrl: z.string().max(1000).optional().nullable(),
   startDate: z.string().datetime(), // ISO string
   endDate: z.string().datetime().optional().nullable(),
@@ -99,7 +106,7 @@ export const UpdateBatchSchema = z.object({
   instructorId: z.string().uuid().optional(),
   status: BatchStatusEnum.optional(),
   deliveryMode: DeliveryModeEnum.optional(),
-  dropInPrice: z.coerce.number().min(0).optional().nullable(),
+  dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
   meetingUrl: z.string().max(1000).optional().nullable(),
   startDate: z.string().datetime().optional(),
   endDate: z.string().datetime().optional().nullable(),
@@ -151,8 +158,8 @@ export const BatchListQuerySchema = z.object({
   classTypeId: z.string().uuid().optional(),
   instructorId: z.string().uuid().optional(),
   status: BatchStatusEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 
 export type BatchListQuery = z.input<typeof BatchListQuerySchema>;
@@ -200,7 +207,7 @@ export const UpdateSessionInstanceSchema = z.object({
   capacity: z.number().int().min(1).optional(),
   status: SessionStatusEnum.optional(),
   deliveryMode: DeliveryModeEnum.optional(),
-  dropInPrice: z.coerce.number().min(0).optional().nullable(),
+  dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
   meetingUrl: z.string().max(1000).optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
 });

@@ -56,12 +56,12 @@ export type MembershipRenewalStatus = z.infer<typeof MembershipRenewalStatusEnum
 // Membership Renewal Schemas
 // ----------------------------------------------------------------------------
 export const UpcomingRenewalsQuerySchema = z.object({
-  daysAhead: z.coerce.number().int().min(0).max(90).default(7).optional(),
+  daysAhead: z.coerce.number<number>().int().min(0).max(90).default(7).optional(),
   status: MembershipRenewalStatusEnum.optional(),
   branchId: z.string().uuid().optional(),
-  includeExpired: z.coerce.boolean().default(true).optional(),
-  page: z.coerce.number().int().min(1).default(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
+  includeExpired: z.coerce.boolean<boolean>().default(true).optional(),
+  page: z.coerce.number<number>().int().min(1).default(1).optional(),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
 });
 export type UpcomingRenewalsQuery = z.infer<typeof UpcomingRenewalsQuerySchema>;
 
@@ -108,7 +108,7 @@ export const CreateBillingReminderSchema = z.object({
   subject: z.string().max(200).optional(),
   messageBody: z.string().min(1).max(2000),
   scheduledFor: z.string().datetime().optional(),
-  metadata: z.record(z.any()).optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
 });
 export type CreateBillingReminderInput = z.infer<typeof CreateBillingReminderSchema>;
 
@@ -120,8 +120,8 @@ export const BillingReminderQuerySchema = z.object({
   reminderType: ReminderTypeEnum.optional(),
   channel: NotificationChannelEnum.optional(),
   status: NotificationDeliveryStatusEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
+  page: z.coerce.number<number>().int().min(1).default(1).optional(),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
 });
 export type BillingReminderQuery = z.infer<typeof BillingReminderQuerySchema>;
 
@@ -141,7 +141,7 @@ export const UpsertPaymentGatewayConfigSchema = z.object({
   apiSecret: z.string().max(255).optional(),
   webhookSecret: z.string().max(255).optional(),
   merchantAccount: z.string().max(255).optional(),
-  settings: z.record(z.any()).optional(),
+  settings: z.record(z.string(), z.any()).optional(),
 });
 export type UpsertPaymentGatewayConfigInput = z.infer<typeof UpsertPaymentGatewayConfigSchema>;
 
@@ -180,8 +180,8 @@ export type CheckoutSessionDetails = z.infer<typeof CheckoutSessionDetailsSchema
 export const WebhookEventQuerySchema = z.object({
   provider: PaymentGatewayProviderEnum.optional(),
   status: WebhookEventStatusEnum.optional(),
-  page: z.coerce.number().int().min(1).default(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
+  page: z.coerce.number<number>().int().min(1).default(1).optional(),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
 });
 export type WebhookEventQuery = z.infer<typeof WebhookEventQuerySchema>;
 
@@ -197,7 +197,7 @@ export const ReconciliationQuerySchema = z.object({
   status: ReconciliationStatusEnum.optional(),
   provider: PaymentGatewayProviderEnum.optional(),
   branchId: z.string().uuid().optional(),
-  page: z.coerce.number().int().min(1).default(1).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20).optional(),
+  page: z.coerce.number<number>().int().min(1).default(1).optional(),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
 });
 export type ReconciliationQuery = z.infer<typeof ReconciliationQuerySchema>;

@@ -5,7 +5,7 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import { prisma, BatchScheduleType, BatchStatus, DeliveryMode, SessionStatus } from '@yogaos/database';
+import { prisma, Prisma, BatchScheduleType, BatchStatus, DeliveryMode, SessionStatus } from '@yogaos/database';
 import {
   CreateBatchRequest,
   UpdateBatchRequest,
@@ -14,7 +14,8 @@ import {
 } from '@yogaos/contracts';
 import { ConflictValidationService } from './conflict-validation.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
-import { parseLocalTimeToUtc, getUtcSessionDate } from './timezone.util.js';
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
+import { parseLocalTimeToUtc, getUtcSessionDate, studioCalendarDate } from './timezone.util.js';
 import { autoEnrollNewBatchSessionsForMemberships } from '../student-plans/course-enrollment.helper.js';
 import {
   BranchScopeContext,
@@ -223,8 +224,26 @@ export class BatchesService {
       throw new BadRequestException('Assigned instructor is not an active member of this organization.');
     }
 
+    const organization = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true } });
+    const teacherSlot = {
+        instructorId: data.instructorId,
+        name: data.name,
+        daysOfWeek: data.daysOfWeek,
+        startTime: data.startTime,
+        endTime: data.endTime,
+        startDate,
+        endDate,
+        timezone: organization?.timezone || 'Asia/Kolkata',
+    };
+    if (!data.status || data.status === 'ACTIVE') {
+      await this.conflicts.validateRecurringTeacherSlot(teacherSlot);
+    }
+
     // 7. Create Batch in Transaction
-    const batch = await prisma.$transaction(async (tx) => {
+    const batch = await serializableTransaction(async (tx) => {
+      if (!data.status || data.status === 'ACTIVE') {
+        await this.conflicts.validateRecurringTeacherSlot(teacherSlot, new Date(), tx);
+      }
       const created = await tx.classBatch.create({
         data: {
           tenantId,
@@ -264,7 +283,7 @@ export class BatchesService {
 
     // 8. If ACTIVE, automatically generate the first 30 days of sessions
     if (batch.status === 'ACTIVE') {
-      const horizonDate = new Date(startDate.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const horizonDate = new Date(Math.max(startDate.getTime(), Date.now()) + 30 * 24 * 60 * 60 * 1000);
       const targetUpToDate = endDate && endDate < horizonDate ? endDate : horizonDate;
       await this.generateBatchSessionsInternal(tenantId, batch.id, targetUpToDate);
     }
@@ -294,6 +313,26 @@ export class BatchesService {
 
     const targetRoomId = data.roomId || batch.roomId;
     const targetCapacity = data.capacity || batch.capacity;
+    const targetBranchId = data.branchId ?? batch.branchId;
+
+    if (data.classTypeId && !await prisma.classType.findFirst({
+      where: { id: data.classTypeId, tenantId, deletedAt: null },
+    })) {
+      throw new BadRequestException('Selected class type does not exist in this organization');
+    }
+    if ((data.roomId || data.branchId) && !await prisma.room.findFirst({
+      where: { id: targetRoomId, tenantId, branchId: targetBranchId, isActive: true },
+    })) {
+      throw new ForbiddenException('Choose an active room in the selected branch');
+    }
+    if ((data.startTime ?? batch.startTime) >= (data.endTime ?? batch.endTime)) {
+      throw new BadRequestException('Start time must be strictly before end time');
+    }
+    const startDate = data.startDate ? new Date(data.startDate) : batch.startDate;
+    const endDate = data.endDate === undefined ? batch.endDate : data.endDate ? new Date(data.endDate) : null;
+    if (endDate && startDate > endDate) {
+      throw new BadRequestException('Start date cannot be after end date');
+    }
 
     if (data.roomId || data.capacity) {
       await this.conflicts.validateRoomCapacity(targetCapacity, targetRoomId);
@@ -318,7 +357,48 @@ export class BatchesService {
     const isChangingInstructor =
       Boolean(data.instructorId && data.instructorId !== batch.instructorId);
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const nextStatus = data.status ?? batch.status;
+    const shouldValidateTeacherSlot = nextStatus === 'ACTIVE' && (
+      isChangingInstructor ||
+      (data.status === 'ACTIVE' && batch.status !== 'ACTIVE') ||
+      data.daysOfWeek !== undefined ||
+      data.startTime !== undefined ||
+      data.endTime !== undefined ||
+      data.startDate !== undefined ||
+      data.endDate !== undefined
+    );
+    const organization = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true } });
+    const teacherSlot = {
+        id,
+        instructorId: data.instructorId ?? batch.instructorId,
+        name: data.name ?? batch.name,
+        daysOfWeek: data.daysOfWeek ?? batch.daysOfWeek,
+        startTime: data.startTime ?? batch.startTime,
+        endTime: data.endTime ?? batch.endTime,
+        startDate,
+        endDate,
+        timezone: organization?.timezone || 'Asia/Kolkata',
+    };
+    if (shouldValidateTeacherSlot) {
+      await this.conflicts.validateRecurringTeacherSlot(teacherSlot);
+    }
+
+    if (isChangingInstructor && data.instructorId) {
+      const futureSessions = await prisma.classSessionInstance.findMany({
+        where: { tenantId, batchId: id, status: SessionStatus.SCHEDULED, startTimestamp: { gt: new Date() } },
+        select: { id: true, startTimestamp: true, endTimestamp: true },
+      });
+      for (const session of futureSessions) {
+        await this.conflicts.validateInstructorAvailability(
+          data.instructorId, session.startTimestamp, session.endTimestamp, session.id,
+        );
+      }
+    }
+
+    const updated = await serializableTransaction(async (tx) => {
+      if (shouldValidateTeacherSlot) {
+        await this.conflicts.validateRecurringTeacherSlot(teacherSlot, new Date(), tx);
+      }
       const updatedBatch = await tx.classBatch.update({
         where: { id },
         data: {
@@ -368,6 +448,12 @@ export class BatchesService {
       resourceId: id,
       details: data,
     });
+
+    if (updated.status === 'ACTIVE' && (isChangingInstructor || data.status === 'ACTIVE')) {
+      const horizonDate = new Date(Math.max(startDate.getTime(), Date.now()) + 30 * 24 * 60 * 60 * 1000);
+      const targetUpToDate = endDate && endDate < horizonDate ? endDate : horizonDate;
+      await this.generateBatchSessionsInternal(tenantId, id, targetUpToDate);
+    }
 
     return this.getBatch(tenantId, id, branchScope);
   }
@@ -424,7 +510,8 @@ export class BatchesService {
   async generateBatchSessionsInternal(
     tenantId: string,
     batchId: string,
-    upToDate: Date
+    upToDate: Date,
+    now = new Date()
   ): Promise<{ generatedCount: number }> {
     const batch = await prisma.classBatch.findUnique({
       where: { id: batchId },
@@ -437,12 +524,16 @@ export class BatchesService {
       throw new NotFoundException('Batch not found');
     }
 
+    if (batch.status !== 'ACTIVE') return { generatedCount: 0 };
     const timezone = batch.organization.timezone || 'Asia/Kolkata';
-    const effectiveStart = new Date(Math.max(batch.startDate.getTime(), Date.now() - 24 * 60 * 60 * 1000));
+    const effectiveStart = new Date(Math.max(
+      getUtcSessionDate(batch.startDate.toISOString()).getTime(),
+      studioCalendarDate(now, timezone).getTime(),
+    ));
     const effectiveEnd = batch.endDate && batch.endDate < upToDate ? batch.endDate : upToDate;
 
     let generatedCount = 0;
-    const createdSessionIds: string[] = [];
+    const sessionIds: string[] = [];
     const current = new Date(effectiveStart);
 
     while (current <= effectiveEnd) {
@@ -454,36 +545,25 @@ export class BatchesService {
       if (batch.daysOfWeek.includes(dayOfWeek)) {
         const sessionDate = getUtcSessionDate(year, month, day);
 
-        // Check if session instance already generated for this batch on this date
-        const existing = await prisma.classSessionInstance.findFirst({
-          where: {
-            batchId,
-            sessionDate,
-          },
-        });
-
-        if (!existing) {
-          const startTimestamp = parseLocalTimeToUtc(year, month, day, batch.startTime, timezone);
-          const endTimestamp = parseLocalTimeToUtc(year, month, day, batch.endTime, timezone);
-
-          // Verify room availability
-          let roomAvailable = true;
+        const startTimestamp = parseLocalTimeToUtc(year, month, day, batch.startTime, timezone);
+        const endTimestamp = parseLocalTimeToUtc(year, month, day, batch.endTime, timezone);
+        if (startTimestamp >= now && endTimestamp > startTimestamp) {
           try {
-            await this.conflicts.validateRoomAvailability(batch.roomId, startTimestamp, endTimestamp);
-          } catch {
-            roomAvailable = false;
-          }
-
-          // Verify instructor availability
-          let instructorAvailable = true;
-          try {
-            await this.conflicts.validateInstructorAvailability(batch.instructorId, startTimestamp, endTimestamp);
-          } catch {
-            instructorAvailable = false;
-          }
-
-          if (roomAvailable && instructorAvailable) {
-            const createdSession = await prisma.classSessionInstance.create({
+            const result = await serializableTransaction(async (tx) => {
+              const existing = await tx.classSessionInstance.findFirst({
+                where: { tenantId, batchId, OR: [{ recurrenceDate: sessionDate }, { recurrenceDate: null, sessionDate }] },
+                select: { id: true },
+              });
+              if (existing) return { id: existing.id, created: false };
+              const currentBatch = await tx.classBatch.findFirst({
+                where: { id: batchId, tenantId, status: 'ACTIVE', updatedAt: batch.updatedAt, deletedAt: null,
+                  branch: { isActive: true, deletedAt: null }, organization: { deletedAt: null } },
+                select: { id: true },
+              });
+              if (!currentBatch) return null;
+              await this.conflicts.validateRoomAvailability(batch.roomId, startTimestamp, endTimestamp, undefined, tx);
+              await this.conflicts.validateInstructorAvailability(batch.instructorId, startTimestamp, endTimestamp, undefined, tx);
+              const created = await tx.classSessionInstance.create({
               data: {
                 tenantId,
                 batchId,
@@ -492,6 +572,7 @@ export class BatchesService {
                 roomId: batch.roomId,
                 instructorId: batch.instructorId,
                 sessionDate,
+                recurrenceDate: sessionDate,
                 startTimestamp,
                 endTimestamp,
                 capacity: batch.capacity,
@@ -500,9 +581,18 @@ export class BatchesService {
                 dropInPrice: batch.dropInPrice,
                 meetingUrl: batch.meetingUrl,
               },
+                select: { id: true },
+              });
+              return { id: created.id, created: true };
             });
-            createdSessionIds.push(createdSession.id);
-            generatedCount++;
+            if (result) {
+              sessionIds.push(result.id);
+              if (result.created) generatedCount++;
+            }
+          } catch (error) {
+            const retryable = error instanceof Prisma.PrismaClientKnownRequestError &&
+              ['P2002', 'P2034'].includes(error.code);
+            if (!(error instanceof ConflictException) && !retryable) throw error;
           }
         }
       }
@@ -511,9 +601,7 @@ export class BatchesService {
       current.setUTCDate(current.getUTCDate() + 1);
     }
 
-    if (createdSessionIds.length > 0) {
-      await autoEnrollNewBatchSessionsForMemberships(tenantId, batchId, createdSessionIds);
-    }
+    await autoEnrollNewBatchSessionsForMemberships(tenantId, batchId, sessionIds);
 
     return { generatedCount };
   }

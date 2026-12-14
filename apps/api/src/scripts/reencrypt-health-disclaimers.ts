@@ -10,7 +10,7 @@ export interface ReencryptResult {
 
 export async function reencryptHealthDisclaimers(
   cryptoService: CryptoService,
-  options: { targetVersion?: number } = {}
+  options: { targetVersion?: number; tenantId?: string } = {}
 ): Promise<ReencryptResult> {
   const targetVersion = options.targetVersion ?? cryptoService.getCurrentKeyVersion();
   if (targetVersion < 2) {
@@ -20,7 +20,7 @@ export async function reencryptHealthDisclaimers(
   }
 
   const rows = await prisma.studentHealthDisclaimer.findMany({
-    where: { keyVersion: { lt: targetVersion } },
+    where: { tenantId: options.tenantId, keyVersion: { lt: targetVersion } },
     select: {
       id: true,
       tenantId: true,
@@ -55,7 +55,7 @@ export async function reencryptHealthDisclaimers(
   }
 
   const remainingLegacyV1 = await prisma.studentHealthDisclaimer.count({
-    where: { keyVersion: 1 },
+    where: { tenantId: options.tenantId, keyVersion: 1 },
   });
 
   return {

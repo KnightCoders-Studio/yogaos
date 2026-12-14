@@ -3,9 +3,9 @@ import {
   Prisma,
   BookingStatus,
   BookingSource,
-  DeliveryMode,
   MembershipStatus,
 } from '@yogaos/database';
+import { classAttendanceModes, type ClassAttendanceMode } from '@yogaos/contracts';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -57,6 +57,7 @@ export function mapPlanCourseMetadata(plan: any) {
 
   return {
     batchId: plan.batchId ?? null,
+    attendanceMode: plan.attendanceMode ?? (plan.batch?.deliveryMode === 'HYBRID' ? null : plan.batch?.deliveryMode) ?? null,
     batchName: plan.batch?.name || null,
     batchScheduleLabel: formatBatchScheduleLabel(plan.batch),
     autoEnrollClasses: Boolean(plan.autoEnrollClasses),
@@ -70,6 +71,7 @@ export function mapPlanCourseMetadata(plan: any) {
 }
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
+export const MEMBERSHIP_FREEZE_CANCELLATION = 'Membership frozen';
 
 async function upsertAutoBookingForSession(
   db: DbClient,
@@ -79,7 +81,7 @@ async function upsertAutoBookingForSession(
     membershipId: string;
     sessionId: string;
     capacity: number;
-    deliveryMode: DeliveryMode;
+    attendanceMode: ClassAttendanceMode;
     planName: string;
   }
 ): Promise<boolean> {
@@ -91,15 +93,19 @@ async function upsertAutoBookingForSession(
         studentId: params.studentId,
       },
     },
-    select: { id: true, status: true },
+    select: { id: true, status: true, studentMembershipId: true, cancellationReason: true },
   });
 
-  if (
-    existing &&
-    (existing.status === BookingStatus.BOOKED || existing.status === BookingStatus.ATTENDED)
-  ) {
+  if (existing && !(existing.status === BookingStatus.CANCELLED &&
+      existing.studentMembershipId === params.membershipId &&
+      existing.cancellationReason === MEMBERSHIP_FREEZE_CANCELLATION)) {
     return false;
   }
+
+  const waiting = await db.waitlistEntry.count({
+    where: { tenantId: params.tenantId, sessionInstanceId: params.sessionId, status: 'WAITING' },
+  });
+  if (waiting > 0) return false;
 
   const activeBookingsCount = await db.booking.count({
     where: {
@@ -112,9 +118,6 @@ async function upsertAutoBookingForSession(
   if (activeBookingsCount >= params.capacity) {
     return false;
   }
-
-  const attendanceMode: DeliveryMode =
-    params.deliveryMode === DeliveryMode.ONLINE ? DeliveryMode.ONLINE : DeliveryMode.OFFLINE;
 
   await db.booking.upsert({
     where: {
@@ -129,7 +132,7 @@ async function upsertAutoBookingForSession(
       sessionInstanceId: params.sessionId,
       studentId: params.studentId,
       status: BookingStatus.BOOKED,
-      attendanceMode,
+      attendanceMode: params.attendanceMode,
       source: BookingSource.ONLINE,
       studentMembershipId: params.membershipId,
       isPassCreditDeducted: false,
@@ -137,7 +140,7 @@ async function upsertAutoBookingForSession(
     },
     update: {
       status: BookingStatus.BOOKED,
-      attendanceMode,
+      attendanceMode: params.attendanceMode,
       source: BookingSource.ONLINE,
       studentMembershipId: params.membershipId,
       isPassCreditDeducted: false,
@@ -164,20 +167,33 @@ export async function autoEnrollMembershipInBatchSessions(
     startDate: Date;
     expiryDate: Date;
     planName: string;
+    sessionIds?: string[];
   }
 ): Promise<{ enrolledCount: number }> {
-  const windowStart = new Date(
-    Math.max(params.startDate.getTime(), Date.now() - 60 * 60 * 1000)
-  );
+  const membership = await db.studentMembership.findFirst({
+    where: {
+      id: params.membershipId, tenantId: params.tenantId, studentId: params.studentId,
+      status: 'ACTIVE', deletedAt: null, autoEnrollSnapshot: true, batchIdSnapshot: params.batchId,
+      planTypeSnapshot: { in: ['COURSE_PACKAGE', 'TIME_UNLIMITED'] },
+      student: { status: 'ACTIVE', deletedAt: null },
+    },
+    select: { homeBranchId: true, isMultiBranchSnapshot: true, startDate: true, expiryDate: true, attendanceModeSnapshot: true },
+  });
+  if (!membership || (!membership.isMultiBranchSnapshot && !membership.homeBranchId)) {
+    return { enrolledCount: 0 };
+  }
 
   const sessions = await db.classSessionInstance.findMany({
     where: {
       tenantId: params.tenantId,
       batchId: params.batchId,
-      status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+      ...(params.sessionIds ? { id: { in: params.sessionIds } } : {}),
+      status: 'SCHEDULED',
+      branch: { isActive: true, deletedAt: null },
+      ...(membership.isMultiBranchSnapshot ? {} : { branchId: membership.homeBranchId! }),
       startTimestamp: {
-        gte: windowStart,
-        lte: params.expiryDate,
+        gte: new Date(Math.max(membership.startDate.getTime(), Date.now())),
+        lte: membership.expiryDate,
       },
     },
     select: {
@@ -190,13 +206,15 @@ export async function autoEnrollMembershipInBatchSessions(
 
   let enrolledCount = 0;
   for (const session of sessions) {
+    const [attendanceMode] = classAttendanceModes(session.deliveryMode, membership.attendanceModeSnapshot);
+    if (!attendanceMode) continue;
     const enrolled = await upsertAutoBookingForSession(db, {
       tenantId: params.tenantId,
       studentId: params.studentId,
       membershipId: params.membershipId,
       sessionId: session.id,
       capacity: session.capacity,
-      deliveryMode: session.deliveryMode,
+      attendanceMode,
       planName: params.planName,
     });
     if (enrolled) enrolledCount++;
@@ -226,6 +244,7 @@ export async function autoEnrollNewBatchSessionsForMemberships(
       deletedAt: null,
       expiryDate: { gte: now },
     },
+    orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
     select: {
       id: true,
       studentId: true,
@@ -235,42 +254,23 @@ export async function autoEnrollNewBatchSessionsForMemberships(
     },
   });
 
-  if (activeMemberships.length === 0) return { enrolledCount: 0 };
-
-  const sessions = await prisma.classSessionInstance.findMany({
-    where: {
-      tenantId,
-      id: { in: sessionIds },
-      status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
-    },
-    select: {
-      id: true,
-      capacity: true,
-      deliveryMode: true,
-      startTimestamp: true,
-    },
-    orderBy: { startTimestamp: 'asc' },
-  });
-
   let enrolledCount = 0;
   for (const membership of activeMemberships) {
-    for (const session of sessions) {
-      if (
-        session.startTimestamp < membership.startDate ||
-        session.startTimestamp > membership.expiryDate
-      ) {
-        continue;
-      }
-      const enrolled = await upsertAutoBookingForSession(prisma, {
+    try {
+      const result = await prisma.$transaction((tx) => autoEnrollMembershipInBatchSessions(tx, {
         tenantId,
         studentId: membership.studentId,
         membershipId: membership.id,
-        sessionId: session.id,
-        capacity: session.capacity,
-        deliveryMode: session.deliveryMode,
+        batchId,
+        startDate: membership.startDate,
+        expiryDate: membership.expiryDate,
         planName: membership.planNameSnapshot,
-      });
-      if (enrolled) enrolledCount++;
+        sessionIds,
+      }), { isolationLevel: 'Serializable' });
+      enrolledCount += result.enrolledCount;
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          !['P2002', 'P2034'].includes(error.code)) throw error;
     }
   }
 

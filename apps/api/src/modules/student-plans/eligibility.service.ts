@@ -3,7 +3,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { prisma, MembershipStatus } from '@yogaos/database';
-import { MembershipEligibilityResult } from '@yogaos/contracts';
+import { classAttendanceModes, type ClassAttendanceMode, type MembershipEligibilityResult } from '@yogaos/contracts';
 import {
   BranchScopeContext,
   assertBranchAllowed,
@@ -15,7 +15,8 @@ export class EligibilityService {
     tenantId: string,
     studentId: string,
     sessionInstanceId: string,
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
+    requestedMode?: ClassAttendanceMode
   ): Promise<MembershipEligibilityResult> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionInstanceId, tenantId },
@@ -37,7 +38,8 @@ export class EligibilityService {
         studentId,
         status: MembershipStatus.ACTIVE,
         deletedAt: null,
-        expiryDate: { gte: now },
+        expiryDate: { gte: now > session.startTimestamp ? now : session.startTimestamp },
+        startDate: { lte: session.startTimestamp },
       },
       orderBy: { expiryDate: 'asc' },
     });
@@ -91,7 +93,13 @@ export class EligibilityService {
     }
 
     // Check credits (TIME_UNLIMITED & COURSE_PACKAGE do not consume per-class credits)
-    const creditEligible = batchEligible.filter((m) => {
+    const allowsMode = (membershipMode: ClassAttendanceMode | null) =>
+      classAttendanceModes(session.deliveryMode, membershipMode).some(mode => !requestedMode || requestedMode === mode);
+    const modeEligible = batchEligible.filter(membership => allowsMode(membership.attendanceModeSnapshot));
+    if (!modeEligible.length) {
+      return { eligible: false, reason: 'Membership does not cover this attendance mode' };
+    }
+    const creditEligible = modeEligible.filter((m) => {
       if (m.planTypeSnapshot === 'TIME_UNLIMITED' || m.planTypeSnapshot === 'COURSE_PACKAGE') {
         return true;
       }
@@ -119,6 +127,7 @@ export class EligibilityService {
 
     return {
       eligible: true,
+      attendanceMode: requestedMode ?? classAttendanceModes(session.deliveryMode, selected.attendanceModeSnapshot)[0],
       studentMembershipId: selected.id,
       planType: selected.planTypeSnapshot,
       planName: selected.planNameSnapshot,

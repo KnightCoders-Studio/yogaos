@@ -1,3 +1,8 @@
+import {blocksRepeatPurchase,ownedPlanWhere,unsettledPlanWhere} from '../student-plans/purchase-policy.js';
+import {testGatewayEnabled} from '../billing/razorpay-policy.js';
+import {RazorpayService} from '../billing/razorpay.service.js';
+import {assertStudentSessionOrigin} from '../../common/security/student-session-policy.js';
+import { localAuthDebugEnabled } from '../../common/security/dev-auth-policy.js';
 import {
   Injectable,
   NotFoundException,
@@ -5,6 +10,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { prisma, Prisma, BookingStatus, MembershipStatus } from '@yogaos/database';
+import { classAttendanceModes } from '@yogaos/contracts';
 import type {
   StudentRequestOtpInput,
   StudentVerifyOtpInput,
@@ -33,7 +39,8 @@ export class StudentPortalService {
   constructor(
     private readonly cryptoService: CryptoService,
     private readonly bookingsService: BookingsService,
-    private readonly invoicesService: InvoicesService
+    private readonly invoicesService: InvoicesService,
+    private readonly razorpay: RazorpayService
   ) {}
 
   private async findMatchingStudents(mobilePhone: string, studioSlug?: string) {
@@ -79,6 +86,7 @@ export class StudentPortalService {
   }
 
   async requestOtp(input: StudentRequestOtpInput) {
+    if(!localAuthDebugEnabled())throw new BadRequestException('SMS delivery is not configured. Sign in with your Academy account or studio PIN.');
     const matches = await this.findMatchingStudents(input.mobilePhone, input.studioSlug);
 
     if (matches.length === 0) {
@@ -94,11 +102,12 @@ export class StudentPortalService {
         studios: matches.map((m) => ({
           slug: m.organization.slug,
           name: m.organization.name,
-          studentName: m.fullName,
+          studentName: '',
         })),
       };
     }
 
+    if(matches.length!==1)throw new BadRequestException('Select your studio or contact the studio to resolve duplicate mobile records.');
     const student = matches[0];
     const normalizedPhone = normalizePhone(student.mobilePhone);
     const otp = String(crypto.randomInt(100000, 999999));
@@ -122,11 +131,13 @@ export class StudentPortalService {
       studentName: student.fullName,
       expiresInMinutes: 10,
       // Expose OTP in non-production environments so local flows work without an SMS provider
-      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
+      devOtp: localAuthDebugEnabled() ? otp : undefined,
     };
   }
 
   private async issuePortalSession(studentId: string, tenantId: string): Promise<string> {
+    const linked=await prisma.student.findFirst({where:{id:studentId,tenantId,deletedAt:null},select:{academyUserId:true,courseApplications:{select:{id:true},take:1}}});
+    if(!linked||linked.academyUserId||linked.courseApplications.length)throw new UnauthorizedException('Sign in with the Academy account used for your admission.');
     const rawToken = `st_${crypto.randomBytes(32).toString('hex')}`;
     const tokenHash = this.cryptoService.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
@@ -144,10 +155,12 @@ export class StudentPortalService {
   }
 
   async verifyOtp(input: StudentVerifyOtpInput) {
+    if(!localAuthDebugEnabled())throw new UnauthorizedException('SMS verification is not configured');
     const matches = await this.findMatchingStudents(input.mobilePhone, input.studioSlug);
     if (matches.length === 0) {
       throw new NotFoundException('No active student found with this mobile number');
     }
+    if(matches.length!==1)throw new BadRequestException('Select your studio or contact the studio to resolve duplicate mobile records.');
     const student = matches[0];
     const normalizedPhone = normalizePhone(student.mobilePhone);
     const otpHash = this.cryptoService.hashToken(input.otp.trim());
@@ -167,10 +180,8 @@ export class StudentPortalService {
       throw new UnauthorizedException('Invalid or expired OTP code. Please request a new OTP.');
     }
 
-    await prisma.studentOtpChallenge.update({
-      where: { id: challenge.id },
-      data: { consumedAt: new Date() },
-    });
+    const consumed=await prisma.studentOtpChallenge.updateMany({where:{id:challenge.id,consumedAt:null,expiresAt:{gt:new Date()}},data:{consumedAt:new Date()}});
+    if(consumed.count!==1)throw new UnauthorizedException('OTP already used or expired');
 
     const token = await this.issuePortalSession(student.id, student.tenantId);
 
@@ -197,11 +208,12 @@ export class StudentPortalService {
         studios: matches.map((m) => ({
           slug: m.organization.slug,
           name: m.organization.name,
-          studentName: m.fullName,
+          studentName: '',
         })),
       };
     }
 
+    if(matches.length!==1)throw new BadRequestException('Select your studio or contact the studio to resolve duplicate mobile records.');
     const student = matches[0];
     if (!student.portalPinHash) {
       throw new UnauthorizedException(
@@ -227,36 +239,8 @@ export class StudentPortalService {
     };
   }
 
-  async loginWithBookingToken(input: StudentTokenLoginInput) {
-    const cleanToken = input.joinToken.trim();
-    const booking = await prisma.booking.findUnique({
-      where: { joinToken: cleanToken },
-      include: {
-        student: true,
-        organization: { select: { id: true, name: true, slug: true, timezone: true, deletedAt: true } },
-      },
-    });
-
-    if (!booking || booking.student.deletedAt || booking.organization.deletedAt) {
-      throw new NotFoundException('Class pass token not found or inactive');
-    }
-
-    const token = await this.issuePortalSession(booking.studentId, booking.tenantId);
-    return {
-      token,
-      student: {
-        id: booking.student.id,
-        fullName: booking.student.fullName,
-        mobilePhone: booking.student.mobilePhone,
-        email: booking.student.email,
-      },
-      studio: {
-        id: booking.organization.id,
-        name: booking.organization.name,
-        slug: booking.organization.slug,
-        timezone: booking.organization.timezone,
-      },
-    };
+  async loginWithBookingToken(_input: StudentTokenLoginInput): Promise<never> {
+    throw new UnauthorizedException('A class pass is only for joining its class. Sign in to your Academy account or use your studio PIN for dashboard access.');
   }
 
   private async learningSessionFilter(tenantId:string,studentId:string,journey:string):Promise<Prisma.ClassSessionInstanceWhereInput>{
@@ -284,11 +268,46 @@ export class StudentPortalService {
     if (!session || session.revokedAt || session.expiresAt < new Date()) {
       throw new UnauthorizedException('Student portal session is invalid or expired');
     }
-    if (session.student.deletedAt || session.organization.deletedAt || ['INACTIVE','SUSPENDED'].includes(session.student.status) || (session.student.status==='LEAD' && await prisma.courseApplication.count({where:{tenantId:session.tenantId,studentId:session.studentId}}))) {
+    if (session.student.tenantId!==session.tenantId || session.student.deletedAt || session.organization.deletedAt || ['INACTIVE','SUSPENDED'].includes(session.student.status) || (session.student.status==='LEAD' && await prisma.courseApplication.count({where:{tenantId:session.tenantId,studentId:session.studentId}}))) {
       throw new UnauthorizedException('Student account is inactive');
     }
 
+    await assertStudentSessionOrigin(session);
     return session;
+  }
+
+  async getInvoicePdfForStudent(rawToken: string | undefined, invoiceId: string) {
+    const session = await this.authenticatePortalToken(rawToken);
+    const owned = await prisma.taxInvoice.findFirst({
+      where: { id: invoiceId, tenantId: session.tenantId, studentId: session.studentId },
+      select: { id: true },
+    });
+    if (!owned) throw new NotFoundException('Invoice not found');
+    return this.invoicesService.getInvoicePdf(session.tenantId, invoiceId);
+  }
+
+  async getBillingHistory(rawToken: string | undefined, pageInput: number) {
+    const session = await this.authenticatePortalToken(rawToken);
+    const page = Number.isInteger(pageInput) && pageInput > 0 ? Math.min(pageInput, 1000) : 1;
+    const take = 20;
+    const [invoices, payments] = await Promise.all([
+      prisma.taxInvoice.findMany({
+        where: { tenantId: session.tenantId, studentId: session.studentId },
+        select: { id: true, invoiceNumber: true, issueDate: true, dueDate: true, totalAmount: true, amountPaid: true, balanceDue: true, status: true },
+        orderBy: [{ issueDate: 'desc' }, { id: 'desc' }], skip: (page - 1) * take, take: take + 1,
+      }),
+      prisma.paymentTransaction.findMany({
+        where: { tenantId: session.tenantId, studentId: session.studentId, status: 'COMPLETED' },
+        select: { id: true, invoiceId: true, invoice: { select: { invoiceNumber: true } }, receiptNumber: true, amount: true, refundedAmount: true, paymentMode: true, paidAt: true, utrReference: true },
+        orderBy: [{ paidAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * take, take: take + 1,
+      }),
+    ]);
+    return {
+      invoices: invoices.slice(0, take).map(i => ({ ...i, issueDate: i.issueDate.toISOString(), dueDate: i.dueDate?.toISOString() ?? null, totalAmount: Number(i.totalAmount), amountPaid: Number(i.amountPaid), balanceDue: Number(i.balanceDue) })),
+      payments: payments.slice(0, take).map(p => ({ id: p.id, invoiceId: p.invoiceId, invoiceNumber: p.invoice?.invoiceNumber ?? null, receiptNumber: p.receiptNumber ?? p.id.slice(0, 8).toUpperCase(), amount: Number(p.amount), refundedAmount: Number(p.refundedAmount), paymentMode: p.paymentMode, paidAt: p.paidAt.toISOString(), utrReference: p.utrReference })),
+      hasMoreInvoices: invoices.length > take,
+      hasMorePayments: payments.length > take,
+    };
   }
 
   async getDashboard(rawToken?: string): Promise<StudentPortalDashboard> {
@@ -296,7 +315,7 @@ export class StudentPortalService {
     const { student, organization } = portalSession;
     const learningFilter=await this.learningSessionFilter(student.tenantId,student.id,portalSession.academyJourney);
     const now = new Date();
-    const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const scheduleHorizon = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
 
     const [
       bookings,
@@ -308,6 +327,7 @@ export class StudentPortalService {
       creditLedgerEntries,
       invoiceTotals,
       paymentTotals,
+      blockedInvoices,
     ] =
       await Promise.all([
         prisma.booking.findMany({
@@ -333,7 +353,7 @@ export class StudentPortalService {
           },
         }),
         prisma.studentMembership.findMany({
-          where: { tenantId: student.tenantId, studentId: student.id },
+          where: { tenantId: student.tenantId, studentId: student.id, deletedAt:null },
           include: {
             batch: { select: { name: true } },
           },
@@ -345,7 +365,7 @@ export class StudentPortalService {
             ...learningFilter,
             status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
             endTimestamp: { gte: now },
-            startTimestamp: { lte: sevenDaysLater },
+            startTimestamp: { lte: scheduleHorizon },
           },
           include: {
             classType: { select: { name: true } },
@@ -360,7 +380,7 @@ export class StudentPortalService {
             },
           },
           orderBy: { startTimestamp: 'asc' },
-          take: 25,
+          take: 250,
         }),
         prisma.taxInvoice.findMany({
           where: {
@@ -385,6 +405,7 @@ export class StudentPortalService {
             tenantId: student.tenantId,
             isActive: true,
             deletedAt: null,
+            planType: { in: ['COURSE_PACKAGE', 'TIME_UNLIMITED'] },
             ...(portalSession.academyJourney==='student'?{OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}]}:{id:{in:[]}}),
           },
           include: {
@@ -392,6 +413,7 @@ export class StudentPortalService {
               select: {
                 name: true,
                 daysOfWeek: true,
+                deliveryMode: true,
                 startTime: true,
                 endTime: true,
                 classType: { select: { name: true, category: true, level: true } },
@@ -415,6 +437,7 @@ export class StudentPortalService {
         }),
         prisma.taxInvoice.aggregate({where:{tenantId:student.tenantId,studentId:student.id,status:{not:'VOID'}},_sum:{totalAmount:true,balanceDue:true}}),
         prisma.paymentTransaction.aggregate({where:{tenantId:student.tenantId,studentId:student.id,status:'COMPLETED'},_sum:{amount:true}}),
+        prisma.taxInvoice.findMany({where:{tenantId:student.tenantId,studentId:student.id,membershipPlanId:{not:null},...unsettledPlanWhere()},select:{membershipPlanId:true}}),
       ]);
 
     const activeCourseEnrollments=await prisma.instituteEnrollment.findMany({where:{tenantId:student.tenantId,studentId:student.id,status:'ACTIVE',batchId:{not:null},rel_courseId:{kind:portalSession.academyJourney==='student'?{not:'YTTC'}:'YTTC'}},select:{batchId:true}});
@@ -450,7 +473,7 @@ export class StudentPortalService {
     const upcomingBookings = records
       .filter(
         (r) =>
-          r.trackingOutcome === 'UPCOMING' ||
+          (r.trackingOutcome === 'UPCOMING' && new Date(r.endTimestamp) > now && r.sessionStatus !== 'COMPLETED') ||
           r.trackingOutcome === 'IN_PROGRESS' ||
           (r.isLiveNow && r.trackingOutcome !== 'CANCELLED')
       )
@@ -489,6 +512,17 @@ export class StudentPortalService {
         id: s.id,
         batchId: s.batchId ?? null,
         includedInCourse: !!s.batchId && courseBatchIds.has(s.batchId),
+        availableAttendanceModes: s.startTimestamp <= now ? [] :
+          classAttendanceModes(s.deliveryMode).filter(mode =>
+            courseBatchIds.has(s.batchId) ||
+            activeValidMemberships.some(m =>
+              m.startDate <= s.startTimestamp && m.expiryDate >= s.startTimestamp &&
+              (m.isMultiBranchSnapshot || m.homeBranchId === s.branchId) &&
+              (!m.batchIdSnapshot || m.batchIdSnapshot === s.batchId) &&
+              (!m.attendanceModeSnapshot || m.attendanceModeSnapshot === mode) &&
+              (m.planTypeSnapshot === 'TIME_UNLIMITED' || m.planTypeSnapshot === 'COURSE_PACKAGE' || (m.remainingCredits ?? 0) > 0)
+            )
+          ),
         className: s.classType.name,
         branchName: s.branch.name,
         roomName: s.room.name,
@@ -503,9 +537,9 @@ export class StudentPortalService {
           s.dropInPrice !== null && s.dropInPrice !== undefined
             ? Number(s.dropInPrice)
             : null,
-        meetingUrl: s.bookings.some(b=>b.studentId===student.id)?s.meetingUrl??null:null,
+        meetingUrl: null,
       })),
-      availablePlans: availablePlans.map((p) => ({
+      availablePlans: availablePlans.filter(p=>!memberships.some(m=>m.membershipPlanId===p.id&&!m.deletedAt&&blocksRepeatPurchase(m.status,m.expiryDate,now))&&!blockedInvoices.some(i=>i.membershipPlanId===p.id)).map((p) => ({
         id: p.id,
         name: p.name,
         description: p.description,
@@ -520,6 +554,7 @@ export class StudentPortalService {
         id: m.id,
         planName: m.planNameSnapshot,
         planType: m.planTypeSnapshot,
+        attendanceMode: m.attendanceModeSnapshot,
         status: m.status,
         startDate: m.startDate.toISOString(),
         expiryDate: m.expiryDate.toISOString(),
@@ -565,6 +600,7 @@ export class StudentPortalService {
           amountPaid: Number(i.amountPaid),
           balanceDue: Number(i.balanceDue),
           status: i.status,
+          razorpayTestAvailable: portalSession.academyJourney==='student' && Boolean(i.membershipPlanId) && !i.academyCourseApplicationId && i.currency==='INR' && i.tenantId===process.env.RAZORPAY_TENANT_ID && testGatewayEnabled(process.env),
         })),
         payments: studentPayments.map((p) => ({
           id: p.id,
@@ -613,6 +649,7 @@ export class StudentPortalService {
 
   async setPortalPin(rawToken: string | undefined, pinOrPassword: string) {
     const portalSession = await this.authenticatePortalToken(rawToken);
+    if(portalSession.student.academyUserId||await prisma.courseApplication.count({where:{tenantId:portalSession.tenantId,studentId:portalSession.studentId}}))throw new BadRequestException('Manage your password through your Academy account.');
     const hash = await this.cryptoService.hashPassword(pinOrPassword.trim());
     await prisma.student.update({
       where: { id: portalSession.student.id },
@@ -639,6 +676,7 @@ export class StudentPortalService {
       where: {
         OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}],
         id: input.membershipPlanId,
+        planType: { in: ['COURSE_PACKAGE', 'TIME_UNLIMITED'] },
         tenantId: student.tenantId,
         isActive: true,
         deletedAt: null,
@@ -656,6 +694,7 @@ export class StudentPortalService {
     });
     const actorUserId = fallbackUser?.userId || student.id;
 
+    if(await prisma.studentMembership.findFirst({where:{tenantId:student.tenantId,studentId:student.id,membershipPlanId:plan.id,...ownedPlanWhere(new Date())}}))throw new BadRequestException('You already own this package. Open your membership history.');
     const pending=await prisma.taxInvoice.findFirst({where:{tenantId:student.tenantId,studentId:student.id,membershipPlanId:plan.id,status:{in:['ISSUED','PARTIALLY_PAID']}}});
     if(pending)return this.getDashboard(rawToken);
     await this.invoicesService.createInvoice(
@@ -690,6 +729,14 @@ export class StudentPortalService {
     return this.getDashboard(rawToken);
   }
 
+  async membershipPayment(rawToken:string|undefined,invoiceId:string,action:'start'|'verify'|'refresh',body?:unknown){
+    const session=await this.authenticatePortalToken(rawToken);
+    if(session.academyJourney!=='student')throw new BadRequestException('Regular student account required');
+    const invoice=await prisma.taxInvoice.findFirst({where:{id:invoiceId,tenantId:session.tenantId,studentId:session.studentId,membershipPlanId:{not:null},academyCourseApplicationId:null}});
+    if(!invoice)throw new NotFoundException('Membership invoice not found');
+    const scope={tenantId:session.tenantId,studentId:session.studentId,invoiceId};
+    if(action==='verify')return this.razorpay.verify(scope,body);if(action==='refresh')return this.razorpay.refresh(scope);return this.razorpay.start(scope);
+  }
   async logout(rawToken?: string) {
     if (!rawToken) return;
     const tokenHash = this.cryptoService.hashToken(rawToken);

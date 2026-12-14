@@ -1,4 +1,5 @@
 'use client';
+import {staffHome} from '../lib/staff-access';
 
 import React, { useEffect } from 'react';
 import Link from 'next/link';
@@ -12,7 +13,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!isLoading && user) {
-      router.replace(activeRole==='INSTRUCTOR'||activeRole==='THERAPIST'?'/instructor':'/dashboard');
+      router.replace(staffHome(activeRole));
     }
   }, [user, isLoading, activeRole, router]);
 
@@ -80,7 +81,7 @@ export default function Home() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-stone-600">
-              Prevent instructor double-bookings across studios, auto-promote waitlists, and check in walk-ins fast.
+              Check instructor availability across studios, manage waitlists, and check in walk-ins.
             </p>
             <Link href="/login" className="block">
               <Button variant="outline" size="sm" className="w-full">

@@ -10,13 +10,15 @@ export const CreateBranchSchema = z.object({
   postalCode: z.string().min(3).max(16),
   phone: z.string().min(6).max(32),
   email: z.string().email('Invalid email address'),
-  operatingHours: z.record(z.any()).optional().nullable(),
+  operatingHours: z.record(z.string(), z.any()).optional().nullable(),
   isActive: z.boolean().default(true),
 });
 
 export type CreateBranchRequest = z.input<typeof CreateBranchSchema>;
 
-export const UpdateBranchSchema = CreateBranchSchema.partial();
+export const UpdateBranchSchema = CreateBranchSchema.partial().extend({
+  isActive: CreateBranchSchema.shape.isActive.unwrap().optional(),
+});
 export type UpdateBranchRequest = z.input<typeof UpdateBranchSchema>;
 
 export const BranchDetailsSchema = z.object({
@@ -31,7 +33,7 @@ export const BranchDetailsSchema = z.object({
   postalCode: z.string(),
   phone: z.string(),
   email: z.string(),
-  operatingHours: z.record(z.any()).optional().nullable(),
+  operatingHours: z.record(z.string(), z.any()).optional().nullable(),
   isActive: z.boolean(),
   roomCount: z.number().optional(),
   createdAt: z.string(),
@@ -82,8 +84,8 @@ export const UpdateOrganizationSettingsSchema = z.object({
   isGstRegistered: z.boolean().optional(),
   gstin: z.string().max(15).optional().nullable(),
   panNumber: z.string().max(10).optional().nullable(),
-  billingAddress: z.record(z.any()).optional().nullable(),
-  settings: z.record(z.any()).optional().nullable(),
+  billingAddress: z.record(z.string(), z.any()).optional().nullable(),
+  settings: z.record(z.string(), z.any()).optional().nullable(),
 });
 
 export type UpdateOrganizationSettingsRequest = z.infer<typeof UpdateOrganizationSettingsSchema>;

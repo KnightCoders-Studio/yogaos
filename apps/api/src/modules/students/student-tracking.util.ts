@@ -3,20 +3,7 @@ import type {
   StudentTrackingOutcome,
   StudentTrackingSummary,
 } from '@yogaos/contracts';
-
-export function resolveLiveRoomUrl(
-  sessionId: string,
-  deliveryMode?: string | null,
-  meetingUrl?: string | null
-): string | null {
-  if (meetingUrl && meetingUrl.trim()) {
-    return meetingUrl.trim();
-  }
-  if (deliveryMode === 'ONLINE' || deliveryMode === 'HYBRID') {
-    return `https://meet.jit.si/YogaOS-${sessionId}`;
-  }
-  return null;
-}
+import { ATTENDANCE_GRACE_MS } from '../../common/security/class-pass-policy.js';
 
 export function classifyBookingOutcome(
   booking: {
@@ -50,7 +37,7 @@ export function classifyBookingOutcome(
   }
 
   if (booking.status === 'NO_SHOW') {
-    return { outcome: 'MISSED', missReason: 'Marked No-Show by studio', isLiveNow: false };
+    return { outcome: 'MISSED', missReason: 'No check-in recorded', isLiveNow: false };
   }
 
   if (booking.status === 'LATE_CANCEL') {
@@ -91,7 +78,7 @@ export function classifyBookingOutcome(
   }
 
   // Remaining status is BOOKED
-  if (booking.session.status === 'COMPLETED' || booking.session.endTimestamp < now) {
+  if (booking.session.endTimestamp.getTime() + ATTENDANCE_GRACE_MS <= now.getTime()) {
     return {
       outcome: 'MISSED',
       missReason: 'Scheduled class ended without check-in',
@@ -208,12 +195,8 @@ export function computeStudentTracking(
       attendedMinutes: b.attendance?.attendedMinutes ?? 0,
       completionStatus: b.attendance?.completionStatus ?? null,
       checkInMethod: b.attendance?.checkInMethod ?? null,
-      meetingUrl: b.session.meetingUrl ?? null,
-      liveRoomUrl: resolveLiveRoomUrl(
-        b.sessionInstanceId,
-        deliveryMode,
-        b.session.meetingUrl
-      ),
+      meetingUrl: null,
+      liveRoomUrl: null,
     });
   }
 

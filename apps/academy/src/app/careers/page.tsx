@@ -1,2 +1,2 @@
-import {JourneyDashboard} from '../../components/journey-dashboard';
-export default function Page(){return <JourneyDashboard mode="careers"/>;}
+import {CareerDashboard} from '../../components/career-dashboard';
+export default function Page(){return <CareerDashboard/>;}

@@ -9,8 +9,16 @@ const ok=(data:unknown)=>({success:true,data,timestamp:new Date().toISOString()}
 export class InstituteController{
  constructor(private readonly service:InstituteService){}
  @Get('resources') resources(@CurrentUser() u:AuthenticatedUser){return ok(this.service.resources(u));}
+ @Get('inventory/categories') async inventoryCategories(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.inventoryCategories(u));}
+ @Post('inventory/categories') async createInventoryCategory(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.saveInventoryCategory(u,body));}
+ @Patch('inventory/categories/:id') async updateInventoryCategory(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string,@Body() body:unknown){return ok(await this.service.saveInventoryCategory(u,body,id));}
+ @Get('inventory/summary') async inventorySummary(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.inventorySummary(u));}
+ @Get('inventory/product/:id') async inventoryProduct(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string){return ok(await this.service.inventoryProduct(u,id));}
+ @Post('inventory/bulk') async inventoryBulk(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.inventoryBulk(u,body));}
  @Get('reports') async reports(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.reports(u));}
  @Get('teaching') async teaching(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.teaching(u));}
+ @Get('yttc/progress') async yttcProgress(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.yttcProgress(u));}
+ @Post('yttc/progress/:id/sync') async syncYttcProgress(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string,@Body() body:{replaceExisting?:boolean}){return ok(await this.service.syncYttcProgress(u,id,body?.replaceExisting===true));}
  @Post('teaching/:action') async teach(@CurrentUser() u:AuthenticatedUser,@Param('action') action:string,@Body() body:unknown){return ok(await this.service.teach(u,action,body));}
  @Get(':key/options/:field') async options(@CurrentUser() u:AuthenticatedUser,@Param('key') key:string,@Param('field') field:string){return ok(await this.service.options(u,key,field));}
  @Get(':key') async list(@CurrentUser() u:AuthenticatedUser,@Param('key') key:string,@Query('page') page?:string){return ok(await this.service.list(u,key,Math.max(1,Math.min(100000,Math.floor(Number(page)||1)))));}

@@ -36,8 +36,6 @@ export class AuthGuard implements CanActivate {
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       sessionToken = authHeader.substring(7);
-    } else if (request.cookies?.['yogaos_session']) {
-      sessionToken = request.cookies['yogaos_session'];
     }
 
     if (!sessionToken) {

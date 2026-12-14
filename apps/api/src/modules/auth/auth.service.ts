@@ -1,3 +1,4 @@
+import { localAuthDebugEnabled } from '../../common/security/dev-auth-policy.js';
 import {
   Injectable,
   Optional,
@@ -229,7 +230,7 @@ export class AuthService {
           '[SANDBOX EMAIL] Login verification challenge issued for unrecognized IP'
         );
 
-        const isDev = process.env.NODE_ENV !== 'production';
+        const isDev = localAuthDebugEnabled();
         throw new UnauthorizedException({
           statusCode: HttpStatus.UNAUTHORIZED,
           code: 'EMAIL_STEP_UP_REQUIRED',
@@ -299,10 +300,9 @@ export class AuthService {
       throw new BadRequestException('Login verification link is invalid or has expired');
     }
 
-    await prisma.emailLoginChallenge.update({
-      where: { id: challenge.id },
-      data: { consumedAt: new Date() },
-    });
+    if(challenge.ipAddress!==meta.ip)throw new BadRequestException('Open the verification link from the same sign-in location');
+    const consumed=await prisma.emailLoginChallenge.updateMany({where:{id:challenge.id,consumedAt:null,expiresAt:{gt:new Date()}},data:{consumedAt:new Date()}});
+    if(consumed.count!==1)throw new BadRequestException('Verification link already used or expired');
 
     await this.audit.log({
       userId: challenge.userId,
@@ -424,6 +424,7 @@ export class AuthService {
     data: ForgotPasswordRequest,
     meta: { ip?: string; userAgent?: string } = {}
   ): Promise<{ message: string; resetToken?: string }> {
+    if(!localAuthDebugEnabled())return {message:'Password reset email delivery is not configured. Contact your administrator.'};
     const email = data.email.toLowerCase();
     const user = await prisma.user.findUnique({ where: { email } });
 
@@ -452,7 +453,7 @@ export class AuthService {
       userAgent: meta.userAgent,
     });
 
-    const isDev = process.env.NODE_ENV !== 'production';
+    const isDev = localAuthDebugEnabled();
     return {
       message: 'If an account exists for that email, a password reset link has been generated.',
       ...(isDev ? { resetToken: rawToken } : {}),
@@ -469,22 +470,22 @@ export class AuthService {
       include: { user: true },
     });
 
-    if (!resetRecord || resetRecord.usedAt || resetRecord.expiresAt < new Date()) {
+    if (!resetRecord || resetRecord.user.deletedAt || resetRecord.usedAt || resetRecord.expiresAt < new Date()) {
       throw new BadRequestException('Password reset token is invalid or has expired');
     }
 
     const secretHash = await this.crypto.hashPassword(data.newPassword);
 
     await prisma.$transaction(async (tx) => {
+      const consumed = await tx.passwordResetToken.updateMany({where:{id:resetRecord.id,usedAt:null,expiresAt:{gt:new Date()}},data:{usedAt:new Date()}});
+      if(consumed.count!==1)throw new BadRequestException('Password reset token is invalid or has expired');
       await tx.userCredential.updateMany({
         where: { userId: resetRecord.userId, type: 'PASSWORD' },
         data: { secretHash },
       });
 
-      await tx.passwordResetToken.update({
-        where: { id: resetRecord.id },
-        data: { usedAt: new Date() },
-      });
+      await tx.passwordResetToken.updateMany({where:{userId:resetRecord.userId,usedAt:null},data:{usedAt:new Date()}});
+      await tx.studentPortalSession.updateMany({where:{student:{academyUserId:resetRecord.userId},revokedAt:null},data:{revokedAt:new Date()}});
 
       // Revoke active sessions on password change
       await tx.session.updateMany({

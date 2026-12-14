@@ -190,9 +190,9 @@ describe('P16 Conductor Engine Unit Tests', () => {
   describe('Conductor Zod Contracts', () => {
     it('validates InitConductorSessionSchema', () => {
       const valid = {
-        sessionInstanceId: '11111111-1111-1111-1111-111111111111',
-        sequenceVersionId: '22222222-2222-2222-2222-222222222222',
-        clientSessionUuid: '33333333-3333-3333-3333-333333333333',
+        sessionInstanceId: '11111111-1111-4111-8111-111111111111',
+        sequenceVersionId: '22222222-2222-4222-8222-222222222222',
+        clientSessionUuid: '33333333-3333-4333-8333-333333333333',
       };
       expect(() => InitConductorSessionSchema.parse(valid)).not.toThrow();
     });
@@ -218,7 +218,7 @@ describe('P16 Conductor Engine Unit Tests', () => {
       for (const action of actions) {
         const input = {
           action,
-          clientEventUuid: '44444444-4444-4444-4444-444444444444',
+          clientEventUuid: '44444444-4444-4444-8444-444444444444',
           currentStepIndex: 1,
           deltaSeconds: action === 'ADJUST_TIME' ? 30 : undefined,
         };

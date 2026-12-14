@@ -86,8 +86,8 @@ export const AuditLogListQuerySchema = z.object({
   branchId: z.string().uuid().optional(),
   action: z.string().optional(),
   resourceType: z.string().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  page: z.coerce.number<number>().int().min(1).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(100).default(50),
 });
 export type AuditLogListQuery = z.input<typeof AuditLogListQuerySchema>;
 

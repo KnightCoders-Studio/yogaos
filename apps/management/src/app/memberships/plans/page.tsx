@@ -92,7 +92,7 @@ export default function MembershipPlansPage() {
     loadData();
   };
 
-  const openCreateModal = (presetType: 'COURSE_PACKAGE' | 'CLASS_PACK' = 'COURSE_PACKAGE') => {
+  const openCreateModal = (presetType: 'COURSE_PACKAGE' | 'TIME_UNLIMITED' = 'COURSE_PACKAGE') => {
     setEditingPlan(null);
     const defaultBatch = batches[0];
     setName(presetType === 'COURSE_PACKAGE' && defaultBatch ? `${defaultBatch.name} (Monthly)` : '');
@@ -137,7 +137,7 @@ export default function MembershipPlansPage() {
     setIsMultiBranchValid(plan.isMultiBranchValid);
     setHomeBranchId(plan.homeBranchId || '');
     setBatchId(plan.batchId || '');
-    setAutoEnrollClasses(Boolean(plan.autoEnrollClasses || plan.planType === 'COURSE_PACKAGE'));
+    setAutoEnrollClasses(Boolean(plan.autoEnrollClasses));
     setYogaStyle(plan.yogaStyle || '');
     setImageUrl(plan.imageUrl || '');
     setIncludedYogaTopics(plan.includedYogaTopics || []);
@@ -261,7 +261,7 @@ export default function MembershipPlansPage() {
             Packages, Plans &amp; Course Pricing
           </h1>
           <p className="text-sm text-stone-500 dark:text-stone-400">
-            Create Monthly Course Packages (students pay once &amp; auto-enroll without booking class-by-class), Unlimited passes, or Credit packs.
+            Create fixed-batch monthly packages or time-based studio memberships. Existing legacy passes remain in history.
           </p>
         </div>
         {canManage && (
@@ -269,8 +269,8 @@ export default function MembershipPlansPage() {
             <Button variant="primary" onClick={() => openCreateModal('COURSE_PACKAGE')}>
               + New Monthly Course Package
             </Button>
-            <Button variant="outline" onClick={() => openCreateModal('CLASS_PACK')}>
-              + Credit Pack / Plan
+            <Button variant="outline" onClick={() => openCreateModal('TIME_UNLIMITED')}>
+              + Studio Membership
             </Button>
           </div>
         )}
@@ -743,8 +743,7 @@ export default function MembershipPlansPage() {
                   >
                     <option value="COURSE_PACKAGE">Monthly Course Package (Pay once, auto-enrolled in batch)</option>
                     <option value="TIME_UNLIMITED">Studio Unlimited (All courses, time-based)</option>
-                    <option value="CLASS_PACK">Class Pack (Debits 1 credit per class)</option>
-                    <option value="SINGLE_DROP_IN">Single Drop-in (1 class attendance)</option>
+
                   </select>
                 </div>
               )}

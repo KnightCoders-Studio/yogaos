@@ -39,7 +39,8 @@ export class MediaFilesController {
     }
 
     const ext = path.extname(safeName).toLowerCase();
-    const contentType = MIME_BY_EXT[ext] || 'application/octet-stream';
+    if(ext==='.pdf'||!MIME_BY_EXT[ext])throw new NotFoundException('Public media file not found');
+    const contentType = MIME_BY_EXT[ext];
     const stream = fs.createReadStream(filePath);
     res.header('Content-Type', contentType);
     res.header('Cache-Control', 'public, max-age=31536000, immutable');

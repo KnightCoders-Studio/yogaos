@@ -7,7 +7,9 @@ import {
   Body,
   UseGuards,
   BadRequestException,
+  Res,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import {
   CreateInvoiceRequest,
   CreateInvoiceSchema,
@@ -71,6 +73,18 @@ export class InvoicesController {
       data: invoice,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @Get(':id/pdf')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
+  async downloadPdf(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Res() reply: FastifyReply) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    const { invoice, pdf } = await this.invoicesService.getInvoicePdf(user.activeTenantId, id, extractUserBranchScope(user));
+    const filename = `invoice-${invoice.invoiceNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+    return reply.header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .header('Cache-Control', 'private, no-store')
+      .send(Buffer.from(pdf));
   }
 
   @Post()

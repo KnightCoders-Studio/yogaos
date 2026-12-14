@@ -78,12 +78,12 @@ export default function ClassesAndBatchesPage() {
   const [newBatchCapacity, setNewBatchCapacity] = useState(15);
   const [newBatchDeliveryMode, setNewBatchDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
   const [newBatchDropInPrice, setNewBatchDropInPrice] = useState('');
-  const [newBatchMeetingUrl, setNewBatchMeetingUrl] = useState('');
 
   // Assign / Change Batch Teacher Modal
   const [assignTeacherBatch, setAssignTeacherBatch] = useState<BatchDetails | null>(null);
   const [assignTeacherId, setAssignTeacherId] = useState('');
   const [assigningTeacher, setAssigningTeacher] = useState(false);
+  const [assignTeacherError, setAssignTeacherError] = useState<string | null>(null);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -245,13 +245,11 @@ export default function ClassesAndBatchesPage() {
         capacity: Number(newBatchCapacity),
         deliveryMode: newBatchDeliveryMode,
         dropInPrice: newBatchDropInPrice.trim() ? Number(newBatchDropInPrice) : null,
-        meetingUrl: newBatchMeetingUrl.trim() || null,
       });
       setShowBatchModal(false);
       setNewBatchName('');
       setNewBatchDesc('');
       setNewBatchDropInPrice('');
-      setNewBatchMeetingUrl('');
       setActionSuccess('Class batch created successfully and first 30 days generated!');
       loadBatches();
     } catch (err: any) {
@@ -274,14 +272,15 @@ export default function ClassesAndBatchesPage() {
     try {
       setAssigningTeacher(true);
       setError(null);
+      setAssignTeacherError(null);
       await client.updateBatch(assignTeacherBatch.id, { instructorId: assignTeacherId });
       setActionSuccess(
-        `Assigned new teacher to "${assignTeacherBatch.name}" and updated future scheduled sessions.`
+        `Teacher changed for "${assignTeacherBatch.name}". Future classes are now scheduled with the new teacher.`
       );
       setAssignTeacherBatch(null);
       await loadBatches();
     } catch (err: any) {
-      setError(err?.message || 'Failed to assign teacher to batch');
+      setAssignTeacherError(err?.message || 'Failed to change teacher for this batch');
     } finally {
       setAssigningTeacher(false);
     }
@@ -585,10 +584,11 @@ export default function ClassesAndBatchesPage() {
                                 onClick={() => {
                                   setAssignTeacherBatch(b);
                                   setAssignTeacherId(b.instructorId);
+                                  setAssignTeacherError(null);
                                 }}
                                 className="mt-1 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
                               >
-                                Assign / Change Teacher
+                                Change teacher
                               </button>
                             )}
                           </td>
@@ -1015,18 +1015,9 @@ export default function ClassesAndBatchesPage() {
                     className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Custom Video URL (Optional)
-                  </label>
-                  <input
-                    type="url"
-                    value={newBatchMeetingUrl}
-                    onChange={(e) => setNewBatchMeetingUrl(e.target.value)}
-                    placeholder="Blank = built-in room"
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
+                {newBatchDeliveryMode !== 'OFFLINE' && (
+                  <p className="text-sm text-emerald-700">A private video room is created automatically for each online class. Students join from their class pass.</p>
+                )}
               </div>
 
               <div className="mt-6 flex justify-end gap-3">
@@ -1049,10 +1040,10 @@ export default function ClassesAndBatchesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
             <h2 className="mb-1 text-lg font-bold text-stone-900">
-              Assign Teacher: {assignTeacherBatch.name}
+              Change teacher: {assignTeacherBatch.name}
             </h2>
             <p className="mb-4 text-xs text-stone-500">
-              Assign a teacher profile to this batch. All future scheduled sessions in this batch will automatically switch to the selected teacher.
+              Current teacher: {assignTeacherBatch.instructorName}. {assignTeacherBatch.daysOfWeek.map((d) => DAYS_OF_WEEK[d]?.label).join(', ')} · {assignTeacherBatch.startTime}–{assignTeacherBatch.endTime}. Future classes will use the new teacher.
             </p>
             <form onSubmit={handleAssignBatchTeacher} className="space-y-4">
               <div>
@@ -1075,12 +1066,17 @@ export default function ClassesAndBatchesPage() {
                   ))}
                 </select>
               </div>
+              {assignTeacherError && (
+                <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                  {assignTeacherError}
+                </p>
+              )}
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setAssignTeacherBatch(null)}>
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" disabled={assigningTeacher || !assignTeacherId}>
-                  {assigningTeacher ? 'Assigning...' : 'Save Teacher Assignment'}
+                <Button type="submit" size="sm" disabled={assigningTeacher || !assignTeacherId || assignTeacherId === assignTeacherBatch.instructorId}>
+                  {assigningTeacher ? 'Saving...' : 'Save teacher change'}
                 </Button>
               </div>
             </form>

@@ -1,3 +1,4 @@
+import { creditedHeartbeatSeconds, onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import {
   Injectable,
   NotFoundException,
@@ -18,11 +19,12 @@ import {
   BookingDetails,
   BookingListQuery,
   PublicJoinInfo,
+  classAttendanceModes,
+  ONLINE_CLASS_ACCESS,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import { EligibilityService } from '../student-plans/eligibility.service.js';
 import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
-import { resolveLiveRoomUrl } from '../students/student-tracking.util.js';
 import {
   BranchScopeContext,
   applyBranchFilter,
@@ -74,11 +76,7 @@ export class BookingsService {
       deliveryMode: booking.session.deliveryMode,
       dropInPrice: booking.session.dropInPrice != null ? Number(booking.session.dropInPrice) : null,
       joinToken: booking.joinToken,
-      meetingUrl: resolveLiveRoomUrl(
-        booking.sessionInstanceId,
-        booking.session.deliveryMode,
-        booking.session.meetingUrl
-      ),
+      meetingUrl: null,
       className: booking.session.classType.name,
       sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
       sessionStart: booking.session.startTimestamp.toISOString(),
@@ -125,7 +123,7 @@ export class BookingsService {
     if (session.status === 'CANCELLED') {
       throw new BadRequestException('Cannot book into a cancelled session');
     }
-    if (session.status === 'COMPLETED') {
+    if (session.status === 'COMPLETED' || session.endTimestamp<=new Date()) {
       throw new BadRequestException('Cannot book into a completed past session');
     }
 
@@ -144,25 +142,41 @@ export class BookingsService {
       throw new ConflictException('Student already has an active booking for this session');
     }
 
+    const availableModes = classAttendanceModes(session.deliveryMode);
+    if (data.attendanceMode && !availableModes.includes(data.attendanceMode)) {
+      throw new BadRequestException('This class is not scheduled in the requested attendance mode');
+    }
+
     // 4. Check for student membership / pass eligibility
     const eligibility = await this.eligibility.checkEligibility(
       tenantId,
       data.studentId,
-      data.sessionInstanceId
+      data.sessionInstanceId,
+      branchScope,
+      data.attendanceMode
     );
     const courseIncluded = !!(options?.requireActivePass && session.batchId && await prisma.instituteEnrollment.findFirst({where:{tenantId,studentId:data.studentId,batchId:session.batchId,status:'ACTIVE'},select:{id:true}}));
     if (options?.requireActivePass && !eligibility.eligible && !courseIncluded) {
       throw new BadRequestException(
         eligibility.reason === 'Class pass has 0 remaining credits'
-          ? 'You have 0 credits left in your Credits Wallet. Buy a plan to book more classes.'
-          : 'You need an active Membership Plan or Class Credits in your Wallet to book this session. Go to Plans & Pricing to buy a plan.'
+          ? 'Your legacy pass has no remaining sessions. Contact the studio or choose a membership.'
+          : eligibility.reason === 'Membership does not cover this attendance mode'
+            ? 'Your membership does not cover the selected online or studio option'
+            : 'This session requires an active membership covering its date and batch. Check Plans & Pricing.'
       );
     }
     const linkedMembershipId = !courseIncluded && eligibility.eligible ? eligibility.studentMembershipId : null;
+    const resolvedAttendanceMode = data.attendanceMode ?? eligibility.attendanceMode ?? availableModes[0];
 
     // 5. Enforce capacity transactionally
     const booking = await prisma.$transaction(async (tx) => {
+      const current=await tx.classSessionInstance.findFirst({where:{id:session.id,tenantId,status:{in:['SCHEDULED','IN_PROGRESS']},endTimestamp:{gt:new Date()}}});
+      if(!current)throw new ConflictException('Class is no longer bookable');
+      if (!classAttendanceModes(current.deliveryMode).includes(resolvedAttendanceMode)) {
+        throw new ConflictException('Class delivery mode changed. Refresh and choose an available option');
+      }
       if (courseIncluded && !await tx.instituteEnrollment.findFirst({where:{tenantId,studentId:data.studentId,batchId:session.batchId!,status:'ACTIVE'},select:{id:true}})) throw new BadRequestException('Course enrollment is no longer active');
+      if(linkedMembershipId&&!await tx.studentMembership.findFirst({where:{id:linkedMembershipId,tenantId,studentId:data.studentId,status:'ACTIVE',deletedAt:null,startDate:{lte:current.startTimestamp},expiryDate:{gte:current.startTimestamp},AND:[{OR:[{batchIdSnapshot:null},{batchIdSnapshot:current.batchId}]},{OR:[{isMultiBranchSnapshot:true},{homeBranchId:current.branchId}]},{OR:[{attendanceModeSnapshot:null},{attendanceModeSnapshot:resolvedAttendanceMode}]}]}}))throw new BadRequestException('Membership does not cover this session');
       // Query current active bookings with lock or transactional count
       const activeBookingsCount = await tx.booking.count({
         where: {
@@ -172,20 +186,13 @@ export class BookingsService {
         },
       });
 
-      if (activeBookingsCount >= session.capacity) {
+      if (activeBookingsCount >= current.capacity) {
         throw new ConflictException(
           `Class session is at full capacity (${activeBookingsCount}/${session.capacity}). Student must be placed on the waitlist.`
         );
       }
 
       // Upsert booking
-      const resolvedAttendanceMode: DeliveryMode =
-        session.deliveryMode === DeliveryMode.ONLINE
-          ? DeliveryMode.ONLINE
-          : session.deliveryMode === DeliveryMode.HYBRID && data.attendanceMode === 'ONLINE'
-          ? DeliveryMode.ONLINE
-          : DeliveryMode.OFFLINE;
-
       let created = await tx.booking.upsert({
         where: {
           tenantId_sessionInstanceId_studentId: {
@@ -252,7 +259,7 @@ export class BookingsService {
 
       // Reserve / deduct 1 credit immediately at booking time so credit pack limits are strictly enforced
       if (linkedMembershipId) {
-        await this.creditLedger.redeemCredit(
+        const redemption=await this.creditLedger.redeemCredit(
           tx,
           tenantId,
           linkedMembershipId,
@@ -262,7 +269,7 @@ export class BookingsService {
         );
         created = await tx.booking.update({
           where: { id: created.id },
-          data: { isPassCreditDeducted: true },
+          data: { isPassCreditDeducted: redemption.remainingCredits!==null },
           include: {
             student: {
               select: {
@@ -314,7 +321,7 @@ export class BookingsService {
       });
 
       return created;
-    });
+    },{isolationLevel:'Serializable'});
 
     await this.audit.log({
       tenantId,
@@ -379,6 +386,7 @@ export class BookingsService {
 
     // Cancel booking and auto-promote waitlist entry if queue exists
     const updated = await prisma.$transaction(async (tx) => {
+      const current=await tx.booking.findFirst({where:{id:existing.id,tenantId}});if(!current||current.status!==existing.status||current.isPassCreditDeducted!==existing.isPassCreditDeducted)throw new ConflictException('Booking changed. Refresh and retry.');
       // Refund credit if it was previously deducted
       if (existing.isPassCreditDeducted && existing.studentMembershipId) {
         await this.creditLedger.refundCredit(
@@ -425,54 +433,8 @@ export class BookingsService {
         },
       });
 
-      // Check FIFO Waitlist for next student (FR-BKG-03: Cancellation & Auto-Promotion)
-      const nextWaitlisted = await tx.waitlistEntry.findFirst({
-        where: {
-          tenantId,
-          sessionInstanceId: existing.sessionInstanceId,
-          status: WaitlistStatus.WAITING,
-        },
-        orderBy: { priorityRank: 'asc' },
-      });
-
-      if (nextWaitlisted) {
-        // Promote next waitlisted student to BOOKED
-        const promotedBooking = await tx.booking.upsert({
-          where: {
-            tenantId_sessionInstanceId_studentId: {
-              tenantId,
-              sessionInstanceId: existing.sessionInstanceId,
-              studentId: nextWaitlisted.studentId,
-            },
-          },
-          create: {
-            tenantId,
-            sessionInstanceId: existing.sessionInstanceId,
-            studentId: nextWaitlisted.studentId,
-            status: BookingStatus.BOOKED,
-            source: BookingSource.FRONT_DESK,
-            notes: 'Auto-promoted from waitlist upon spot cancellation',
-          },
-          update: {
-            status: BookingStatus.BOOKED,
-            source: BookingSource.FRONT_DESK,
-            cancelledAt: null,
-            cancellationReason: null,
-            notes: 'Auto-promoted from waitlist upon spot cancellation',
-          },
-        });
-
-        await tx.waitlistEntry.update({
-          where: { id: nextWaitlisted.id },
-          data: {
-            status: WaitlistStatus.PROMOTED,
-            promotedToBookingId: promotedBooking.id,
-          },
-        });
-      }
-
       return cancelledBooking;
-    });
+    },{isolationLevel:'Serializable'});
 
     await this.audit.log({
       tenantId,
@@ -654,6 +616,7 @@ export class BookingsService {
         student: {
           select: {
             fullName: true,
+            status:true,deletedAt:true,
             healthDisclaimer: {
               select: { injurySummary: true, hasPregnancyAlert: true },
             },
@@ -698,7 +661,7 @@ export class BookingsService {
       },
     });
 
-    if (!booking || booking.organization.deletedAt) {
+    if (!booking || booking.organization.deletedAt || booking.student.deletedAt || booking.student.status!=='ACTIVE'||!['BOOKED','ATTENDED'].includes(booking.status)||booking.session.status==='CANCELLED'||Date.now()>booking.session.endTimestamp.getTime()+15*60000) {
       throw new NotFoundException('Class pass or magic join link was not found');
     }
 
@@ -800,11 +763,14 @@ export class BookingsService {
       (booking.attendanceMode as any) ||
       (booking.session.deliveryMode === DeliveryMode.ONLINE ? DeliveryMode.ONLINE : DeliveryMode.OFFLINE);
 
+    const liveAllowed = effectiveAttendanceMode === 'ONLINE' && booking.session.deliveryMode !== 'OFFLINE' &&
+      !checkedOutAt && onlineClassIsOpen(booking.session, now);
     return {
       bookingId: booking.id,
       joinToken: booking.joinToken,
       bookingStatus: booking.status,
       attendanceMode: effectiveAttendanceMode,
+      onlineClassOpen: liveAllowed,
       checkedInAt: checkedInAt ? checkedInAt.toISOString() : null,
       checkedOutAt: checkedOutAt ? checkedOutAt.toISOString() : null,
       attendedMinutes: booking.attendance?.attendedMinutes ?? elapsedMinutes,
@@ -837,114 +803,40 @@ export class BookingsService {
           booking.session.dropInPrice !== null && booking.session.dropInPrice !== undefined
             ? Number(booking.session.dropInPrice)
             : null,
-        meetingUrl: booking.session.meetingUrl ?? null,
-        liveRoomUrl: resolveLiveRoomUrl(
-          booking.session.id,
-          booking.session.deliveryMode,
-          booking.session.meetingUrl
-        ),
+        meetingUrl: null,
+        liveRoomUrl: null,
       },
-      conductor,
+      conductor:liveAllowed?conductor:null,
     };
   }
 
   async heartbeatPublicJoin(joinToken: string): Promise<PublicJoinInfo> {
-    const cleanToken = joinToken?.trim();
-    if (!cleanToken) {
-      throw new NotFoundException('Invalid join token');
-    }
-
     const booking = await prisma.booking.findUnique({
-      where: { joinToken: cleanToken },
-      include: {
-        session: true,
-        attendance: true,
-      },
+      where: { joinToken },
+      include: { session: true, attendance: true },
     });
-
-    if (!booking) {
-      throw new NotFoundException('Class pass or magic join link was not found');
+    const now = new Date();
+    if (!booking?.attendance || booking.attendanceMode !== 'ONLINE' ||
+        booking.attendance.checkInMethod !== 'ONLINE_TOKEN' || !onlineClassIsOpen(booking.session, now)) {
+      throw new BadRequestException('Online attendance is available during a connected class');
     }
 
-    if (booking.attendance && booking.attendance.completionStatus === AttendanceCompletionStatus.IN_PROGRESS) {
-      const now = new Date();
-      const attendedMinutes = Math.max(
-        1,
-        Math.round((now.getTime() - booking.attendance.checkedInAt.getTime()) / 60000)
-      );
-      const totalSessionMins = Math.max(
-        1,
-        Math.round(
-          (booking.session.endTimestamp.getTime() - booking.session.startTimestamp.getTime()) / 60000
-        )
-      );
-      const shouldAutoComplete =
-        now.getTime() >= booking.session.endTimestamp.getTime() &&
-        attendedMinutes >= Math.min(Math.round(totalSessionMins * 0.65), totalSessionMins);
-
-      await prisma.attendanceRecord.update({
-        where: { id: booking.attendance.id },
+    const attendance = booking.attendance;
+    if (attendance.completionStatus === AttendanceCompletionStatus.IN_PROGRESS) {
+      const previous = attendance.lastHeartbeatAt ?? attendance.checkedInAt;
+      // A missed check-in sample cannot establish continuous presence.
+      const seconds = now.getTime() - previous.getTime() <= ONLINE_CLASS_ACCESS.presenceIntervalMs * 2
+        ? creditedHeartbeatSeconds(previous, now, booking.session.startTimestamp, booking.session.endTimestamp)
+        : 0;
+      await prisma.attendanceRecord.updateMany({
+        where: { id: attendance.id, lastHeartbeatAt: attendance.lastHeartbeatAt, completionStatus: 'IN_PROGRESS' },
         data: {
           lastHeartbeatAt: now,
-          attendedMinutes,
-          ...(shouldAutoComplete
-            ? {
-                completionStatus: AttendanceCompletionStatus.COMPLETED,
-                checkedOutAt: booking.session.endTimestamp,
-              }
-            : {}),
+          heartbeatSeconds: { increment: seconds },
+          attendedMinutes: Math.floor((attendance.heartbeatSeconds + seconds) / 60),
         },
       });
     }
-
-    return this.getPublicJoinInfo(cleanToken);
-  }
-
-  async resolveBookingForPublicCheckIn(joinToken: string): Promise<{
-    tenantId: string;
-    bookingId: string;
-    checkedInByUserId: string;
-    attendanceMode: 'ONLINE' | 'OFFLINE';
-    alreadyAttended: boolean;
-  }> {
-    const cleanToken = joinToken?.trim();
-    if (!cleanToken) {
-      throw new NotFoundException('Invalid join token');
-    }
-
-    const booking = await prisma.booking.findUnique({
-      where: { joinToken: cleanToken },
-      include: {
-        session: { select: { status: true, instructorId: true, deliveryMode: true } },
-      },
-    });
-
-    if (!booking) {
-      throw new NotFoundException('Class pass or magic join link was not found');
-    }
-
-    if (
-      booking.status === BookingStatus.CANCELLED ||
-      booking.status === BookingStatus.LATE_CANCEL
-    ) {
-      throw new BadRequestException('This booking has been cancelled.');
-    }
-
-    if (booking.session.status === 'CANCELLED') {
-      throw new BadRequestException('This class session has been cancelled.');
-    }
-
-    const mode: 'ONLINE' | 'OFFLINE' =
-      booking.attendanceMode === DeliveryMode.ONLINE || booking.session.deliveryMode === DeliveryMode.ONLINE
-        ? 'ONLINE'
-        : 'OFFLINE';
-
-    return {
-      tenantId: booking.tenantId,
-      bookingId: booking.id,
-      checkedInByUserId: booking.session.instructorId,
-      attendanceMode: mode,
-      alreadyAttended: booking.status === BookingStatus.ATTENDED,
-    };
+    return this.getPublicJoinInfo(joinToken);
   }
 }

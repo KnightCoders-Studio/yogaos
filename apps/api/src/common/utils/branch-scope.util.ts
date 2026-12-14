@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from '../decorators/current-user.decorator.js'
 export interface BranchScopeContext {
   allBranches: boolean;
   allowedBranchIds: string[];
+  instructorId?: string;
 }
 
 export const UNRESTRICTED_BRANCH_SCOPE: BranchScopeContext = {
@@ -19,7 +20,19 @@ export function extractUserBranchScope(user?: AuthenticatedUser | null): BranchS
   return {
     allBranches: user.activeRole === 'OWNER' ? true : user.allBranches ?? true,
     allowedBranchIds: user.allowedBranchIds ?? [],
+    ...(['INSTRUCTOR', 'THERAPIST'].includes(user.activeRole ?? '') ? { instructorId: user.id } : {}),
   };
+}
+
+export function assertSessionAccess(
+  session: { branchId: string; instructorId: string },
+  explicit?: BranchScopeContext | null,
+): void {
+  assertBranchAllowed(session.branchId, explicit);
+  const instructorId = resolveEffectiveBranchScope(explicit).instructorId;
+  if (instructorId && instructorId !== session.instructorId) {
+    throw new ForbiddenException('This class is assigned to another instructor');
+  }
 }
 
 export function resolveEffectiveBranchScope(
