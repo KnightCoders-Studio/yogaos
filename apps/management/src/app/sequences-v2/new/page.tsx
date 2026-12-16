@@ -1,1 +1,1 @@
-'use client';import React from 'react';import {SequenceV2Editor} from '../../../components/sequence-v2-editor';export default function NewSequenceV2(){return <SequenceV2Editor id="new"/>}
+'use client';import React from 'react';import {useSearchParams} from 'next/navigation';import {SequenceV2Editor} from '../../../components/sequence-v2-editor';export default function NewSequenceV2(){const params=useSearchParams();return <SequenceV2Editor id="new" initialFolderId={params.get('folderId')??undefined}/>}

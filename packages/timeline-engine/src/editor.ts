@@ -49,6 +49,25 @@ export function rippleDelete(doc: TimelineDocumentV2, ids: string[], mode: Timin
 
 export function serializeTimeline(doc: TimelineDocumentV2): string { return JSON.stringify(normalizeTimeline(doc)); }
 export function deserializeTimeline(serialized: string): TimelineDocumentV2 { return normalizeTimeline(TimelineDocumentV2Schema.parse(JSON.parse(serialized))); }
+/** Copy an independently editable timeline fragment from a selected time range. */
+export function extractTimelineRange(doc:TimelineDocumentV2,startMs:number,endMs:number,newId:()=>string=()=>globalThis.crypto.randomUUID()):TimelineDocumentV2 {
+  const start=Math.max(0,Math.round(Math.min(startMs,endMs))),end=Math.max(0,Math.round(Math.max(startMs,endMs)));
+  if(end<=start)throw new Error('Timeline range end must be after start');
+  const source=normalizeTimeline(doc);
+  const sourceItems=source.items.filter(item=>item.startMs<end&&item.startMs+item.durationMs>start);
+  const itemIds=new Map(sourceItems.map(item=>[item.id,newId()]));
+  const groupIds=new Map(source.groups.filter(group=>sourceItems.some(item=>item.groupId===group.id)).map(group=>[group.id,newId()]));
+  const items=sourceItems.flatMap(item=>{
+    const trimStart=Math.max(0,start-item.startMs),trimEnd=Math.max(0,item.startMs+item.durationMs-end);
+    const duration=item.durationMs-trimStart-trimEnd;
+    if(duration<1||(item.type==='TIMER'&&duration<1000))return [];
+    const config:any=structuredClone(item.config);
+    if(item.type==='TIMER')config.durationMs=duration;
+    return [{...structuredClone(item),id:itemIds.get(item.id)!,groupId:item.groupId?groupIds.get(item.groupId)??null:null,startMs:Math.max(item.startMs,start)-start,durationMs:duration,keyframes:item.keyframes.filter(key=>key.offsetMs>=trimStart&&key.offsetMs<=item.durationMs-trimEnd).map(key=>({...structuredClone(key),id:newId(),offsetMs:key.offsetMs-trimStart})),config} as TimelineItem];
+  });
+  const usedGroups=new Set(items.map(item=>item.groupId).filter((id):id is string=>Boolean(id)));
+  return normalizeTimeline({schemaVersion:2,canvas:source.canvas,groups:source.groups.filter(group=>usedGroups.has(groupIds.get(group.id)??'')).map(group=>({...structuredClone(group),id:groupIds.get(group.id)!})),items,totalDurationMs:0});
+}
 /** Import contract for Sequence Builder V2: deep copy activity items, assign fresh IDs and preserve offsets. */
 export function instantiateActivityTimeline(params:{timeline:TimelineDocumentV2;newId:()=>string;startMs?:number;groupId?:string|null}):TimelineDocumentV2 {
   const offset=Math.max(0,Math.round(params.startMs??0));
