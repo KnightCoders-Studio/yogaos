@@ -2,10 +2,12 @@ import {
   Controller,
   Get,
   Param,
+  Query,
+  Req,
   Res,
   NotFoundException,
 } from '@nestjs/common';
-import { FastifyReply } from 'fastify';
+import { FastifyReply, FastifyRequest } from 'fastify';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -29,7 +31,12 @@ const MIME_BY_EXT: Record<string, string> = {
 @Controller('media/files')
 export class MediaFilesController {
   @Get(':fileName')
-  async serveFile(@Param('fileName') fileName: string, @Res() res: FastifyReply) {
+  async serveFile(
+    @Param('fileName') fileName: string,
+    @Query('kind') kind: string | undefined,
+    @Req() req: FastifyRequest,
+    @Res() res: FastifyReply
+  ) {
     const safeName = path.basename(fileName);
     const uploadsDir = path.resolve(process.cwd(), 'uploads');
     const filePath = path.join(uploadsDir, safeName);
@@ -39,11 +46,33 @@ export class MediaFilesController {
     }
 
     const ext = path.extname(safeName).toLowerCase();
-    if(ext==='.pdf'||!MIME_BY_EXT[ext])throw new NotFoundException('Public media file not found');
-    const contentType = MIME_BY_EXT[ext];
-    const stream = fs.createReadStream(filePath);
+    if (ext === '.pdf' || !MIME_BY_EXT[ext]) {
+      throw new NotFoundException('Public media file not found');
+    }
+
+    const contentType =
+      ext === '.webm' && kind === 'audio' ? 'audio/webm' : MIME_BY_EXT[ext];
+    const stat = fs.statSync(filePath);
+    const total = stat.size;
+    const rangeHeader = req.headers.range;
+
+    res.header('Accept-Ranges', 'bytes');
     res.header('Content-Type', contentType);
     res.header('Cache-Control', 'public, max-age=31536000, immutable');
-    return res.send(stream);
+
+    if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const [rawStart, rawEnd] = rangeHeader.replace('bytes=', '').split('-');
+      const start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+      const end = rawEnd ? Math.min(Number.parseInt(rawEnd, 10), total - 1) : total - 1;
+      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && end < total) {
+        res.code(206);
+        res.header('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.header('Content-Length', String(end - start + 1));
+        return res.send(fs.createReadStream(filePath, { start, end }));
+      }
+    }
+
+    res.header('Content-Length', String(total));
+    return res.send(fs.createReadStream(filePath));
   }
 }

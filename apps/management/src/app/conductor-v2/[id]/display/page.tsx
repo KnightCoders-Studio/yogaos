@@ -1,0 +1,1 @@
+'use client';import React from 'react';import{useParams}from'next/navigation';import{ConductorV2Display}from'../../../../components/conductor-v2-display';export default function ParticipantDisplayPage(){const p=useParams<{id:string}>();return <ConductorV2Display sessionId={p.id} participant/>}

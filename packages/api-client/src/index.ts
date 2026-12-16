@@ -122,6 +122,9 @@ import {
   UpdateMediaAssetInput,
   ReplaceMediaAssetInput,
   MediaListQuery,
+  GenerateTtsInput,
+  SaveTtsAudioInput,
+  TtsVoiceOption,
   CreateSequenceInput,
   UpdateSequenceInput,
   SequenceListQuery,
@@ -151,6 +154,11 @@ import {
   CreateStudentFeeChallanRequest,
   CollectStudentFeeRequest,
 } from '@yogaos/contracts';
+import type {
+  CreateElementTemplateInput,
+  ElementTemplateListQuery,
+  UpdateElementTemplateInput,
+} from '@yogaos/timeline-engine';
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -1277,9 +1285,12 @@ export class ApiClient {
   // Media Assets
   async getMediaAssets(query?: MediaListQuery): Promise<any> {
     const params = new URLSearchParams();
+    if (query?.folderId) params.append('folderId', query.folderId);
+    if (query?.libraryCategory) params.append('libraryCategory', query.libraryCategory);
     if (query?.search) params.append('search', query.search);
     if (query?.mediaType) params.append('mediaType', query.mediaType);
     if (query?.mediaStatus) params.append('mediaStatus', query.mediaStatus);
+    if (query?.sourceKind) params.append('sourceKind', query.sourceKind);
     if (query?.includeArchived !== undefined) params.append('includeArchived', String(query.includeArchived));
     if (query?.includeShared !== undefined) params.append('includeShared', String(query.includeShared));
     if (query?.page) params.append('page', String(query.page));
@@ -1299,10 +1310,197 @@ export class ApiClient {
     storageKey: string;
     url: string;
     sha256Hash: string;
+    durationSeconds?: number;
+    durationMs?: number | null;
   }> {
     return this.request('/media/upload', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async uploadMediaFileMultipart(params: {
+    file: File;
+    mediaType: string;
+    onProgress?: (percent: number) => void;
+  }): Promise<{
+    fileName: string;
+    fileSize: number;
+    mimeType: string;
+    mediaType: string;
+    storageKey: string;
+    url: string;
+    sha256Hash: string;
+    durationSeconds?: number;
+    durationMs?: number | null;
+  }> {
+    const formData = new FormData();
+    formData.append('mediaType', params.mediaType);
+    formData.append('file', params.file);
+
+    const endpoint = `${this.baseUrl}/media/upload-multipart`;
+
+    if (typeof XMLHttpRequest !== 'undefined' && params.onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', endpoint);
+        if (this.authToken) xhr.setRequestHeader('Authorization', `Bearer ${this.authToken}`);
+        if (this.tenantId) xhr.setRequestHeader('X-Tenant-ID', this.tenantId);
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && evt.total > 0) {
+            params.onProgress?.(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+          }
+        };
+
+        xhr.onload = () => {
+          let payload: any = null;
+          try {
+            payload = JSON.parse(xhr.responseText);
+          } catch {
+            // ignore
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(payload?.data ?? payload);
+          } else {
+            const msg = payload?.error?.message || payload?.message || `Upload failed (${xhr.status})`;
+            reject(Object.assign(new Error(msg), { status: xhr.status }));
+          }
+        };
+
+        xhr.onerror = () => reject(Object.assign(new Error('Network error during file upload'), { status: 0 }));
+        xhr.send(formData);
+      });
+    }
+
+    const headers: Record<string, string> = {};
+    if (this.authToken) headers['Authorization'] = `Bearer ${this.authToken}`;
+    if (this.tenantId) headers['X-Tenant-ID'] = this.tenantId;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    const payload = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = payload?.error?.message || payload?.message || `Upload failed (${res.status})`;
+      throw Object.assign(new Error(msg), { status: res.status });
+    }
+    return payload?.data ?? payload;
+  }
+
+  // Voiceover Studio (TTS)
+  async getTtsVoices(): Promise<{
+    provider: string;
+    license: string;
+    voices: TtsVoiceOption[];
+  }> {
+    return this.request('/media/tts/voices');
+  }
+
+  async generateTtsPreview(data: GenerateTtsInput): Promise<{
+    audioDataUrl: string;
+    mimeType: string;
+    durationMs: number;
+    durationSeconds: number;
+    textHash: string;
+    provider: string;
+    cached: boolean;
+    existingAssetId: string | null;
+  }> {
+    return this.request('/media/tts/generate', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async saveTtsAudio(data: SaveTtsAudioInput): Promise<{
+    asset: any;
+    reusedExisting: boolean;
+  }> {
+    return this.request('/media/tts/save', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async generateFunctionalCues(data:{texts:string[];language:'en-us'|'en-gb'|'hi'|'hinglish';voiceId:string;speed?:number}):Promise<{assets:Array<{text:string;mediaAssetId:string;durationMs:number;reused:boolean}>}> {
+    return this.request('/media/tts/functional-cues',{method:'POST',body:JSON.stringify(data)});
+  }
+
+  async getMediaFolders(category:'VISUALS'|'VOICEOVERS'|'SUPPORTING_AUDIO'|'ELEMENTS'):Promise<any[]> {
+    return this.request(`/media/library/folders?category=${category}`);
+  }
+  async createMediaFolder(input:{category:'VISUALS'|'VOICEOVERS'|'SUPPORTING_AUDIO'|'ELEMENTS';name:string;parentId?:string|null}):Promise<any> {
+    return this.request('/media/library/folders',{method:'POST',body:JSON.stringify(input)});
+  }
+  async updateMediaFolder(id:string,input:{name?:string;parentId?:string|null}):Promise<any> {
+    return this.request(`/media/library/folders/${id}`,{method:'PATCH',body:JSON.stringify(input)});
+  }
+  async moveMediaLibraryItem(input:{kind:'media'|'element';itemId:string;folderId:string|null;category:'VISUALS'|'VOICEOVERS'|'SUPPORTING_AUDIO'|'ELEMENTS'}):Promise<any> {
+    return this.request('/media/library/folders/items/move',{method:'PATCH',body:JSON.stringify(input)});
+  }
+
+  // Reusable Element Templates
+  async getElementTemplates(query?: ElementTemplateListQuery): Promise<any> {
+    const params = new URLSearchParams();
+    if (query?.folderId) params.append('folderId', query.folderId);
+    if (query?.search) params.append('search', query.search);
+    if (query?.elementType) params.append('elementType', query.elementType);
+    if (query?.includeArchived !== undefined) params.append('includeArchived', String(query.includeArchived));
+    if (query?.page) params.append('page', String(query.page));
+    if (query?.limit) params.append('limit', String(query.limit));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<any>(`/element-templates${qs}`);
+  }
+
+  async getPracticeActivities(query?: {search?:string;category?:string;asanaId?:string;includeArchived?:boolean;page?:number;limit?:number}): Promise<any> {
+    const p=new URLSearchParams(); for(const [k,v] of Object.entries(query??{})) if(v!==undefined&&v!=='')p.set(k,String(v));
+    return this.request<any>(`/practice-activities${p.size?`?${p}`:''}`);
+  }
+  async getPracticeActivity(id:string):Promise<any>{return this.request<any>(`/practice-activities/${id}`);}
+  async createPracticeActivity(data:any):Promise<any>{return this.request<any>('/practice-activities',{method:'POST',body:JSON.stringify(data)});}
+  async updatePracticeActivity(id:string,data:any):Promise<any>{return this.request<any>(`/practice-activities/${id}`,{method:'PATCH',body:JSON.stringify(data)});}
+  async duplicatePracticeActivity(id:string):Promise<any>{return this.request<any>(`/practice-activities/${id}/duplicate`,{method:'POST'});}
+  async archivePracticeActivity(id:string):Promise<any>{return this.request<any>(`/practice-activities/${id}`,{method:'DELETE'});}
+  async getSequencesV2(search?:string):Promise<any>{return this.request<any>(`/sequences-v2${search?`?search=${encodeURIComponent(search)}`:''}`);}
+  async getSequenceV2(id:string):Promise<any>{const value=await this.request<any>(`/sequences-v2/${id}`);return {data:value?.data??value};}
+  async createSequenceV2(data:any):Promise<any>{return this.request<any>('/sequences-v2',{method:'POST',body:JSON.stringify(data)});}
+  async updateSequenceV2(id:string,data:any):Promise<any>{return this.request<any>(`/sequences-v2/${id}`,{method:'PATCH',body:JSON.stringify(data)});}
+  async duplicateSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/duplicate`,{method:'POST'});}
+  async publishSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/publish`,{method:'POST'});}
+  async createConductorV2Session(sequenceVersionId:string):Promise<any>{return this.request<any>('/conductor-v2/sessions',{method:'POST',body:JSON.stringify({sequenceVersionId})});}
+  async getConductorV2Session(id:string,display=false):Promise<any>{return this.request<any>(`/conductor-v2/sessions/${id}${display?'/display':''}`);}
+  async actConductorV2Session(id:string,action:string,positionMs?:number,deltaMs?:number):Promise<any>{return this.request<any>(`/conductor-v2/sessions/${id}`,{method:'PATCH',body:JSON.stringify({action,positionMs,deltaMs})});}
+
+  async getElementTemplate(id: string): Promise<any> {
+    return this.request<any>(`/element-templates/${id}`);
+  }
+
+  async createElementTemplate(data: CreateElementTemplateInput): Promise<any> {
+    return this.request<any>('/element-templates', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateElementTemplate(id: string, data: UpdateElementTemplateInput): Promise<any> {
+    return this.request<any>(`/element-templates/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async duplicateElementTemplate(id: string): Promise<any> {
+    return this.request<any>(`/element-templates/${id}/duplicate`, {
+      method: 'POST',
+    });
+  }
+
+  async archiveElementTemplate(id: string): Promise<any> {
+    return this.request<any>(`/element-templates/${id}`, {
+      method: 'DELETE',
     });
   }
 

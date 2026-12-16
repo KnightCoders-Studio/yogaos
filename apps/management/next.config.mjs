@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  transpilePackages: ['@yogaos/ui', '@yogaos/contracts', '@yogaos/api-client'],
+  transpilePackages: ['@yogaos/ui', '@yogaos/contracts', '@yogaos/api-client', '@yogaos/timeline-engine'],
   reactStrictMode: true,
   webpack: (config, { dev }) => {
     if (dev) {

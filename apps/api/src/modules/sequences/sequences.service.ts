@@ -90,6 +90,7 @@ export class SequencesService {
     const where: any = {
       tenantId,
       deletedAt: null,
+      builderVersion: 1,
     };
 
     if (query.targetLevel) {
@@ -189,6 +190,9 @@ export class SequencesService {
 
     if (!sequence) {
       throw new NotFoundException(`Sequence with ID ${id} not found`);
+    }
+    if ((sequence as any).builderVersion === 2) {
+      throw new NotFoundException(`V1 sequence '${id}' not found`);
     }
 
     // Active version is the latest matching sequence.activeVersion

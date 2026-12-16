@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MediaSourceKindEnum, TtsConfigMetadataSchema } from './tts.js';
 
 export const AsanaCategoryEnum = z.enum([
   'STANDING',
@@ -108,6 +109,8 @@ export const CreateMediaAssetSchema = z.object({
   durationSeconds: z.number().int().min(0).optional(),
   sha256Hash: z.string().max(64).optional(),
   metadata: z.record(z.string(), z.any()).optional(),
+  sourceKind: MediaSourceKindEnum.default('UPLOAD').optional(),
+  ttsConfig: TtsConfigMetadataSchema.optional(),
   isSharedReference: z.boolean().default(false).optional(),
 });
 export type CreateMediaAssetInput = z.infer<typeof CreateMediaAssetSchema>;
@@ -131,9 +134,12 @@ export const ReplaceMediaAssetSchema = z.object({
 export type ReplaceMediaAssetInput = z.infer<typeof ReplaceMediaAssetSchema>;
 
 export const MediaListQuerySchema = z.object({
+  folderId: z.string().uuid().optional(),
+  libraryCategory: z.enum(['VISUALS','VOICEOVERS','SUPPORTING_AUDIO']).optional(),
   search: z.string().optional(),
   mediaType: MediaTypeEnum.optional(),
   mediaStatus: MediaStatusEnum.optional(),
+  sourceKind: MediaSourceKindEnum.optional(),
   includeArchived: z.coerce.boolean<boolean>().default(false).optional(),
   includeShared: z.coerce.boolean<boolean>().default(true).optional(),
   page: z.coerce.number<number>().int().min(1).default(1).optional(),

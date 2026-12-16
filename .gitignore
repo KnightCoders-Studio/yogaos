@@ -55,5 +55,7 @@ coverage/
 # Prisma generated artifacts
 generated/
 uploads/
+tts-models/
+tts-venv/
 backups/
 infrastructure/vps/livekit.yaml
