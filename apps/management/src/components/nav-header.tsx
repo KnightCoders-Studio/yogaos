@@ -20,7 +20,6 @@ import {
   Settings,
   Layers,
   Film,
-  PanelTop,
   ClipboardCheck,
   Building2,
   UserCheck,
@@ -45,7 +44,6 @@ const operations = [
   ['Asana Library', '/asana-library', BookOpen],
   ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
-  ['Timeline Editor', '/timeline-editor', PanelTop],
   ['Studio Settings', '/settings', Settings],
 ] as const;
 const teaching = [
@@ -55,18 +53,17 @@ const teaching = [
   ['Asana Library', '/asana-library', BookOpen],
   ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
-  ['Timeline Editor', '/timeline-editor', PanelTop],
   ['Class history', '/conductor/history', ClipboardCheck],
 ] as const;
 const operationSections = [
   { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes', '/bookings', '/kiosk'] },
   { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/memberships/plans', '/yttc', '/admissions', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/billing/invoices', '/billing', '/payroll'] },
-  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/timeline-editor', '/settings'] },
+  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/settings'] },
 ] as const;
 const teachingSections = [
   { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/teaching', '/classes/schedule', '/conductor/history'] },
-  { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences-v2', '/media-library', '/timeline-editor'] },
+  { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences-v2', '/media-library'] },
 ] as const;
 export function NavHeader() {
   const { user, activeRole, activeTenantId, memberships, switchTenant, logout, isLoading } = useAuth();

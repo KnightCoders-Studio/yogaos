@@ -144,3 +144,95 @@ advanced-effects rendering, and final verification.
 4. Fix the three remaining Phase 3 runtime issues first.
 5. Manually verify them locally.
 6. Only then continue to Phase 4.
+
+## Current Checkpoint — Interrupted Workflow/UI Refactor
+
+**Checkpoint date:** 2026-12-16
+**Branch:** `feature/yogaos-studio-v3`
+**Previous pushed baseline:** `0c2a607510d0b8c6374d51f5250711100d6fed26`
+(`feat: checkpoint YogaOS Studio V3 phases 1-3`). No commits existed after
+that baseline when this audit began. The working tree contained the changes
+described below; the interrupted task was audited, not continued.
+
+This checkpoint supersedes the older "Next immediate task" and Save status
+above where they conflict. The Phase 1–3 history remains useful context.
+
+### Interrupted-task feature audit
+
+| Requested item | Status | Evidence / remaining work |
+| --- | --- | --- |
+| Compact Sequence editor header | COMPLETE | `SequenceV2Editor` has a compact sticky Back/name/folder/status toolbar, Details disclosure, Undo/Redo above the workspace, and Save / Save As / Publish controls. Preview and timeline are rendered directly below. |
+| Remove Import/Export JSON controls | COMPLETE | The normal Sequence editor's timeline toolbar contains no Import JSON, Export JSON, or Reset Workspace controls. |
+| Remove standalone Timeline Editor entry | COMPLETE | Navigation no longer links to `/timeline-editor`; that route redirects to `/sequences-v2`. The shared timeline components remain in use. |
+| Sequence folder-first workflow | COMPLETE | The Sequences page opens folders before listing items, creates new sequences with the chosen `folderId`, and supports moving sequences. API create/update require a same-tenant `SEQUENCE` folder. |
+| Improved New Folder UX | PARTIAL | Sequence and Asana folder creation use dialogs. The timeline library's `+ Folder` action still uses `window.prompt`; the requested UX is not consistent across the workflow. |
+| Grouped Insert dropdown | PARTIAL | A compact Insert menu exists for visual assets, text, voiceover assets, timer/counting, repetition, and supporting audio. Image/video, voiceover/script-generated speech, and background music/SFX are not all exposed as the requested distinct grouped options. |
+| Legacy Asana Library cleanup | COMPLETE | The old Asana detail/timeline routes redirect to `/asana-library`; the root route renders the new folder-oriented Asana library, and the standalone Timeline Editor navigation is gone. The existing Asana Library navigation now points to this replacement. |
+| Save As Sequence | COMPLETE | Save As creates a new draft in a selected Sequence folder with copied timeline data; backend validation enforces the folder association. |
+| Save As Asana | PARTIAL | Save As Asana saves an extracted timeline range to a selected Asana folder with name and optional description. Range selection is via numeric millisecond fields, with no explicit visual range selection or separate preview-metadata control. |
+| Asana deep-copy import | COMPLETE | `instantiateActivityTimeline` clones the timeline structure with new item/group/keyframe IDs and applies the insertion offset; imported timeline content is not a wrapper around the original. Focused new tests were added but currently fail before exercising the helper because their import list omits the helper names (see verification below). |
+| Timeline drag handles | COMPLETE | Timeline items now have explicit labeled drag grips; moving starts only from the grip while the bottom resize area remains separate. |
+| Timer TTS/model wiring | PARTIAL | Spoken-cue settings expose language and Kokoro voice selection; API code generates/caches media assets and returns media URLs; editor code loads and schedules audio playback. Browser runtime was not verified for this checkpoint. |
+| Timer audible speech | CANNOT VERIFY | Last known manual QA reported silence. The playback path changed, but there is no new browser evidence that countdown speech is audible. |
+| Repetition TTS/model wiring | PARTIAL | Phase cue planning, voice settings, generated/cached audio assets, and playback scheduling are implemented. Browser runtime was not verified for this checkpoint. |
+| Repetition audible speech | CANNOT VERIFY | Last known manual QA reported silent Inhale/Exhale cues. No new browser evidence confirms audible playback. |
+| Save/reload persistence | VERIFIED PASS | The earlier `ApiClient` envelope-unwrapping fix is present in `packages/api-client/src/index.ts`; manual QA before this interrupted task confirmed save persisted after reload. No regression was identified in this audit. |
+
+### Material changes in this checkpoint
+
+- Sequence and Asana folder schema/migration, folder API, and sequence folder
+  validation/persistence.
+- Folder-first Sequence and Asana library screens, compact Sequence editor
+  controls, Save As flows, and legacy-route redirects.
+- Timeline range extraction, Asana import-copy behavior, drag grips, and
+  spoken functional-cue UI/playback wiring.
+- Focused API, route, and timeline-engine tests.
+- `packages/api-client/src/index.ts` normalizes the V2 create/update response
+  envelope so the editor reads the returned sequence ID consistently.
+
+The new folder migration is named
+`20261230000000_studio_v3_sequence_asana_folders`; its timestamp is later than
+this checkpoint date and should be checked when ordering future migrations.
+Its SQL backfills pre-existing Sequences into an "Imported Sequences" folder,
+but does not assign existing PracticeActivity rows to Asana folders. The SQL
+also adds `Sequence_tenantId_folderId_idx`, which is not declared in the
+current Prisma `Sequence` model. The schema validates, but migration application
+and migration-to-schema index parity were not verified in this checkpoint.
+Do not assume this new migration has been applied to the development database.
+
+### Verification performed
+
+- Timeline Engine TypeScript build: passed.
+- Timeline Engine tests: **30 passed, 2 failed**. The two new tests
+  ("Asana range extraction deep-copies and rebases timeline content" and
+  "Asana import creates independent item IDs and offsets content to drop
+  time") throw `ReferenceError` because `extractTimelineRange` and
+  `instantiateActivityTimeline` are not imported in
+  `packages/timeline-engine/test/spoken-cues.test.mjs`. Both helpers are
+  exported by the package barrel. This is a test-file issue; it was not fixed
+  during the checkpoint task.
+- Management tests: **7/7 passed**, including canonical route redirects.
+- Management typecheck: passed.
+- API build: passed.
+- Focused API tests: **4/5 passed**. Sequence folder service tests passed.
+  The new generated-cue test fails because its `@yogaos/database` mock omits
+  the `MediaSourceKind` export used by `TtsService`; the other focused TTS test
+  passed. The mock was not changed during the checkpoint task.
+- Prisma schema validation: passed.
+- `git diff --check`: passed (Git emitted only line-ending conversion warnings).
+- No browser QA was run for editor layout, Save As, Asana import, timer speech,
+  or repetition speech in this checkpoint.
+
+### Recommended continuation point
+
+1. Add the missing helper imports to `packages/timeline-engine/test/spoken-cues.test.mjs`
+   and add `MediaSourceKind` to the focused TTS test mock; rerun the failing
+   suites without changing production code unless a new failure demonstrates
+   a production defect.
+2. Apply/verify the folder migration only against the intended disposable
+   YogaOS development database; confirm the timestamp and index parity first.
+3. Manually verify Save As Sequence, Save As Asana and imported Asana editing.
+   Then reproduce timer and repetition playback in a browser and trace the
+   selected voice through generated asset URL to audible playback.
+4. Finish the partial Insert menu and folder UX requirements. Treat audible
+   speech as unresolved until browser evidence confirms it.

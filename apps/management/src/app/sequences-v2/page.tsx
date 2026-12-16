@@ -1,60 +1,23 @@
 'use client';
-
-import { useCallback, useEffect, useState } from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
-import { getApiClient } from '@yogaos/api-client';
-import { useAuth } from '../../context/auth-context';
+import {getApiClient} from '@yogaos/api-client';
+import {useAuth} from '../../context/auth-context';
 
-export default function SequenceV2List() {
-  const { token, activeTenantId } = useAuth();
-  const [items, setItems] = useState<any[]>([]);
-  const [legacy, setLegacy] = useState<any[]>([]);
-  const [search, setSearch] = useState('');
-  const [error, setError] = useState('');
-  const client = useCallback(() => {
-    const c = getApiClient();
-    c.setAuthToken(token!);
-    if (activeTenantId) c.setTenantId(activeTenantId);
-    return c;
-  }, [token, activeTenantId]);
-  const load = useCallback(async () => {
-    if (!token) return;
-    try {
-      const c = client();
-      const [v2, old] = await Promise.allSettled([
-        c.getSequencesV2(search),
-        c.getSequences({ search, limit: 100 }),
-      ]);
-      if (v2.status === 'rejected') throw v2.reason;
-      setItems(v2.value.data ?? []);
-      if (old.status === 'fulfilled') {
-        const rows = old.value?.data?.items ?? old.value?.items ?? [];
-        setLegacy(rows.filter((row: any) => row.builderVersion !== 2));
-      }
-      setError('');
-    } catch (e: any) { setError(e.message ?? 'Could not load sequences'); }
-  }, [token, client, search]);
-  useEffect(() => { void load(); }, [load]);
-  const duplicate = async (id: string) => {
-    try { await client().duplicateSequenceV2(id); await load(); }
-    catch (e: any) { setError(e.message); }
-  };
-  const run = async (id: string) => {
-    try {
-      const r: any = await client().getSequenceV2(id);
-      const version = r.data.versions?.find((v: any) => v.status === 'PUBLISHED' && v.builderVersion === 2);
-      if (!version) { setError('Publish a V2 snapshot before class playback.'); return; }
-      const session = await client().createConductorV2Session(version.id);
-      window.location.href = `/conductor-v2/${session.session.id}`;
-    } catch (e: any) { setError(e.message); }
-  };
-  return <main className="mx-auto max-w-6xl p-8">
-    <header className="mb-6 flex flex-wrap justify-between gap-4"><div><h1 className="text-3xl font-bold">Sequences</h1><p className="text-stone-600">Compose classes from Asana timelines and standalone elements.</p></div><Link className="rounded bg-emerald-700 px-4 py-2 text-white" href="/sequences-v2/new">Create Sequence</Link></header>
-    {error && <p role="alert" className="mb-3 text-rose-700">{error}</p>}
-    <input className="mb-4 rounded border p-2" placeholder="Search sequences" value={search} onChange={e => setSearch(e.target.value)} />
-    <div className="space-y-2">
-      {items.map(s => <article key={s.id} className="flex flex-wrap justify-between gap-3 rounded-xl border bg-white p-4"><div><Link href={`/sequences-v2/${s.id}`} className="font-semibold text-emerald-800">{s.title}</Link><p className="text-xs text-stone-500">{Math.ceil((s.estimatedTotalDurationSecs ?? 0) / 60)} min · V{s.activeVersion} · {s.status}</p></div><div className="flex gap-3 text-sm"><button onClick={() => void duplicate(s.id)}>Duplicate</button>{s.status === 'PUBLISHED' && <button onClick={() => void run(s.id)}>Conduct Class</button>}{s.status !== 'PUBLISHED' && <Link href={`/sequences-v2/${s.id}?publish=1`}>Publish</Link>}</div></article>)}
-      {legacy.map(s => <article key={s.id} className="flex flex-wrap justify-between gap-3 rounded-xl border bg-white p-4"><div><Link href={`/sequences/${s.id}`} className="font-semibold text-emerald-800">{s.title}</Link><p className="text-xs text-stone-500">Legacy sequence · {s.status}</p></div><Link href={`/sequences/${s.id}`} className="text-sm text-emerald-700">View legacy</Link></article>)}
-    </div>
-  </main>;
+export default function SequenceV2List(){
+ const{token,activeTenantId}=useAuth();const[items,setItems]=useState<any[]>([]);const[folders,setFolders]=useState<any[]>([]);const[folderId,setFolderId]=useState<string|null>(null);const[search,setSearch]=useState('');const[folderDialog,setFolderDialog]=useState(false);const[folderName,setFolderName]=useState('');const[editingFolder,setEditingFolder]=useState<any>(null);const[error,setError]=useState('');
+ const client=useCallback(()=>{const c=getApiClient();if(token)c.setAuthToken(token);if(activeTenantId)c.setTenantId(activeTenantId);return c},[token,activeTenantId]);
+ const load=useCallback(async()=>{if(!token)return;try{const c=client();const [sequenceResult,folderResult]=await Promise.all([c.getSequencesV2(search),c.getStudioFolders('SEQUENCE')]);setItems(sequenceResult.data??[]);setFolders(folderResult?.data??folderResult??[]);setError('')}catch(e:any){setError(e.message??'Could not load sequences')}},[token,client,search]);
+ useEffect(()=>{void load()},[load]);
+ const createFolder=async()=>{if(!folderName.trim())return;try{await client().createStudioFolder({name:folderName.trim(),kind:'SEQUENCE'});setFolderName('');setFolderDialog(false);await load()}catch(e:any){setError(e.message)}};
+ const renameFolder=async()=>{if(!editingFolder||!folderName.trim())return;try{await client().renameStudioFolder(editingFolder.id,folderName.trim());setEditingFolder(null);setFolderName('');await load()}catch(e:any){setError(e.message)}};
+ const deleteFolder=async(id:string)=>{if(!window.confirm('Delete this empty folder?'))return;try{await client().deleteStudioFolder(id);if(folderId===id)setFolderId(null);await load()}catch(e:any){setError(e.message)}};
+ const moveSequence=async(s:any,nextFolderId:string)=>{try{await client().updateSequenceV2(s.id,{title:s.title,description:s.description,folderId:nextFolderId,timeline:s.timelineDraft});await load()}catch(e:any){setError(e.message)}};
+ const duplicate=async(id:string)=>{try{await client().duplicateSequenceV2(id);await load()}catch(e:any){setError(e.message)}};
+ const run=async(id:string)=>{try{const r:any=await client().getSequenceV2(id);const version=r.data.versions?.find((v:any)=>v.status==='PUBLISHED'&&v.builderVersion===2);if(!version){setError('Publish a V2 snapshot before class playback.');return}const session=await client().createConductorV2Session(version.id);window.location.href=`/conductor-v2/${session.session.id}`}catch(e:any){setError(e.message)}};
+ const visible=items.filter(s=>s.folderId===folderId);
+ return <main className="mx-auto max-w-6xl p-5 lg:p-7"><header className="mb-6 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Sequences</h1><p className="mt-1 text-sm text-stone-600">Projects and sequences, organized by folder.</p></div><button onClick={()=>{setEditingFolder(null);setFolderName('');setFolderDialog(true)}} className="rounded border bg-white px-4 py-2 text-sm">+ Create Folder</button></header>{error&&<p role="alert" className="mb-4 rounded bg-rose-100 p-3 text-sm text-rose-800">{error}</p>}
+ {!folderId?<><div className="mb-4 flex gap-2"><input aria-label="Search sequences" className="w-full max-w-sm rounded border p-2" placeholder="Search sequences" value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{folders.map(f=><article key={f.id} className="rounded-xl border bg-white p-4"><div className="flex items-start justify-between gap-2"><button onClick={()=>setFolderId(f.id)} className="text-left"><span className="block text-lg font-semibold text-emerald-800">▰ {f.name}</span><span className="mt-1 block text-xs text-stone-500">{items.filter(s=>s.folderId===f.id).length} sequence(s)</span></button><details className="relative"><summary className="cursor-pointer list-none rounded px-2 py-1 text-stone-600" aria-label={`Actions for ${f.name}`}>•••</summary><div className="absolute right-0 z-10 mt-1 w-32 rounded border bg-white p-1 shadow"><button className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-stone-100" onClick={()=>{setEditingFolder(f);setFolderName(f.name);setFolderDialog(true)}}>Rename</button><button className="block w-full rounded px-2 py-1 text-left text-sm text-rose-700 hover:bg-rose-50" onClick={()=>void deleteFolder(f.id)}>Delete</button></div></details></div><button onClick={()=>setFolderId(f.id)} className="mt-4 w-full rounded border px-3 py-2 text-sm">Open folder →</button></article>)}</div>{!folders.length&&<div className="rounded-xl border border-dashed bg-white p-10 text-center"><p className="font-medium">Create a project folder to get started.</p><button onClick={()=>setFolderDialog(true)} className="mt-3 rounded bg-emerald-700 px-4 py-2 text-sm text-white">Create first folder</button></div>}</>:<><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><button onClick={()=>setFolderId(null)} className="text-sm text-emerald-800">← All folders</button><h2 className="mt-1 text-xl font-semibold">{folders.find(f=>f.id===folderId)?.name??'Project'}</h2></div><Link className="rounded bg-emerald-700 px-4 py-2 text-sm text-white" href={`/sequences-v2/new?folderId=${folderId}`}>+ New Sequence</Link></div><input aria-label="Search sequences" className="mb-4 w-full max-w-sm rounded border p-2" placeholder="Search sequences" value={search} onChange={e=>setSearch(e.target.value)}/><div className="space-y-2">{visible.map(s=><article key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4"><div><Link href={`/sequences-v2/${s.id}`} className="font-semibold text-emerald-800">{s.title}</Link><p className="text-xs text-stone-500">{Math.ceil((s.estimatedTotalDurationSecs??0)/60)} min · V{s.activeVersion} · {s.status}</p></div><div className="flex flex-wrap items-center gap-3 text-sm"><label className="text-xs text-stone-500">Move to<select aria-label={`Move ${s.title} to folder`} value={s.folderId??''} onChange={e=>void moveSequence(s,e.target.value)} className="ml-1 rounded border p-1">{folders.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label><button onClick={()=>void duplicate(s.id)}>Duplicate</button>{s.status==='PUBLISHED'&&<button onClick={()=>void run(s.id)}>Conduct Class</button>}</div></article>)}{!visible.length&&<p className="rounded border border-dashed bg-white p-8 text-center text-sm text-stone-500">This folder is empty. Create a sequence to begin.</p>}</div></>}
+ {folderDialog&&<div role="dialog" aria-modal="true" aria-label={editingFolder?'Rename project folder':'New project folder'} className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"><section className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl"><h2 className="text-lg font-semibold">{editingFolder?'Rename folder':'New folder'}</h2><label className="mt-3 block text-sm">Folder name<input autoFocus value={folderName} onChange={e=>setFolderName(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')void(editingFolder?renameFolder():createFolder())}} className="mt-1 w-full rounded border p-2" placeholder="e.g. Beginner Flow"/></label><div className="mt-4 flex justify-end gap-2"><button onClick={()=>{setFolderDialog(false);setEditingFolder(null)}} className="rounded border px-3 py-2">Cancel</button><button onClick={()=>void(editingFolder?renameFolder():createFolder())} className="rounded bg-emerald-700 px-3 py-2 text-white">{editingFolder?'Save':'Create'}</button></div></section></div>}
+ </main>
 }

@@ -38,3 +38,27 @@ test('spoken asset mappings serialize, reload and preserve strict track rules',(
  assert.equal(trackAcceptsItem('elements','TIMER'),true);assert.equal(trackAcceptsItem('voiceover','TIMER'),false);
  assert.equal(trackAcceptsItem('visuals','TEXT'),true);assert.equal(trackAcceptsItem('supporting_audio','VOICEOVER'),false);
 });
+test('functional cue models produce the requested timer and breathing speech plans',()=>{
+ const timerConfig=timer({spokenLanguage:'en-us',spokenVoiceId:'af_bella'});
+ assert.equal(timerConfig.spokenVoiceId,'af_bella');
+ assert.deepEqual(planFunctionalCues(timerConfig).map(c=>c.text),['5','4','3','2','1']);
+ const loopConfig=loop({spokenLanguage:'en-us',spokenVoiceId:'af_bella'});
+ assert.deepEqual(planFunctionalCues(loopConfig).map(c=>c.text),['Inhale','Exhale','Inhale','Exhale','Inhale','Exhale']);
+});
+test('Asana range extraction deep-copies and rebases timeline content',()=>{
+ const groupId=crypto.randomUUID();const assetId=crypto.randomUUID();const itemId=crypto.randomUUID();
+ const config=timer({durationMs:10000,spokenAssets:[{text:'5',mediaAssetId:assetId,durationMs:700}]});
+ const item={id:itemId,type:'TIMER',track:'elements',groupId,laneIndex:0,startMs:2000,durationMs:10000,locked:false,keyframes:[],config};
+ const source=normalizeTimeline({schemaVersion:2,groups:[{id:groupId,title:'Breath set',collapsed:false}],items:[item],totalDurationMs:0});
+ let id=0;const fragment=extractTimelineRange(source,5000,10000,()=>`00000000-0000-4000-8000-${String(++id).padStart(12,'0')}`);
+ assert.equal(fragment.items.length,1);assert.notEqual(fragment.items[0].id,itemId);assert.notEqual(fragment.groups[0].id,groupId);
+ assert.equal(fragment.items[0].startMs,0);assert.equal(fragment.items[0].durationMs,5000);assert.equal(fragment.items[0].config.durationMs,5000);
+ assert.equal(fragment.items[0].config.spokenAssets[0].mediaAssetId,assetId);
+ fragment.items[0].config.spokenAssets[0].mediaAssetId=crypto.randomUUID();assert.equal(source.items[0].config.spokenAssets[0].mediaAssetId,assetId);
+});
+test('Asana import creates independent item IDs and offsets content to drop time',()=>{
+ const sourceId=crypto.randomUUID();const groupId=crypto.randomUUID();const assetId=crypto.randomUUID();const item={id:sourceId,type:'TIMER',track:'elements',groupId,laneIndex:0,startMs:1500,durationMs:5000,locked:false,keyframes:[],config:timer({durationMs:5000,spokenAssets:[{text:'5',mediaAssetId:assetId,durationMs:500}]})};
+ const source=normalizeTimeline({schemaVersion:2,groups:[{id:groupId,title:'Timer',collapsed:false}],items:[item],totalDurationMs:0});let n=0;const imported=instantiateActivityTimeline({timeline:source,startMs:9000,newId:()=>`00000000-0000-4000-8000-${String(++n).padStart(12,'0')}`});
+ assert.notEqual(imported.items[0].id,sourceId);assert.notEqual(imported.groups[0].id,groupId);assert.equal(imported.items[0].startMs,10500);assert.equal(imported.items[0].track,'elements');
+ imported.items[0].config.spokenAssets[0].mediaAssetId=crypto.randomUUID();assert.equal(source.items[0].config.spokenAssets[0].mediaAssetId,assetId);
+});

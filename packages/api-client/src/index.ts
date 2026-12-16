@@ -1464,10 +1464,14 @@ export class ApiClient {
   async updatePracticeActivity(id:string,data:any):Promise<any>{return this.request<any>(`/practice-activities/${id}`,{method:'PATCH',body:JSON.stringify(data)});}
   async duplicatePracticeActivity(id:string):Promise<any>{return this.request<any>(`/practice-activities/${id}/duplicate`,{method:'POST'});}
   async archivePracticeActivity(id:string):Promise<any>{return this.request<any>(`/practice-activities/${id}`,{method:'DELETE'});}
-  async getSequencesV2(search?:string):Promise<any>{return this.request<any>(`/sequences-v2${search?`?search=${encodeURIComponent(search)}`:''}`);}
+  async getStudioFolders(kind?:'SEQUENCE'|'ASANA'):Promise<any>{return this.request<any>(`/studio-folders${kind?`?kind=${kind}`:''}`);}
+  async createStudioFolder(input:{name:string;kind:'SEQUENCE'|'ASANA';parentId?:string|null}):Promise<any>{return this.request<any>('/studio-folders',{method:'POST',body:JSON.stringify(input)});}
+  async renameStudioFolder(id:string,name:string):Promise<any>{return this.request<any>(`/studio-folders/${id}`,{method:'PATCH',body:JSON.stringify({name})});}
+  async deleteStudioFolder(id:string):Promise<any>{return this.request<any>(`/studio-folders/${id}`,{method:'DELETE'});}
+  async getSequencesV2(search?:string,folderId?:string):Promise<any>{const p=new URLSearchParams();if(search)p.set('search',search);if(folderId)p.set('folderId',folderId);const q=p.toString();return this.request<any>(`/sequences-v2${q?`?${q}`:''}`);}
   async getSequenceV2(id:string):Promise<any>{const value=await this.request<any>(`/sequences-v2/${id}`);return {data:value?.data??value};}
-  async createSequenceV2(data:any):Promise<any>{return this.request<any>('/sequences-v2',{method:'POST',body:JSON.stringify(data)});}
-  async updateSequenceV2(id:string,data:any):Promise<any>{return this.request<any>(`/sequences-v2/${id}`,{method:'PATCH',body:JSON.stringify(data)});}
+  async createSequenceV2(data:any):Promise<any>{const value=await this.request<any>('/sequences-v2',{method:'POST',body:JSON.stringify(data)});return {data:value?.data??value};}
+  async updateSequenceV2(id:string,data:any):Promise<any>{const value=await this.request<any>(`/sequences-v2/${id}`,{method:'PATCH',body:JSON.stringify(data)});return {data:value?.data??value};}
   async duplicateSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/duplicate`,{method:'POST'});}
   async publishSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/publish`,{method:'POST'});}
   async createConductorV2Session(sequenceVersionId:string):Promise<any>{return this.request<any>('/conductor-v2/sessions',{method:'POST',body:JSON.stringify({sequenceVersionId})});}
