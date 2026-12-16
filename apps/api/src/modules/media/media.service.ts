@@ -3,8 +3,9 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
 } from '@nestjs/common';
-import { prisma, MediaType, MediaStatus } from '@yogaos/database';
+import { prisma, MediaType, MediaStatus, MediaSourceKind } from '@yogaos/database';
 import {
   CreateMediaAssetInput,
   UpdateMediaAssetInput,
@@ -51,15 +52,22 @@ export class MediaService {
     const where: any = {
       deletedAt: null,
     };
+    if (query.folderId) {
+      if (!tenantId) throw new ForbiddenException('Select an organization');
+      const folder = await (prisma as any).mediaFolder.findFirst({where:{id:query.folderId,tenantId}});
+      if (!folder || folder.category === 'ELEMENTS') throw new NotFoundException('Media folder not found');
+      where.folderId = query.folderId;
+      where.tenantId = tenantId;
+    }
 
-    if (tenantId) {
+    if (tenantId && !query.folderId) {
       if (query.includeShared !== false) {
         // Include tenant media and shared platform assets (tenantId is null)
         where.OR = [{ tenantId }, { tenantId: null }];
       } else {
         where.tenantId = tenantId;
       }
-    } else {
+    } else if (!query.folderId) {
       where.tenantId = null;
     }
 
@@ -70,9 +78,22 @@ export class MediaService {
     if (query.mediaType) {
       where.mediaType = query.mediaType as MediaType;
     }
+    if(query.libraryCategory){
+      if(query.libraryCategory==='VISUALS')where.mediaType={in:['IMAGE','VIDEO']};
+      else {
+        where.mediaType='AUDIO';
+        where.AND=[...(where.AND??[]),query.libraryCategory==='VOICEOVERS'
+          ? {OR:[{folder:{category:'VOICEOVERS'}},{folderId:null,sourceKind:'TTS_GENERATED'}]}
+          : {OR:[{folder:{category:'SUPPORTING_AUDIO'}},{folderId:null,sourceKind:{not:'TTS_GENERATED'}}]}];
+      }
+    }
 
     if (query.mediaStatus) {
       where.mediaStatus = query.mediaStatus as MediaStatus;
+    }
+
+    if (query.sourceKind) {
+      where.sourceKind = query.sourceKind as MediaSourceKind;
     }
 
     if (query.search) {
@@ -84,7 +105,7 @@ export class MediaService {
       ];
 
       if (where.OR) {
-        where.AND = [{ OR: searchCondition }];
+        where.AND = [...(where.AND??[]),{ OR: searchCondition }];
       } else {
         where.OR = searchCondition;
       }
@@ -170,6 +191,8 @@ export class MediaService {
         durationSeconds: data.durationSeconds,
         sha256Hash: data.sha256Hash,
         metadata: data.metadata ?? {},
+        sourceKind: (data.sourceKind as MediaSourceKind) ?? MediaSourceKind.UPLOAD,
+        ttsConfig: data.ttsConfig ?? undefined,
       },
       include: {
         uploadedByUser: { select: { id: true, fullName: true } },
@@ -231,6 +254,36 @@ export class MediaService {
     return updated;
   }
 
+  async assertNotUsedInPublishedSequence(tenantId: string, mediaAssetId: string) {
+    const publishedRef = await prisma.sequenceStep.findFirst({
+      where: {
+        tenantId,
+        sequenceVersion: { status: 'PUBLISHED' },
+        OR: [
+          { voiceAudioMediaId: mediaAssetId },
+          { demoVideoMediaId: mediaAssetId },
+          { referenceImageMediaId: mediaAssetId },
+        ],
+      },
+      select: {
+        sequenceVersion: {
+          select: {
+            versionNumber: true,
+            sequence: { select: { title: true } },
+          },
+        },
+      },
+    });
+
+    if (publishedRef) {
+      const seqTitle = publishedRef.sequenceVersion.sequence.title;
+      const ver = publishedRef.sequenceVersion.versionNumber;
+      throw new ConflictException(
+        `Cannot modify or archive this asset because it is locked in published sequence "${seqTitle}" (v${ver}). Create a new asset instead.`
+      );
+    }
+  }
+
   async replaceMedia(
     tenantId: string | null,
     id: string,
@@ -243,6 +296,7 @@ export class MediaService {
       throw new ForbiddenException('Access denied: cannot replace media from another organization');
     }
 
+    await this.assertNotUsedInPublishedSequence(tenantId, existing.id);
     this.validateMediaFile(existing.mediaType, data.mimeType, data.fileSize);
 
     const updated = await prisma.mediaAsset.update({
@@ -281,6 +335,8 @@ export class MediaService {
     if (!tenantId || existing.tenantId !== tenantId) {
       throw new ForbiddenException('Access denied: cannot archive media from another organization');
     }
+
+    await this.assertNotUsedInPublishedSequence(tenantId, existing.id);
 
     const archived = await prisma.mediaAsset.update({
       where: { id: existing.id },

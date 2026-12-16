@@ -158,6 +158,7 @@ export default function AsanaDetailPage() {
           ← Back to Asana Library
         </Link>
         <div className="flex items-center gap-2">
+          {canManage && <Link href={`/asana-library/${id}/timeline`} className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-medium text-white">Compose Timeline</Link>}
           {canManage && isCustom && (
             <Button variant="outline" size="sm" onClick={handleArchive}>
               Archive Posture

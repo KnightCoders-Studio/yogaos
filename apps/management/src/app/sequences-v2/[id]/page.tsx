@@ -1,0 +1,1 @@
+'use client';import React from 'react';import {useParams} from 'next/navigation';import {SequenceV2Editor} from '../../../components/sequence-v2-editor';export default function EditSequenceV2(){const p=useParams<{id:string}>();return <SequenceV2Editor id={p.id}/>}

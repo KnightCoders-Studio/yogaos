@@ -13,8 +13,10 @@ export * from './membership.js';
 export * from './billing.js';
 export * from './renewals-gateways.js';
 export * from './asana.js';
+export * from './tts.js';
 export * from './sequence.js';
 export * from './conductor.js';
+export * from './practice-activity.js';
 export * from './dashboard.js';
 export * from './payroll.js';
 
