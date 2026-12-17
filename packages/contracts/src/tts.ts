@@ -36,6 +36,7 @@ export const GenerateTtsSchema = z.object({
 export type GenerateTtsInput = z.infer<typeof GenerateTtsSchema>;
 
 export const SaveTtsAudioSchema = z.object({
+  folderId: z.string().uuid().nullable().optional(),
   title: z.string().trim().min(2).max(200),
   description: z.string().trim().max(1000).optional(),
   text: z.string().trim().min(1).max(3000),
@@ -47,7 +48,7 @@ export const SaveTtsAudioSchema = z.object({
 export type SaveTtsAudioInput = z.infer<typeof SaveTtsAudioSchema>;
 
 export const GenerateFunctionalCuesSchema = z.object({
-  texts:z.array(z.string().trim().min(1).max(300)).min(1).max(120),
+  texts:z.array(z.string().trim().min(1).max(3000)).min(1).max(120),
   language:TtsLanguageEnum,
   voiceId:z.string().trim().min(1).max(120),
   speed:z.number().min(0.6).max(1.5).default(0.95),

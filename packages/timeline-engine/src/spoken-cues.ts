@@ -4,6 +4,14 @@ export type PlannedSpokenCue={offsetMs:number;text:string;windowMs:number};
 const hindi=['','\u090f\u0915','\u0926\u094b','\u0924\u0940\u0928','\u091a\u093e\u0930','\u092a\u093e\u0901\u091a','\u091b\u0939','\u0938\u093e\u0924','\u0906\u0920','\u0928\u094c','\u0926\u0938'];
 const numberText=(n:number,language:string)=>language==='hi'&&n<=10?hindi[n]:String(n);
 
+export function timerCueSpeechText(text:string,language:string):string{
+ if(!['en-us','en-gb','hinglish'].includes(language))return text;
+ const small=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+ const tens=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
+ const words=(n:number):string=>n<20?small[n]:n<100?tens[Math.floor(n/10)]+(n%10?`-${small[n%10]}`:''):n<1000?`${small[Math.floor(n/100)]} hundred${n%100?` ${words(n%100)}`:''}`:n<1000000?`${words(Math.floor(n/1000))} thousand${n%1000?` ${words(n%1000)}`:''}`:String(n);
+ return text.replace(/\b\d+\b/g,value=>words(Number(value)));
+}
+
 /** Plans cues from item-relative integer milliseconds; no interval callback or accumulated drift. */
 export function planFunctionalCues(config:TimerElementConfig|RepetitionLoopElementConfig):PlannedSpokenCue[] {
   if(!config.spokenCuesEnabled)return [];
@@ -13,13 +21,15 @@ export function planFunctionalCues(config:TimerElementConfig|RepetitionLoopEleme
   if('mode' in config){
     duration=config.durationMs;
     const interval=config.countingIntervalMs;
-    if(config.mode==='COUNTDOWN'){
-      const total=Math.ceil(duration/interval);
-      const start=Math.max(0,total-config.spokenLastN);
-      for(let step=start;step<total;step++)add(step*interval,numberText(total-step,config.spokenLanguage),1);
-    } else {
-      for(let step=1;step<=Math.min(60,Math.floor(duration/interval));step++)add(step*interval,numberText(step,config.spokenLanguage),1);
-    }
+    const total=Math.ceil(duration/interval);
+    // Each interval owns one audible count, including the final second.
+    // Announcements share that count's audio instead of replacing it.
+    return Array.from({length:total},(_,step)=>{
+      let text=numberText(config.mode==='COUNTDOWN'?total-step:step+1,config.spokenLanguage);
+      if(step===0&&config.announceStart&&config.startAnnouncementText.trim())text=`${config.startAnnouncementText.trim()}. ${text}`;
+      if(step===total-1&&config.announceCompletion&&config.completionText.trim())text=`${text}. ${config.completionText.trim()}`;
+      return {offsetMs:step*interval,text,windowMs:Math.min(interval,duration-step*interval)};
+    });
   } else {
     duration=(config.phaseADurationMs+config.phaseBDurationMs)*config.repetitions;
     const cycle=config.phaseADurationMs+config.phaseBDurationMs;
@@ -49,8 +59,19 @@ export function evaluateFunctionalCueAt(item:Extract<TimelineItem,{type:'TIMER'|
   const cue=[...plan].reverse().find(c=>c.offsetMs<=elapsedMs);
   if(!cue)return null;
   const asset=item.config.spokenAssets.find(a=>a.text===cue.text);
-  if(!asset||elapsedMs>=cue.offsetMs+Math.min(cue.windowMs,asset.durationMs))return null;
-  return { ...cue,mediaAssetId:asset.mediaAssetId,durationMs:asset.durationMs,elapsedMs:elapsedMs-cue.offsetMs,volume:item.config.spokenVolume };
+  let resolved=asset;
+  // Older saved templates link phase audio directly instead of a generated text map.
+  if(!resolved&&item.type==='REPETITION_LOOP'){
+    const c=item.config;const cycle=c.phaseADurationMs+c.phaseBDurationMs;
+    const phaseB=cue.offsetMs%cycle===c.phaseADurationMs;
+    const phaseA=cue.offsetMs%cycle===0;
+    const expectedA=c.announceRepetitions?`${numberText(Math.floor(cue.offsetMs/cycle)+1,c.spokenLanguage)}. ${c.phaseASpokenText||c.phaseAText}`:(c.phaseASpokenText||c.phaseAText);
+    const id=phaseA&&cue.text===expectedA?c.phaseAAudioMediaId:phaseB&&cue.text===(c.phaseBSpokenText||c.phaseBText)?c.phaseBAudioMediaId:null;
+    const duration=phaseA?c.phaseAAudioDurationMs:c.phaseBAudioDurationMs;
+    if(id)resolved={text:cue.text,mediaAssetId:id,durationMs:duration??cue.windowMs};
+  }
+  if(!resolved||elapsedMs>=cue.offsetMs+Math.min(cue.windowMs,resolved.durationMs))return null;
+  return { ...cue,mediaAssetId:resolved.mediaAssetId,durationMs:resolved.durationMs,elapsedMs:elapsedMs-cue.offsetMs,volume:item.config.spokenVolume };
 }
 
 export function missingFunctionalCueTexts(config:TimerElementConfig|RepetitionLoopElementConfig):string[]{

@@ -71,14 +71,17 @@ export function TimelineWorkspace({ library, preview, timeline, inspector }: {
     handle.addEventListener('pointercancel', end);
   };
   const toggle = (key: 'libraryOpen' | 'inspectorOpen' | 'previewOpen') => setLayout(old => ({ ...old, [key]: !old[key] }));
+  useEffect(() => {
+    const api = (window as any).__yogaWorkspace = {
+      getLayout: () => layout,
+      toggle,
+      reset: () => { setLayout(defaults); try { localStorage.removeItem(storageKey); } catch {} },
+    };
+    window.dispatchEvent(new Event('yoga-workspace-ready'));
+    return () => { if ((window as any).__yogaWorkspace === api) delete (window as any).__yogaWorkspace; };
+  }, [layout, storageKey]);
 
   return <div className="min-w-0">
-    <div className="mb-2 flex flex-wrap gap-2 text-xs">
-      <button type="button" aria-pressed={layout.libraryOpen} onClick={() => toggle('libraryOpen')} className="rounded border bg-white px-3 py-1.5">Library {layout.libraryOpen ? '−' : '+'}</button>
-      <button type="button" aria-pressed={layout.previewOpen} onClick={() => toggle('previewOpen')} className="rounded border bg-white px-3 py-1.5">Preview {layout.previewOpen ? '−' : '+'}</button>
-      <button type="button" aria-pressed={layout.inspectorOpen} onClick={() => toggle('inspectorOpen')} className="rounded border bg-white px-3 py-1.5">Tools {layout.inspectorOpen ? '−' : '+'}</button>
-      <button type="button" onClick={() => { setLayout(defaults); try { localStorage.removeItem(storageKey); } catch {} }} className="ml-auto rounded border bg-white px-3 py-1.5">Reset Workspace</button>
-    </div>
     <div className="overflow-x-auto">
       <div ref={container} className="grid min-w-[980px] items-start" style={{ gridTemplateColumns: `${layout.libraryOpen ? layout.libraryWidth : 0}px ${layout.libraryOpen ? 8 : 0}px minmax(420px, 1fr) ${layout.inspectorOpen ? 8 : 0}px ${layout.inspectorOpen ? layout.inspectorWidth : 0}px` }}>
         <div className="min-w-0 overflow-auto" hidden={!layout.libraryOpen}>{library}</div>

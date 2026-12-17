@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const { mediaAsset } = vi.hoisted(() => ({ mediaAsset: { findFirst: vi.fn() } }));
-vi.mock('@yogaos/database', () => ({ prisma: { mediaAsset } }));
+vi.mock('@yogaos/database', () => ({ prisma: { mediaAsset }, MediaSourceKind: { TTS_GENERATED: 'TTS_GENERATED' }, MediaType: { AUDIO: 'AUDIO' } }));
 import { TtsService } from './tts.service.js';
 const voice={id:'af_bella',label:'Bella',language:'en-us',gender:'FEMALE' as const,provider:'kokoro-onnx',license:'Apache-2.0'};
 describe('functional cue Kokoro preparation',()=>{

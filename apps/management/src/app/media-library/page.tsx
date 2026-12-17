@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/auth-context';
-import { Badge } from '@yogaos/ui';
+import {Clock3} from 'lucide-react';
+import {parseRecentLibraryIds,recentLibraryKey,rememberLibraryId} from '../../lib/recent-library-items';
 import { MediaAssetsPanel } from '../../components/media-library/MediaAssetsPanel';
 import { VoiceoverStudioPanel } from '../../components/media-library/VoiceoverStudioPanel';
 import { ElementTemplatesPanel } from '../../components/media-library/ElementTemplatesPanel';
@@ -11,11 +12,18 @@ import { MediaFolderNavigator, type LibraryCategory } from '../../components/med
 type LibrarySection = 'visuals' | 'voiceover' | 'elements' | 'supporting';
 
 export default function MediaLibraryPage() {
-  const { activeTenantId, activeRole, token } = useAuth();
+  const { user, activeTenantId, activeRole, token } = useAuth();
   const [section, setSection] = useState<LibrarySection>('visuals');
   const [folderId,setFolderId]=useState<string|null>(null);
+  const [unfiled,setUnfiled]=useState(false);
   const [refreshSignal, setRefreshSignal] = useState(0);
 
+  const category=({visuals:'VISUALS',voiceover:'VOICEOVERS',elements:'ELEMENTS',supporting:'SUPPORTING_AUDIO'} as const)[section];
+  const recentKey=user?.id&&activeTenantId?recentLibraryKey(user.id,activeTenantId,category):null;
+  const [recent,setRecent]=useState<{key:string|null;ids:string[]}>({key:null,ids:[]});
+  useEffect(()=>{try{setRecent({key:recentKey,ids:recentKey?parseRecentLibraryIds(localStorage.getItem(recentKey)):[]})}catch{setRecent({key:recentKey,ids:[]})}},[recentKey]);
+  const opened=useCallback((id:string)=>{if(!recentKey)return;setRecent(previous=>{const ids=rememberLibraryId(previous.key===recentKey?previous.ids:[],id);try{localStorage.setItem(recentKey,JSON.stringify(ids))}catch{}return {key:recentKey,ids}})},[recentKey]);
+  const recentIds=recent.key===recentKey?recent.ids:[];
   const canManage =
     activeRole === 'OWNER' ||
     activeRole === 'MANAGER' ||
@@ -57,7 +65,7 @@ export default function MediaLibraryPage() {
             role="tab"
             aria-selected={section === tab.key}
             type="button"
-            onClick={() => setSection(tab.key)}
+            onClick={() => {if(section===tab.key)return;setSection(tab.key);setFolderId(null);setUnfiled(false)}}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
               section === tab.key
                 ? 'bg-emerald-700 text-white shadow-sm'
@@ -70,7 +78,8 @@ export default function MediaLibraryPage() {
       </div>
 
       {/* Active Section */}
-      <MediaFolderNavigator key={section} category={({visuals:'VISUALS',voiceover:'VOICEOVERS',elements:'ELEMENTS',supporting:'SUPPORTING_AUDIO'} as Record<LibrarySection,LibraryCategory>)[section]} token={token} tenantId={activeTenantId??null} canManage={canManage} onFolderChange={setFolderId} onChanged={()=>setRefreshSignal(n=>n+1)}/>
+      <MediaFolderNavigator key={section+(activeTenantId??'')} category={({visuals:'VISUALS',voiceover:'VOICEOVERS',elements:'ELEMENTS',supporting:'SUPPORTING_AUDIO'} as Record<LibrarySection,LibraryCategory>)[section]} token={token} tenantId={activeTenantId??null} canManage={canManage} onFolderChange={id=>{setFolderId(id);setUnfiled(false)}} onUnfiled={()=>setUnfiled(true)} onChanged={()=>setRefreshSignal(n=>n+1)}/>
+      {(folderId||unfiled)?<div key={section+(folderId??'unfiled')} className="space-y-6">
       {section === 'visuals' && (
         <MediaAssetsPanel
           token={token}
@@ -78,6 +87,7 @@ export default function MediaLibraryPage() {
           canManage={canManage}
           refreshSignal={refreshSignal}
           folderId={folderId}
+          onOpened={opened}
           libraryCategory="VISUALS"
         />
       )}
@@ -87,8 +97,9 @@ export default function MediaLibraryPage() {
           token={token}
           tenantId={activeTenantId ?? null}
           canManage={canManage}
+          folderId={folderId}
           onSaved={() => setRefreshSignal((n) => n + 1)}
-        /><MediaAssetsPanel token={token} tenantId={activeTenantId??null} canManage={canManage} refreshSignal={refreshSignal} folderId={folderId} libraryCategory="VOICEOVERS"/></>
+        /><MediaAssetsPanel token={token} tenantId={activeTenantId??null} canManage={canManage} refreshSignal={refreshSignal} folderId={folderId} onOpened={opened} libraryCategory="VOICEOVERS"/></>
       )}
 
       {section === 'elements' && (
@@ -98,9 +109,11 @@ export default function MediaLibraryPage() {
           canManage={canManage}
           refreshSignal={refreshSignal}
           folderId={folderId}
+          onOpened={opened}
         />
       )}
-      {section === 'supporting' && <MediaAssetsPanel token={token} tenantId={activeTenantId??null} canManage={canManage} refreshSignal={refreshSignal} folderId={folderId} libraryCategory="SUPPORTING_AUDIO"/>}
+      {section === 'supporting' && <MediaAssetsPanel token={token} tenantId={activeTenantId??null} canManage={canManage} refreshSignal={refreshSignal} folderId={folderId} onOpened={opened} libraryCategory="SUPPORTING_AUDIO"/>}
+      </div>:<section key={recentKey??category} className="space-y-4"><div className="flex items-center gap-2"><Clock3 size={17} className="text-stone-400"/><h2 className="text-sm font-semibold text-stone-800">Recently Opened</h2><span className="ml-auto text-xs text-stone-400">Most recent first</span></div>{category==='ELEMENTS'?<ElementTemplatesPanel token={token} tenantId={activeTenantId??null} canManage={canManage} recentIds={recentIds} onOpened={opened}/>:<MediaAssetsPanel token={token} tenantId={activeTenantId??null} canManage={canManage} libraryCategory={category} recentIds={recentIds} onOpened={opened}/>}</section>}
     </div>
   );
 }

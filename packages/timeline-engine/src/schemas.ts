@@ -89,7 +89,7 @@ const SpokenOptionsSchema = z.object({
   spokenLanguage:SpokenLanguageEnum.default('en-us'),
   spokenVoiceId:z.string().max(120).default(''),
   spokenVolume:z.number().min(0).max(1).default(1),
-    spokenAssets:z.array(SpokenAssetSchema).max(600).default([]),
+    spokenAssets:z.array(SpokenAssetSchema).max(72002).default([]),
   announceStart:z.boolean().default(false),
   startAnnouncementText:z.string().max(300).default('Begin'),
   announceCompletion:z.boolean().default(false),
@@ -239,6 +239,7 @@ export const TimelineGroupSchema = z.object({
   title: z.string().trim().min(1).max(200),
   collapsed: z.boolean().default(false),
   sourceActivityId: z.string().uuid().nullable().optional(),
+  parentGroupId: z.string().uuid().nullable().optional(),
   asanaId: z.string().uuid().nullable().optional(),
   color: z.string().trim().max(32).optional(),
 });
@@ -265,6 +266,7 @@ export const ElementTemplateConfigByTypeSchema = z.discriminatedUnion('elementTy
 ]);
 
 export const CreateElementTemplateSchema = z.object({
+  folderId: z.string().uuid().nullable().optional(),
   title: z.string().trim().min(2).max(200),
   description: z.string().trim().max(1000).optional(),
   elementType: ElementTypeEnum,
@@ -283,6 +285,7 @@ export const UpdateElementTemplateSchema = z.object({
 export type UpdateElementTemplateInput = z.infer<typeof UpdateElementTemplateSchema>;
 
 export const ElementTemplateListQuerySchema = z.object({
+  unfiledOnly: z.union([z.boolean(),z.enum(['true','false'])]).transform(v=>v===true||v==='true').optional(),
   folderId: z.string().uuid().optional(),
   search: z.string().optional(),
   elementType: ElementTypeEnum.optional(),

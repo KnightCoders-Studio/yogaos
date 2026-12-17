@@ -97,6 +97,7 @@ export type AssociateAsanaMediaInput = z.infer<typeof AssociateAsanaMediaSchema>
 
 // Media Asset Schemas
 export const CreateMediaAssetSchema = z.object({
+  folderId: z.string().uuid().nullable().optional(),
   title: z.string().trim().min(2).max(200),
   description: z.string().trim().max(1000).optional(),
   mediaType: MediaTypeEnum,
@@ -134,6 +135,7 @@ export const ReplaceMediaAssetSchema = z.object({
 export type ReplaceMediaAssetInput = z.infer<typeof ReplaceMediaAssetSchema>;
 
 export const MediaListQuerySchema = z.object({
+  unfiledOnly: z.union([z.boolean(),z.enum(['true','false'])]).transform(v=>v===true||v==='true').optional(),
   folderId: z.string().uuid().optional(),
   libraryCategory: z.enum(['VISUALS','VOICEOVERS','SUPPORTING_AUDIO']).optional(),
   search: z.string().optional(),

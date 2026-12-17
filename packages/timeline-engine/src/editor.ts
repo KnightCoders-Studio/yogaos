@@ -56,17 +56,22 @@ export function extractTimelineRange(doc:TimelineDocumentV2,startMs:number,endMs
   const source=normalizeTimeline(doc);
   const sourceItems=source.items.filter(item=>item.startMs<end&&item.startMs+item.durationMs>start);
   const itemIds=new Map(sourceItems.map(item=>[item.id,newId()]));
-  const groupIds=new Map(source.groups.filter(group=>sourceItems.some(item=>item.groupId===group.id)).map(group=>[group.id,newId()]));
+  const usedAncestors=new Set(sourceItems.map(item=>item.groupId).filter((id):id is string=>!!id));let grew=true;
+  while(grew){grew=false;for(const group of source.groups)if(usedAncestors.has(group.id)&&group.parentGroupId&&!usedAncestors.has(group.parentGroupId)){usedAncestors.add(group.parentGroupId);grew=true}}
+  const groupIds=new Map(source.groups.filter(group=>usedAncestors.has(group.id)).map(group=>[group.id,newId()]));
   const items=sourceItems.flatMap(item=>{
     const trimStart=Math.max(0,start-item.startMs),trimEnd=Math.max(0,item.startMs+item.durationMs-end);
+    if(item.type==='REPETITION_LOOP'&&(trimStart>0||trimEnd>0))throw new Error('Select the full repetition loop when saving a timeline range');
+    if(item.type==='TIMER'&&item.config.mode==='COUNT_UP'&&trimStart>0)throw new Error('Select the start of a count-up timer when saving a timeline range');
     const duration=item.durationMs-trimStart-trimEnd;
     if(duration<1||(item.type==='TIMER'&&duration<1000))return [];
     const config:any=structuredClone(item.config);
     if(item.type==='TIMER')config.durationMs=duration;
     return [{...structuredClone(item),id:itemIds.get(item.id)!,groupId:item.groupId?groupIds.get(item.groupId)??null:null,startMs:Math.max(item.startMs,start)-start,durationMs:duration,keyframes:item.keyframes.filter(key=>key.offsetMs>=trimStart&&key.offsetMs<=item.durationMs-trimEnd).map(key=>({...structuredClone(key),id:newId(),offsetMs:key.offsetMs-trimStart})),config} as TimelineItem];
   });
-  const usedGroups=new Set(items.map(item=>item.groupId).filter((id):id is string=>Boolean(id)));
-  return normalizeTimeline({schemaVersion:2,canvas:source.canvas,groups:source.groups.filter(group=>usedGroups.has(groupIds.get(group.id)??'')).map(group=>({...structuredClone(group),id:groupIds.get(group.id)!})),items,totalDurationMs:0});
+  const usedGroups=new Set(items.map(item=>item.groupId).filter((id):id is string=>Boolean(id)));let grewUsed=true;
+  while(grewUsed){grewUsed=false;for(const group of source.groups){const mapped=groupIds.get(group.id);const parent=group.parentGroupId?groupIds.get(group.parentGroupId):undefined;if(mapped&&usedGroups.has(mapped)&&parent&&!usedGroups.has(parent)){usedGroups.add(parent);grewUsed=true}}}
+  return normalizeTimeline({schemaVersion:2,canvas:source.canvas,groups:source.groups.filter(group=>usedGroups.has(groupIds.get(group.id)??'')).map(group=>({...structuredClone(group),id:groupIds.get(group.id)!,...(group.parentGroupId?{parentGroupId:groupIds.get(group.parentGroupId)??null}:{})})),items,totalDurationMs:0});
 }
 /** Import contract for Sequence Builder V2: deep copy activity items, assign fresh IDs and preserve offsets. */
 export function instantiateActivityTimeline(params:{timeline:TimelineDocumentV2;newId:()=>string;startMs?:number;groupId?:string|null}):TimelineDocumentV2 {
@@ -74,7 +79,7 @@ export function instantiateActivityTimeline(params:{timeline:TimelineDocumentV2;
   const source=normalizeTimeline(params.timeline);
   const idMap=new Map(source.items.map(item=>[item.id,params.newId()]));
   const groupMap=new Map(source.groups.map(group=>[group.id,params.newId()]));
-  return normalizeTimeline({schemaVersion:2,groups:source.groups.map(group=>({...structuredClone(group),id:groupMap.get(group.id)!})),items:source.items.map(item=>({...structuredClone(item),id:idMap.get(item.id)!,keyframes:item.keyframes.map(k=>({...structuredClone(k),id:params.newId()})),startMs:item.startMs+offset,groupId:item.groupId?groupMap.get(item.groupId)??null:null,sourceActivityId:null,sourceTemplateId:null})),totalDurationMs:source.totalDurationMs+offset});
+  return normalizeTimeline({schemaVersion:2,groups:source.groups.map(group=>({...structuredClone(group),id:groupMap.get(group.id)!,...(group.parentGroupId?{parentGroupId:groupMap.get(group.parentGroupId)??null}:{})})),items:source.items.map(item=>({...structuredClone(item),id:idMap.get(item.id)!,keyframes:item.keyframes.map(k=>({...structuredClone(k),id:params.newId()})),startMs:item.startMs+offset,groupId:item.groupId?groupMap.get(item.groupId)??null:null,sourceActivityId:null,sourceTemplateId:null})),totalDurationMs:source.totalDurationMs+offset});
 }
 export function createImmutableTimelineSnapshot(timeline:TimelineDocumentV2):TimelineDocumentV2 { return normalizeTimeline(JSON.parse(JSON.stringify(timeline))); }
 export function navigateTimelineActivityAt(doc:TimelineDocumentV2,positionMs:number,action:'NEXT_ACTIVITY'|'PREVIOUS_ACTIVITY'|'SKIP'|'REPEAT_ACTIVITY'|'RESTART_ACTIVITY'):number {
