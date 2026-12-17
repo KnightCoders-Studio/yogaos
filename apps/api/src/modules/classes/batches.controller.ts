@@ -75,6 +75,21 @@ export class BatchesController {
     };
   }
 
+  @Patch(':id/default-sequence')
+  @RequireRoles('OWNER', 'MANAGER')
+  async assignDefaultSequence(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: { sequenceVersionId: string }) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    if (typeof body?.sequenceVersionId !== 'string' || !body.sequenceVersionId.trim()) throw new BadRequestException('A published sequence version is required');
+    return { success: true, data: await this.batchesService.assignDefaultSequence(user.activeTenantId, id, body.sequenceVersionId, extractUserBranchScope(user)) };
+  }
+
+  @Delete(':id/default-sequence')
+  @RequireRoles('OWNER', 'MANAGER')
+  async removeDefaultSequence(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    return { success: true, data: await this.batchesService.assignDefaultSequence(user.activeTenantId, id, null, extractUserBranchScope(user)) };
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @RequireRoles('OWNER', 'MANAGER')

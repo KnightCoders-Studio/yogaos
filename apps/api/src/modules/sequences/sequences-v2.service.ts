@@ -39,6 +39,8 @@ export class SequencesV2Service {
   async archive(tenantId:string,id:string){
     await this.get(tenantId,id);
     await prisma.$transaction(async tx=>{
+      const versions=await tx.sequenceVersion.findMany({where:{sequenceId:id,tenantId},select:{id:true}});
+      if(versions.length)await tx.classBatch.updateMany({where:{tenantId,defaultSequenceVersionId:{in:versions.map(version=>version.id)}},data:{defaultSequenceVersionId:null}});
       await tx.sequenceVersion.updateMany({where:{sequenceId:id,tenantId},data:{status:'ARCHIVED'}});
       await tx.sequence.updateMany({where:{id,tenantId,builderVersion:2,deletedAt:null},data:{status:'ARCHIVED',deletedAt:new Date()}});
     });

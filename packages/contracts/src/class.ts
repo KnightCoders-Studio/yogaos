@@ -138,6 +138,7 @@ export const BatchDetailsSchema = z.object({
   deliveryMode: DeliveryModeEnum.default('OFFLINE'),
   dropInPrice: z.number().nullable().optional(),
   meetingUrl: z.string().nullable().optional(),
+  defaultSequenceVersion: z.object({ id: z.string(), versionNumber: z.number(), totalEstimatedDurationSecs: z.number(), sequence: z.object({ title: z.string() }) }).nullable().optional(),
   startDate: z.string(),
   endDate: z.string().nullable(),
   capacity: z.number(),

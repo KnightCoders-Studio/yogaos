@@ -783,6 +783,14 @@ export class ApiClient {
     return this.request<BatchDetails>(`/classes/batches/${id}`);
   }
 
+  async assignBatchDefaultSequence(batchId: string, sequenceVersionId: string): Promise<BatchDetails> {
+    return this.request<BatchDetails>(`/classes/batches/${batchId}/default-sequence`, { method: 'PATCH', body: JSON.stringify({ sequenceVersionId }) });
+  }
+
+  async removeBatchDefaultSequence(batchId: string): Promise<BatchDetails> {
+    return this.request<BatchDetails>(`/classes/batches/${batchId}/default-sequence`, { method: 'DELETE', body: JSON.stringify({}) });
+  }
+
   async createBatch(data: CreateBatchRequest): Promise<BatchDetails> {
     return this.request<BatchDetails>('/classes/batches', {
       method: 'POST',
