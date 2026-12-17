@@ -4,6 +4,7 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import fastifyCors from '@fastify/cors';
 import fastifyCookie from '@fastify/cookie';
+import fastifyMultipart from '@fastify/multipart';
 import { getEnv } from '@yogaos/config';
 import { getLogger } from '@yogaos/logger';
 import { AppModule } from './app.module.js';
@@ -64,6 +65,12 @@ async function bootstrap() {
   });
 
   await app.register(fastifyCookie);
+  await app.register(fastifyMultipart, {
+    limits: {
+      fileSize: 150 * 1024 * 1024, // 150MB max video upload
+      files: 1,
+    },
+  });
 
   // Security Headers Hook (Defense-in-Depth)
   const fastifyInstance = app.getHttpAdapter().getInstance();

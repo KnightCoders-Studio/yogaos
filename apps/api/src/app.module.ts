@@ -19,6 +19,8 @@ import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
 
 import { InstituteModule } from './modules/institute/institute.module.js';
+import { ElementTemplatesModule } from './modules/element-templates/element-templates.module.js';
+import { PracticeActivitiesModule } from './modules/practice-activities/practice-activities.module.js';
 
 @Module({
   imports: [
@@ -41,6 +43,8 @@ import { InstituteModule } from './modules/institute/institute.module.js';
     DashboardModule,
     PayrollModule,
     InstituteModule,
+    ElementTemplatesModule,
+    PracticeActivitiesModule,
   ],
 })
 export class AppModule {}

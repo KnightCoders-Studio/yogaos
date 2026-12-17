@@ -16,6 +16,7 @@
     "@yogaos/config": "workspace:*",
     "@yogaos/contracts": "workspace:*",
     "@yogaos/permissions": "workspace:*",
+    "@yogaos/timeline-engine": "workspace:*",
     "@yogaos/ui": "workspace:*",
     "clsx": "^2.1.1",
     "lucide-react": "^0.475.0",

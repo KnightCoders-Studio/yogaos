@@ -103,7 +103,7 @@ export default function InstructorHubPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/sequences">
+          <Link href="/sequences-v2">
             <Button variant="outline" size="sm">My Sequences</Button>
           </Link>
           <Link href="/conductor/history">

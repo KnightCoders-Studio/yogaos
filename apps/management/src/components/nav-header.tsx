@@ -35,35 +35,35 @@ const operations = [
   ['Admissions & recruitment', '/admissions', GraduationCap],
   ['Classes & batches', '/classes', BookOpen],
   ['Bookings', '/bookings', ClipboardCheck],
-  ['Institute management', '/institute', Building2],
+  ['Institute Management', '/institute', Building2],
   ['Teachers', '/teachers', UserCheck],
   ['Leads', '/leads', Users],
   ['Billing overview', '/billing', Wallet],
   ['Payroll', '/payroll', Wallet],
   ['Kiosk', '/kiosk', ClipboardCheck],
-  ['Asana library', '/asana-library', BookOpen],
-  ['Sequences', '/sequences', Layers],
-  ['Media library', '/media-library', Film],
-  ['Studio settings', '/settings', Settings],
+  ['Asana Library', '/asana-library', BookOpen],
+  ['Sequences', '/sequences-v2', Layers],
+  ['Media Library', '/media-library', Film],
+  ['Studio Settings', '/settings', Settings],
 ] as const;
 const teaching = [
   ['Instructor dashboard', '/instructor', LayoutDashboard],
   ['Assigned courses', '/teaching', GraduationCap],
   ['Schedule', '/classes/schedule', Calendar],
-  ['Asana library', '/asana-library', BookOpen],
-  ['Sequences', '/sequences', Layers],
-  ['Media library', '/media-library', Film],
+  ['Asana Library', '/asana-library', BookOpen],
+  ['Sequences', '/sequences-v2', Layers],
+  ['Media Library', '/media-library', Film],
   ['Class history', '/conductor/history', ClipboardCheck],
 ] as const;
 const operationSections = [
   { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes', '/bookings', '/kiosk'] },
   { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/memberships/plans', '/yttc', '/admissions', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/billing/invoices', '/billing', '/payroll'] },
-  { id: 'studio', label: 'Studio & resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences', '/media-library', '/settings'] },
+  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/settings'] },
 ] as const;
 const teachingSections = [
   { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/teaching', '/classes/schedule', '/conductor/history'] },
-  { id: 'resources', label: 'Practice resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences', '/media-library'] },
+  { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences-v2', '/media-library'] },
 ] as const;
 export function NavHeader() {
   const { user, activeRole, activeTenantId, memberships, switchTenant, logout, isLoading } = useAuth();

@@ -1,0 +1,12 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {Plus,ChevronDown,Mic,Timer,Repeat2,Music2} from 'lucide-react';
+import type {ElementType} from '@yogaos/timeline-engine';
+export function AddElementAssetMenu({onCreate}:{onCreate:(type:ElementType)=>void}){
+ const [open,setOpen]=useState(false);const root=useRef<HTMLDivElement>(null);const trigger=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{if(!open)return;root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();const outside=(e:PointerEvent)=>{if(!root.current?.contains(e.target as Node))setOpen(false)};document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)},[open]);
+ return <div ref={root} className="relative shrink-0" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setOpen(false)}} onKeyDown={e=>{if(e.key==='Escape'){setOpen(false);trigger.current?.focus()}if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!open){setOpen(true);return}const items=Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')??[]);const current=items.indexOf(document.activeElement as HTMLButtonElement);items[(current+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus()}}}>
+  <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={()=>setOpen(!open)} className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"><Plus size={16}/>Add Asset<ChevronDown size={14}/></button>
+  {open&&<div role="menu" aria-label="Add asset" className="absolute right-0 top-full z-40 mt-2 w-56 rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl">{([{type:'VOICEOVER',label:'Voiceover',Icon:Mic},{type:'TIMER',label:'Timer',Icon:Timer},{type:'REPETITION_LOOP',label:'Repetition Loop',Icon:Repeat2},{type:'SUPPORTING_AUDIO',label:'Supporting Audio',Icon:Music2}] as const).map(({type,label,Icon})=><button key={type} type="button" role="menuitem" className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-stone-700 hover:bg-stone-100 focus:bg-emerald-50 focus:outline-none" onClick={()=>{setOpen(false);trigger.current?.focus();onCreate(type)}}><Icon size={16} className="text-stone-400"/>{label}</button>)}</div>}
+ </div>;
+}
