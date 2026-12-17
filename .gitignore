@@ -57,5 +57,7 @@ generated/
 uploads/
 tts-models/
 tts-venv/
+tts-runtime/
+tts-python312.zip
 backups/
 infrastructure/vps/livekit.yaml

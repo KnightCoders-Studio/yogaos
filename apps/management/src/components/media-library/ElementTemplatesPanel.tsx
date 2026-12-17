@@ -1,10 +1,15 @@
 'use client';
 
+import {loadRecentLibraryItems} from '../../lib/recent-library-items';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {AddElementAssetMenu} from './AddElementAssetMenu';
+import {SpokenFunctionalInspector} from '../spoken-functional-inspector';
+import {functionalTemplateConfig} from '../../lib/functional-template-config';
+import type {TtsVoiceOption} from '@yogaos/contracts';
 import { getApiClient } from '@yogaos/api-client';
 import { Button, Badge } from '@yogaos/ui';
 import {
-  calculateRepetitionLoopTotalMs,
+  calculateRepetitionLoopTotalMs,instantiateElementTemplate,
   RepetitionLoopElementConfigSchema,
   validateRepetitionLoopTiming,
   validateVoiceoverTiming,
@@ -15,6 +20,7 @@ import {
   type TimerElementConfig,
   type VoiceoverElementConfig,
 } from '@yogaos/timeline-engine';
+import {MediaItemFolderMenu} from './MediaItemFolderMenu';
 import { ElementPreviewModal } from './ElementPreviewModal';
 import { VoiceoverStudioPanel } from './VoiceoverStudioPanel';
 
@@ -48,12 +54,16 @@ export function ElementTemplatesPanel({
   canManage,
   refreshSignal = 0,
   folderId = null,
+  recentIds,
+  onOpened,
 }: {
   token: string;
   tenantId: string | null;
   canManage: boolean;
   refreshSignal?: number;
   folderId?: string | null;
+  recentIds?:string[];
+  onOpened?:(id:string)=>void;
 }) {
   const [templates, setTemplates] = useState<ElementTemplateRecord[]>([]);
   const [audioAssets, setAudioAssets] = useState<any[]>([]);
@@ -74,6 +84,10 @@ export function ElementTemplatesPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [showInlineTts, setShowInlineTts] = useState(false);
+  const [speechConfig,setSpeechConfig]=useState<Record<string,unknown>>({});
+  const [voices,setVoices]=useState<TtsVoiceOption[]>([]);
+  const [speechError,setSpeechError]=useState('');
+  const acceptSpeechAsset=useCallback((asset:any)=>setAudioAssets(old=>[asset,...old.filter(a=>a.id!==asset.id)]),[]);
 
   const [formType, setFormType] = useState<ElementType>('TIMER');
   const [formTitle, setFormTitle] = useState('');
@@ -126,8 +140,9 @@ export function ElementTemplatesPanel({
       client.setAuthToken(token);
       client.setTenantId(tenantId);
       const [tplRes, audioRes] = await Promise.all([
-        client.getElementTemplates({
+        recentIds!==undefined?loadRecentLibraryItems(recentIds,id=>client.getElementTemplate(id)).then(items=>({items,totalPages:1})):client.getElementTemplates({
           folderId: folderId || undefined,
+          unfiledOnly: !folderId,
           search: search || undefined,
           elementType: selectedType || undefined,
           includeArchived,
@@ -138,19 +153,24 @@ export function ElementTemplatesPanel({
       ]);
       setTemplates(tplRes?.items || []);
       setTotalPages(Math.max(1, tplRes?.totalPages || 1));
-      setAudioAssets(audioRes?.items || []);
+      const audio=audioRes?.items??[];
+      const linkedIds=[...new Set((tplRes?.items??[]).flatMap((tpl:any)=>[tpl.mediaAssetId,tpl.phaseAAudioMediaId,tpl.phaseBAudioMediaId,...(tpl.config?.spokenAssets??[]).map((a:any)=>a.mediaAssetId)]).filter(Boolean))] as string[];
+      const missing=linkedIds.filter(id=>!audio.some((a:any)=>a.id===id));
+      const resolved=await Promise.all(missing.map(id=>client.getMediaAsset(id).then(r=>r.data??r).catch(()=>null)));
+      setAudioAssets([...audio,...resolved.filter(Boolean)]);
     } catch (err: any) {
       setError(err?.message || 'Failed to load element templates');
     } finally {
       setLoading(false);
     }
-  }, [token, tenantId, search, selectedType, includeArchived, page, folderId]);
+  }, [token, tenantId, search, selectedType, includeArchived, page, folderId, recentIds]);
 
   useEffect(() => {
     void loadData();
   }, [loadData, refreshSignal]);
 
   const resetForm = (type: ElementType = 'TIMER') => {
+    setSpeechConfig({});setSpeechError('');
     setEditingId(null);
     setFormType(type);
     setFormTitle('');
@@ -194,7 +214,9 @@ export function ElementTemplatesPanel({
   };
 
   const openEdit = (tpl: ElementTemplateRecord) => {
+    onOpened?.(tpl.id);
     resetForm(tpl.elementType);
+    setSpeechConfig(tpl.config as any);
     setEditingId(tpl.id);
     setFormTitle(tpl.title);
     setFormDescription(tpl.description || '');
@@ -298,6 +320,16 @@ export function ElementTemplatesPanel({
     mediaById,
   ]);
 
+  useEffect(()=>{if(!showEditor||!token||(formType!=='TIMER'&&formType!=='REPETITION_LOOP'))return;let active=true;const c=getApiClient();c.setAuthToken(token);if(tenantId)c.setTenantId(tenantId);setSpeechError('');void c.getTtsVoices().then(r=>{if(active)setVoices(r.voices??[])}).catch(e=>{if(active)setSpeechError(e.message??'Voice options could not be loaded')});return()=>{active=false}},[showEditor,formType,token,tenantId]);
+  const functionalDraft=useMemo(()=>{
+    if(formType!=='TIMER'&&formType!=='REPETITION_LOOP')return null;
+    try{
+      const fields=formType==='TIMER'?{title:formTitle.trim()||'Timer',durationMs:Math.max(1000,Math.round(timerSecs*1000)),mode:timerMode,displayText:timerDisplayText||null,participantScreenVisible:timerParticipantVisible}:{title:formTitle.trim()||'Loop',phaseAText:repPhaseAText||'A',phaseADurationMs:Math.max(500,Math.round(repPhaseASecs*1000)),phaseBText:repPhaseBText||'B',phaseBDurationMs:Math.max(500,Math.round(repPhaseBSecs*1000)),repetitions:Math.max(1,Math.round(repCount)),visualCueVisible:repVisualCueVisible,spokenCuesEnabled:repSpokenCues,phaseAAudioMediaId:repPhaseAMediaId||null,phaseBAudioMediaId:repPhaseBMediaId||null,phaseAAudioDurationMs:getAudioDurationMs(mediaById[repPhaseAMediaId]),phaseBAudioDurationMs:getAudioDurationMs(mediaById[repPhaseBMediaId])};
+      const config=functionalTemplateConfig(formType,fields,speechConfig);
+      const item=instantiateElementTemplate({newItemId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',templateId:editingId??'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',elementType:formType,config,startMs:0});
+      return item.type==='TIMER'||item.type==='REPETITION_LOOP'?item:null;
+    }catch{return null}
+  },[formType,formTitle,timerSecs,timerMode,timerDisplayText,timerParticipantVisible,repPhaseAText,repPhaseASecs,repPhaseBText,repPhaseBSecs,repCount,repVisualCueVisible,repSpokenCues,repPhaseAMediaId,repPhaseBMediaId,mediaById,speechConfig,editingId]);
   const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !tenantId) return;
@@ -364,6 +396,10 @@ export function ElementTemplatesPanel({
         };
       }
 
+      if(formType==='TIMER'||formType==='REPETITION_LOOP'){
+        if(!functionalDraft)throw new Error('Check the timer or repetition loop settings before saving.');
+        config=functionalDraft.config;
+      }
       const tags = formTags
         .split(',')
         .map((t) => t.trim())
@@ -383,6 +419,7 @@ export function ElementTemplatesPanel({
         setActionSuccess(`Updated element template "${formTitle.trim()}".`);
       } else {
         await client.createElementTemplate({
+          folderId,
           title: formTitle.trim(),
           description: formDescription.trim() || undefined,
           elementType: formType,
@@ -393,7 +430,7 @@ export function ElementTemplatesPanel({
       }
 
       setShowEditor(false);
-      await loadData();
+      if(page===1)await loadData();else setPage(1);
     } catch (err: any) {
       setError(err?.message || 'Failed to save element template');
     } finally {
@@ -461,7 +498,7 @@ export function ElementTemplatesPanel({
   return (
     <div className="space-y-5">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {recentIds===undefined&&<>      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap flex-1 items-center gap-3">
           <input
             type="text"
@@ -504,15 +541,11 @@ export function ElementTemplatesPanel({
         </div>
 
         {canManage && (
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => openCreate('VOICEOVER')}>+ Voiceover</Button>
-            <Button size="sm" variant="outline" onClick={() => openCreate('TIMER')}>+ Timer</Button>
-            <Button size="sm" variant="outline" onClick={() => openCreate('REPETITION_LOOP')}>+ Repetition Loop</Button>
-            <Button size="sm" onClick={() => openCreate('SUPPORTING_AUDIO')}>+ Supporting Audio</Button>
-          </div>
+          <AddElementAssetMenu onCreate={openCreate}/>
         )}
       </div>
 
+</>}
       {error && (
         <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
           {error}
@@ -529,9 +562,9 @@ export function ElementTemplatesPanel({
         <div className="py-16 text-center text-sm text-stone-500">Loading element templates...</div>
       ) : templates.length === 0 ? (
         <div className="rounded-lg border border-dashed border-stone-300 py-16 text-center">
-          <h3 className="text-base font-semibold text-stone-800">No element templates yet</h3>
+          <h3 className="text-base font-semibold text-stone-800">{recentIds!==undefined?'No recently opened tools':'No element templates yet'}</h3>
           <p className="mt-1 text-sm text-stone-500">
-            Create reusable Voiceovers, Timers, Repetition Loops, and Supporting Audio templates for future classes.
+            {recentIds!==undefined?'Open a tool from a folder to see it here.':'Create reusable Voiceovers, Timers, Repetition Loops, and Supporting Audio templates for future classes.'}
           </p>
         </div>
       ) : (
@@ -600,11 +633,11 @@ export function ElementTemplatesPanel({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3">
-                <Button size="sm" variant="outline" onClick={() => setPreviewTemplate(tpl)}>
+                <Button size="sm" variant="outline" onClick={() => {onOpened?.(tpl.id);setPreviewTemplate(tpl)}}>
                   Preview
                 </Button>
                 {canManage && (
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-xs"><MediaItemFolderMenu itemId={tpl.id} title={tpl.title} folderId={(tpl as any).folderId} category="ELEMENTS" kind="element" token={token} tenantId={tenantId} onMoved={()=>void loadData()}/>
                     <button type="button" onClick={() => openEdit(tpl)} className="font-medium text-stone-600 hover:text-emerald-700">
                       Edit
                     </button>
@@ -1056,6 +1089,7 @@ export function ElementTemplatesPanel({
                 </div>
               )}
 
+              {(formType==='TIMER'||formType==='REPETITION_LOOP')&&<div className="rounded-lg border border-emerald-200 bg-white p-4">{speechError&&<p role="alert" className="mb-2 text-xs text-rose-700">{speechError}</p>}{functionalDraft?<SpokenFunctionalInspector item={functionalDraft} token={token} tenantId={tenantId} voices={voices} assets={audioAssets} onChange={next=>{setSpeechConfig(next.config as any);if(next.type==='REPETITION_LOOP')setRepSpokenCues(next.config.spokenCuesEnabled)}} onAssetSaved={acceptSpeechAsset}/>:<p className="text-xs text-amber-700">Enter valid durations and repetitions to generate speech.</p>}</div>}
               {formType === 'SUPPORTING_AUDIO' && (
                 <div className="space-y-4 rounded-lg border border-stone-200 bg-stone-50 p-4">
                   <div>

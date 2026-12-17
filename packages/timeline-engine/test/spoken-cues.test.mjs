@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TimerElementConfigSchema, RepetitionLoopElementConfigSchema, planFunctionalCues, evaluateFunctionalCueAt, missingFunctionalCueTexts, serializeTimeline, deserializeTimeline, normalizeTimeline, trackAcceptsItem } from '../dist/index.js';
+import { TimerElementConfigSchema, RepetitionLoopElementConfigSchema, planFunctionalCues, evaluateFunctionalCueAt, missingFunctionalCueTexts, serializeTimeline, deserializeTimeline, normalizeTimeline, trackAcceptsItem, extractTimelineRange, instantiateActivityTimeline } from '../dist/index.js';
 
 const timer=(changes={})=>TimerElementConfigSchema.parse({title:'Timer',durationMs:5000,spokenCuesEnabled:true,...changes});
 const loop=(changes={})=>RepetitionLoopElementConfigSchema.parse({title:'Breath',phaseAText:'Inhale',phaseADurationMs:4000,phaseBText:'Exhale',phaseBDurationMs:6000,repetitions:3,spokenCuesEnabled:true,...changes});
@@ -11,7 +11,7 @@ test('countdown cues use item-relative timestamps and cache text uniquely',()=>{
 });
 test('count-up intervals and announcements do not duplicate boundary cues',()=>{
  const cues=planFunctionalCues(timer({mode:'COUNT_UP',durationMs:5000,countingIntervalMs:2000,announceStart:true,startAnnouncementText:'Begin',announceCompletion:true,completionText:'Done'}));
- assert.deepEqual(cues.map(c=>[c.offsetMs,c.text]),[[0,'Begin'],[2000,'1'],[4000,'Done']]);
+ assert.deepEqual(cues.map(c=>[c.offsetMs,c.text]),[[0,'Begin. 1'],[2000,'2'],[4000,'3. Done']]);
 });
 test('Hindi countdown uses Devanagari and cue evaluation follows pause and seek positions',()=>{
  const config=timer({spokenLanguage:'hi',durationMs:3000,spokenLastN:3,spokenAssets:[{text:'तीन',mediaAssetId:crypto.randomUUID(),durationMs:700}]});
@@ -61,4 +61,9 @@ test('Asana import creates independent item IDs and offsets content to drop time
  const source=normalizeTimeline({schemaVersion:2,groups:[{id:groupId,title:'Timer',collapsed:false}],items:[item],totalDurationMs:0});let n=0;const imported=instantiateActivityTimeline({timeline:source,startMs:9000,newId:()=>`00000000-0000-4000-8000-${String(++n).padStart(12,'0')}`});
  assert.notEqual(imported.items[0].id,sourceId);assert.notEqual(imported.groups[0].id,groupId);assert.equal(imported.items[0].startMs,10500);assert.equal(imported.items[0].track,'elements');
  imported.items[0].config.spokenAssets[0].mediaAssetId=crypto.randomUUID();assert.equal(source.items[0].config.spokenAssets[0].mediaAssetId,assetId);
+});
+test('Asana extraction requires a complete repetition-loop range to preserve its phase settings',()=>{
+ const item={id:crypto.randomUUID(),type:'REPETITION_LOOP',track:'elements',groupId:null,laneIndex:0,startMs:0,durationMs:30000,locked:false,keyframes:[],config:loop()};
+ const source=normalizeTimeline({schemaVersion:2,groups:[],items:[item],totalDurationMs:0});
+ assert.throws(()=>extractTimelineRange(source,1000,29000),/full repetition loop/);
 });

@@ -15,6 +15,7 @@ import {
 import { KokoroTtsProvider } from './kokoro-tts.provider.js';
 import { MediaService } from '../media.service.js';
 import { TtsSynthesisResult } from './tts-provider.interface.js';
+import {validateAssetFolder} from '../media-folder-validation.js';
 
 interface CachedPreviewEntry {
   result: TtsSynthesisResult;
@@ -73,10 +74,11 @@ export class TtsService {
     this.previewCache.set(key, entry);
   }
 
-  private async findExistingTenantTtsAsset(tenantId: string, textHash: string) {
+  private async findExistingTenantTtsAsset(tenantId: string, textHash: string,folderId?:string) {
     return prisma.mediaAsset.findFirst({
       where: {
         tenantId,
+        ...(folderId?{folderId}:{}),
         sourceKind: MediaSourceKind.TTS_GENERATED,
         deletedAt: null,
         isArchived: false,
@@ -171,13 +173,25 @@ export class TtsService {
       throw new ForbiddenException('Studio organization context is required');
     }
     this.assertValidVoice(input.voiceId, input.language);
+    const folderId=await validateAssetFolder(tenantId,input.folderId,'AUDIO');
 
     const textHash = this.computeTextHash(input);
     const cacheKey = `${tenantId}:${textHash}`;
 
     if (!input.regenerate) {
-      const existing = await this.findExistingTenantTtsAsset(tenantId, textHash);
+      const existing = (folderId?await this.findExistingTenantTtsAsset(tenantId,textHash,folderId):null)??await this.findExistingTenantTtsAsset(tenantId, textHash);
       if (existing) {
+        if(input.folderId!==undefined&&(existing as any).folderId!==folderId){
+          // Reuse the audio bytes without moving an asset referenced elsewhere.
+          const asset=await this.mediaService.createMedia(tenantId,{
+            title:input.title,description:input.description,folderId,mediaType:'AUDIO',
+            fileName:existing.fileName,fileSize:existing.fileSize,mimeType:existing.mimeType,
+            storageKey:existing.storageKey,url:existing.url,sourceKind:'TTS_GENERATED',
+            durationSeconds:existing.durationSeconds??undefined,sha256Hash:existing.sha256Hash??undefined,
+            metadata:existing.metadata as any,ttsConfig:existing.ttsConfig as any,
+          },userId);
+          return {asset,reusedExisting:true};
+        }
         return { asset: existing, reusedExisting: true };
       }
     }
@@ -222,6 +236,7 @@ export class TtsService {
       tenantId,
       {
         title: input.title,
+        folderId,
         description: input.description,
         mediaType: MediaType.AUDIO,
         fileName,

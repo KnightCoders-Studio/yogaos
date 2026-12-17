@@ -63,12 +63,15 @@ const positions: Record<string, string> = {
 };
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
-export function TimelineCompositionPreview({ width, height, snapshot, assetUrl, mediaRef }: {
+export function TimelineCompositionPreview({ width, height, snapshot, assetUrl, mediaRef, showEmptyBranding=true, backgroundColor='#292524', onAssetError }: {
   width: number;
   height: number;
   snapshot: TimelineSnapshot;
   assetUrl: (id: string | undefined | null) => string | undefined;
   mediaRef: (id: string, element: HTMLVideoElement | null) => void;
+  showEmptyBranding?: boolean;
+  backgroundColor?: string;
+  onAssetError?: (assetTitle: string) => void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -85,7 +88,7 @@ export function TimelineCompositionPreview({ width, height, snapshot, assetUrl, 
   const scale = calculatePreviewScale(size.width, size.height, width, height);
   const voiceover = snapshot.activeVoiceovers[0];
   const instruction = snapshot.activeRepetitionLoops[0]?.state.activePhaseText || (voiceover?.type === 'VOICEOVER' ? voiceover.config.visualInstructionText : undefined);
-  return <div ref={viewport} data-testid="preview-viewport" className="flex h-full w-full min-h-0 items-center justify-center overflow-hidden bg-stone-800">
+  return <div ref={viewport} data-testid="preview-viewport" className="flex h-full w-full min-h-0 items-center justify-center overflow-hidden" style={{backgroundColor}}>
     <div data-testid="preview-frame" data-scale={scale} style={{ width: width * scale, height: height * scale, position: 'relative', flexShrink: 0 }}>
       <div data-testid="composition" style={{ width, height, position: 'absolute', inset: 0, transform: `scale(${scale})`, transformOrigin: 'top left', overflow: 'hidden', isolation: 'isolate', background: '#0c0a09', color: 'white' }}>
         {snapshot.activeVisuals.map(item => {
@@ -112,12 +115,12 @@ export function TimelineCompositionPreview({ width, height, snapshot, assetUrl, 
           const url=assetUrl(config.mediaAssetId);
           return <div key={item.id} style={layer}>
             {config.mediaType === 'VIDEO'
-              ? <video ref={el => mediaRef(item.id, el)} src={url} style={mediaStyle} playsInline />
-              : <img src={url} alt={config.title} style={mediaStyle} />}
+              ? <video ref={el => mediaRef(item.id, el)} src={url} style={mediaStyle} playsInline onError={()=>onAssetError?.(config.title)} />
+              : <img src={url} alt={config.title} style={mediaStyle} onError={()=>onAssetError?.(config.title)} />}
             {config.caption && <div style={{position:'absolute',bottom:30,left:30,right:30,textAlign:'center',fontSize:46,textShadow:'0 2px 8px black'}}>{config.caption}</div>}
           </div>;
         })}
-        {!snapshot.activeVisuals.length && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 72, opacity: .6 }}>YogaOS</div>}
+        {showEmptyBranding&&!snapshot.activeVisuals.length && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', fontSize: 72, opacity: .6 }}>YogaOS</div>}
         {instruction && <div style={{ position: 'absolute', top: 45, left: 60, right: 60, textAlign: 'center', fontSize: 48, textShadow: '0 2px 8px black' }}>{instruction}</div>}
         {!!snapshot.activeTimers.length && <div style={{ position: 'absolute', bottom: 65, left: 60, padding: '12px 24px', background: '#000a', borderRadius: 18, fontSize: 64 }}>{snapshot.activeTimers.map(timer => <div key={timer.item.id}>{timer.item.config.title}: {clock(timer.displayMs)}</div>)}</div>}
         {!!snapshot.activeRepetitionLoops.length && <div style={{ position: 'absolute', bottom: 65, right: 60, padding: '12px 24px', background: '#000a', borderRadius: 18, textAlign: 'right', fontSize: 48 }}>{snapshot.activeRepetitionLoops.map(loop => <div key={loop.item.id}>{loop.state.activePhaseText} · {loop.state.currentRepetition}/{loop.state.totalRepetitions}</div>)}</div>}

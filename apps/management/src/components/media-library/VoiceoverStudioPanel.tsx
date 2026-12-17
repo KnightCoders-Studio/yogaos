@@ -21,6 +21,7 @@ export interface VoiceoverStudioPanelProps {
   compact?: boolean;
   onSaved?: (asset: any) => void;
   saveLabel?: string;
+  folderId?: string|null;
 }
 
 export function VoiceoverStudioPanel({
@@ -31,6 +32,7 @@ export function VoiceoverStudioPanel({
   initialText = '',
   compact = false,
   onSaved,
+  folderId,
   saveLabel = 'Save to Media Library',
 }: VoiceoverStudioPanelProps) {
   const [voices, setVoices] = useState<TtsVoiceOption[]>([]);
@@ -152,6 +154,7 @@ export function VoiceoverStudioPanel({
       client.setAuthToken(token);
       if (tenantId) client.setTenantId(tenantId);
       const res = await client.saveTtsAudio({
+        folderId,
         title: title.trim(),
         description: description.trim() || undefined,
         text: text.trim(),

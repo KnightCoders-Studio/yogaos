@@ -1286,6 +1286,7 @@ export class ApiClient {
   async getMediaAssets(query?: MediaListQuery): Promise<any> {
     const params = new URLSearchParams();
     if (query?.folderId) params.append('folderId', query.folderId);
+    if (query?.unfiledOnly) params.append('unfiledOnly', 'true');
     if (query?.libraryCategory) params.append('libraryCategory', query.libraryCategory);
     if (query?.search) params.append('search', query.search);
     if (query?.mediaType) params.append('mediaType', query.mediaType);
@@ -1446,6 +1447,7 @@ export class ApiClient {
   async getElementTemplates(query?: ElementTemplateListQuery): Promise<any> {
     const params = new URLSearchParams();
     if (query?.folderId) params.append('folderId', query.folderId);
+    if (query?.unfiledOnly) params.append('unfiledOnly', 'true');
     if (query?.search) params.append('search', query.search);
     if (query?.elementType) params.append('elementType', query.elementType);
     if (query?.includeArchived !== undefined) params.append('includeArchived', String(query.includeArchived));
@@ -1455,7 +1457,7 @@ export class ApiClient {
     return this.request<any>(`/element-templates${qs}`);
   }
 
-  async getPracticeActivities(query?: {search?:string;category?:string;asanaId?:string;includeArchived?:boolean;page?:number;limit?:number}): Promise<any> {
+  async getPracticeActivities(query?: {folderId?:string;unfiledOnly?:boolean;search?:string;category?:string;asanaId?:string;includeArchived?:boolean;page?:number;limit?:number}): Promise<any> {
     const p=new URLSearchParams(); for(const [k,v] of Object.entries(query??{})) if(v!==undefined&&v!=='')p.set(k,String(v));
     return this.request<any>(`/practice-activities${p.size?`?${p}`:''}`);
   }
@@ -1468,7 +1470,8 @@ export class ApiClient {
   async createStudioFolder(input:{name:string;kind:'SEQUENCE'|'ASANA';parentId?:string|null}):Promise<any>{return this.request<any>('/studio-folders',{method:'POST',body:JSON.stringify(input)});}
   async renameStudioFolder(id:string,name:string):Promise<any>{return this.request<any>(`/studio-folders/${id}`,{method:'PATCH',body:JSON.stringify({name})});}
   async deleteStudioFolder(id:string):Promise<any>{return this.request<any>(`/studio-folders/${id}`,{method:'DELETE'});}
-  async getSequencesV2(search?:string,folderId?:string):Promise<any>{const p=new URLSearchParams();if(search)p.set('search',search);if(folderId)p.set('folderId',folderId);const q=p.toString();return this.request<any>(`/sequences-v2${q?`?${q}`:''}`);}
+  async archiveSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}`,{method:'DELETE'});}
+  async getSequencesV2(search?:string,folderId?:string):Promise<any>{const p=new URLSearchParams();if(search)p.set('search',search);if(folderId)p.set('folderId',folderId);const q=p.toString();const value=await this.request<any>(`/sequences-v2${q?`?${q}`:''}`);return {data:value?.data??value};}
   async getSequenceV2(id:string):Promise<any>{const value=await this.request<any>(`/sequences-v2/${id}`);return {data:value?.data??value};}
   async createSequenceV2(data:any):Promise<any>{const value=await this.request<any>('/sequences-v2',{method:'POST',body:JSON.stringify(data)});return {data:value?.data??value};}
   async updateSequenceV2(id:string,data:any):Promise<any>{const value=await this.request<any>(`/sequences-v2/${id}`,{method:'PATCH',body:JSON.stringify(data)});return {data:value?.data??value};}

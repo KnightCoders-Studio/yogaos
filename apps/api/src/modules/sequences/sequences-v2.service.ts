@@ -33,8 +33,16 @@ export class SequencesV2Service {
   async duplicate(tenantId:string,userId:string,id:string){
     const source=(await this.get(tenantId,id)).data;const timeline=JSON.parse(JSON.stringify(source.timelineDraft));
     const itemIds=new Map(timeline.items.map((item:any)=>[item.id,crypto.randomUUID()]));const groupIds=new Map(timeline.groups.map((group:any)=>[group.id,crypto.randomUUID()]));
-    const copy={...timeline,groups:timeline.groups.map((group:any)=>({...group,id:groupIds.get(group.id)})),items:timeline.items.map((item:any)=>({...item,id:itemIds.get(item.id),groupId:item.groupId?groupIds.get(item.groupId)??null:null}))};
+    const copy={...timeline,groups:timeline.groups.map((group:any)=>({...group,id:groupIds.get(group.id),...(group.parentGroupId?{parentGroupId:groupIds.get(group.parentGroupId)??null}:{})})),items:timeline.items.map((item:any)=>({...item,id:itemIds.get(item.id),groupId:item.groupId?groupIds.get(item.groupId)??null:null}))};
     return this.create(tenantId,userId,{title:`${source.title} (Copy)`,description:source.description,folderId:source.folderId,timeline:copy});
+  }
+  async archive(tenantId:string,id:string){
+    await this.get(tenantId,id);
+    await prisma.$transaction(async tx=>{
+      await tx.sequenceVersion.updateMany({where:{sequenceId:id,tenantId},data:{status:'ARCHIVED'}});
+      await tx.sequence.updateMany({where:{id,tenantId,builderVersion:2,deletedAt:null},data:{status:'ARCHIVED',deletedAt:new Date()}});
+    });
+    return {success:true,archived:true};
   }
   async publish(tenantId:string,id:string){
     const source=(await this.get(tenantId,id)).data;

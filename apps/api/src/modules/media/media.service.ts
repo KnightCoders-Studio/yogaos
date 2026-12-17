@@ -1,3 +1,4 @@
+import {validateAssetFolder} from './media-folder-validation.js';
 import {
   Injectable,
   NotFoundException,
@@ -52,6 +53,7 @@ export class MediaService {
     const where: any = {
       deletedAt: null,
     };
+    if(query.unfiledOnly&&!query.folderId)where.folderId=null;
     if (query.folderId) {
       if (!tenantId) throw new ForbiddenException('Select an organization');
       const folder = await (prisma as any).mediaFolder.findFirst({where:{id:query.folderId,tenantId}});
@@ -173,10 +175,12 @@ export class MediaService {
 
     if(!tenantId||data.isSharedReference)throw new ForbiddenException('Tenant media only; shared platform assets are read-only');
     const assetTenantId = tenantId;
+    const folderId=await validateAssetFolder(tenantId,data.folderId,mediaType);
 
     const media = await prisma.mediaAsset.create({
       data: {
         tenantId: assetTenantId,
+        folderId,
         uploadedByUserId: userId,
         title: data.title,
         description: data.description,

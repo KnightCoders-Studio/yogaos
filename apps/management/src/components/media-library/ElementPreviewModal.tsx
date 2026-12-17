@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {FunctionalCueAudio} from '../functional-cue-audio';
 import { Button, Badge } from '@yogaos/ui';
 import {
-  evaluateRepetitionLoopAt,
+  evaluateRepetitionLoopAt,instantiateElementTemplate,TimerElementConfigSchema,RepetitionLoopElementConfigSchema,
   validateVoiceoverTiming,
   type ElementTemplateRecord,
   type RepetitionLoopElementConfig,
@@ -29,6 +30,7 @@ export function ElementPreviewModal({
   mediaById: Record<string, any>;
   onClose: () => void;
 }) {
+  const [error,setError]=useState('');
   const [running, setRunning] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const lastTickRef = useRef<number | null>(null);
@@ -45,17 +47,23 @@ export function ElementPreviewModal({
       : 0.35
   );
   const supportAudioRef = useRef<HTMLAudioElement | null>(null);
-  const phaseAAudioRef = useRef<HTMLAudioElement | null>(null);
-  const phaseBAudioRef = useRef<HTMLAudioElement | null>(null);
-  const lastTriggeredKeyRef = useRef<string>('');
 
+
+
+
+  const functionalItem=useMemo(()=>{
+    if(template.elementType!=='TIMER'&&template.elementType!=='REPETITION_LOOP')return null;
+    const config=template.elementType==='TIMER'?TimerElementConfigSchema.parse(template.config):RepetitionLoopElementConfigSchema.parse(template.config);
+    const item=instantiateElementTemplate({newItemId:template.id,templateId:template.id,elementType:template.elementType,config,startMs:0});
+    return item.type==='TIMER'||item.type==='REPETITION_LOOP'?item:null;
+  },[template]);
   const totalDurationMs = template.defaultDurationMs;
 
   useEffect(() => {
     setRunning(false);
     setElapsedMs(0);
     lastTickRef.current = null;
-    lastTriggeredKeyRef.current = '';
+
   }, [template.id]);
 
   // High-precision wall-clock timer for Timer, Repetition Loop, and Supporting Audio preview
@@ -90,27 +98,6 @@ export function ElementPreviewModal({
         )
       : null;
 
-  useEffect(() => {
-    if (template.elementType !== 'REPETITION_LOOP' || !running || !repSnapshot || repSnapshot.completed) {
-      return;
-    }
-    const cfg = template.config as RepetitionLoopElementConfig;
-    if (!cfg.spokenCuesEnabled) return;
-
-    const triggerKey = `${repSnapshot.currentRepetition}:${repSnapshot.activePhase}`;
-    if (lastTriggeredKeyRef.current === triggerKey) return;
-    lastTriggeredKeyRef.current = triggerKey;
-
-    const audioEl =
-      repSnapshot.activePhase === 'A'
-        ? phaseAAudioRef.current
-        : phaseBAudioRef.current;
-    if (audioEl) {
-      audioEl.currentTime = 0;
-      void audioEl.play().catch(() => {});
-    }
-  }, [template, running, repSnapshot]);
-
   // Sync Supporting Audio volume & play/pause
   useEffect(() => {
     if (template.elementType !== 'SUPPORTING_AUDIO' || !supportAudioRef.current) return;
@@ -121,7 +108,7 @@ export function ElementPreviewModal({
   const handleReset = () => {
     setRunning(false);
     setElapsedMs(0);
-    lastTriggeredKeyRef.current = '';
+
     if (supportAudioRef.current) {
       supportAudioRef.current.pause();
       supportAudioRef.current.currentTime = 0;
@@ -243,13 +230,13 @@ export function ElementPreviewModal({
     if (template.elementType === 'REPETITION_LOOP') {
       const cfg = template.config as RepetitionLoopElementConfig;
       const snap = repSnapshot!;
-      const phaseAAsset = cfg.phaseAAudioMediaId ? mediaById[cfg.phaseAAudioMediaId] : null;
-      const phaseBAsset = cfg.phaseBAudioMediaId ? mediaById[cfg.phaseBAudioMediaId] : null;
+
+
 
       return (
         <div className="space-y-4">
-          {phaseAAsset?.url && <audio ref={phaseAAudioRef} preload="auto" src={phaseAAsset.url} />}
-          {phaseBAsset?.url && <audio ref={phaseBAudioRef} preload="auto" src={phaseBAsset.url} />}
+
+
 
           <div className="rounded-xl bg-stone-950 p-6 text-center text-white space-y-3">
             <div className="flex flex-wrap justify-center gap-2 text-xs">
@@ -306,7 +293,7 @@ export function ElementPreviewModal({
                 onClick={() => {
                   if (elapsedMs >= totalDurationMs) {
                     setElapsedMs(0);
-                    lastTriggeredKeyRef.current = '';
+
                   }
                   setRunning(true);
                 }}
@@ -406,6 +393,8 @@ export function ElementPreviewModal({
           </button>
         </div>
 
+        {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
+        {functionalItem&&<><FunctionalCueAudio item={functionalItem} elapsedMs={elapsedMs} playing={running} assetUrl={id=>mediaById[id]?.url} onError={setError}/>{!functionalItem.config.spokenCuesEnabled&&<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Open Edit, enable spoken cues and generate speech to hear this asset.</p>}</>}
         {renderBody()}
 
         <div className="flex justify-end pt-3 border-t">

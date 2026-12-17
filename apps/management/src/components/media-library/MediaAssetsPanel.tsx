@@ -1,8 +1,11 @@
 'use client';
+import {loadRecentLibraryItems} from '../../lib/recent-library-items';
 
-import React, { useCallback, useEffect, useState } from 'react';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
 import { Button, Badge } from '@yogaos/ui';
+import {MediaItemFolderMenu} from './MediaItemFolderMenu';
 import type { MediaSourceKind, MediaType } from '@yogaos/contracts';
 
 const MEDIA_TYPES: { label: string; value: MediaType | '' }[] = [
@@ -44,6 +47,8 @@ export function MediaAssetsPanel({
   refreshSignal = 0,
   folderId = null,
   libraryCategory,
+  recentIds,
+  onOpened,
 }: {
   token: string;
   tenantId: string | null;
@@ -51,7 +56,10 @@ export function MediaAssetsPanel({
   refreshSignal?: number;
   folderId?: string | null;
   libraryCategory?: 'VISUALS'|'VOICEOVERS'|'SUPPORTING_AUDIO';
+  recentIds?:string[];
+  onOpened?:(id:string)=>void;
 }) {
+  const lastRefresh=useRef(refreshSignal);
   const [mediaList, setMediaList] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +85,7 @@ export function MediaAssetsPanel({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [mediaType, setMediaType] = useState<MediaType>('IMAGE');
+  const [mediaType, setMediaType] = useState<MediaType>(libraryCategory==='VOICEOVERS'||libraryCategory==='SUPPORTING_AUDIO'?'AUDIO':'IMAGE');
   const [fileName, setFileName] = useState('');
   const [fileSize, setFileSize] = useState<number>(1024 * 500);
   const [mimeType, setMimeType] = useState('image/jpeg');
@@ -101,8 +109,14 @@ export function MediaAssetsPanel({
       const client = getApiClient();
       client.setAuthToken(token);
       if (tenantId) client.setTenantId(tenantId);
+      if(recentIds!==undefined){
+        const [rows,folders]=await Promise.all([loadRecentLibraryItems(recentIds,id=>client.getMediaAsset(id)),libraryCategory?client.getMediaFolders(libraryCategory):Promise.resolve([])]);
+        const matches=rows.filter(row=>row.folderId?folders.some(f=>f.id===row.folderId):libraryCategory==='VISUALS'?['IMAGE','VIDEO'].includes(row.mediaType):row.mediaType==='AUDIO'&&(libraryCategory==='VOICEOVERS'?row.sourceKind==='TTS_GENERATED':row.sourceKind!=='TTS_GENERATED'));
+        setMediaList(matches);setTotalPages(1);setTotal(matches.length);return;
+      }
       const res = await client.getMediaAssets({
         folderId: folderId || undefined,
+        unfiledOnly: !folderId,
         libraryCategory,
         search: search || undefined,
         mediaType: selectedMediaType || undefined,
@@ -118,11 +132,12 @@ export function MediaAssetsPanel({
     } finally {
       setLoading(false);
     }
-  }, [token, tenantId, search, selectedMediaType, selectedSourceKind, page, folderId, libraryCategory]);
+  }, [token, tenantId, search, selectedMediaType, selectedSourceKind, page, folderId, libraryCategory, recentIds]);
 
   useEffect(() => {
+    if(lastRefresh.current!==refreshSignal){lastRefresh.current=refreshSignal;if(page!==1){setPage(1);return}}
     void fetchMedia();
-  }, [fetchMedia, refreshSignal]);
+  }, [fetchMedia, refreshSignal, page]);
 
   const handleFilePick = (file: File | null) => {
     setSelectedFile(file);
@@ -181,6 +196,7 @@ export function MediaAssetsPanel({
       }
 
       await client.createMediaAsset({
+        folderId,
         title: title.trim(),
         description: description.trim() || undefined,
         mediaType,
@@ -203,7 +219,7 @@ export function MediaAssetsPanel({
       setUrl('');
       setDurationSeconds('');
       setUploadProgress(0);
-      await fetchMedia();
+      if(page===1)await fetchMedia();else setPage(1);
     } catch (err: any) {
       setError(err?.message || 'Failed to upload media asset');
     } finally {
@@ -213,6 +229,7 @@ export function MediaAssetsPanel({
 
   const openEdit = (item: any, e: React.MouseEvent) => {
     e.stopPropagation();
+    onOpened?.(item.id);
     setEditingMedia(item);
     setEditTitle(item.title || '');
     setEditDescription(item.description || '');
@@ -307,7 +324,7 @@ export function MediaAssetsPanel({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {recentIds===undefined&&<>      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap flex-1 items-center gap-3">
           <input
             type="text"
@@ -358,6 +375,7 @@ export function MediaAssetsPanel({
         )}
       </div>
 
+</>}
       {error && (
         <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
           {error}
@@ -373,9 +391,9 @@ export function MediaAssetsPanel({
         <div className="py-16 text-center text-sm text-stone-500">Loading media assets...</div>
       ) : mediaList.length === 0 ? (
         <div className="rounded-lg border border-dashed border-stone-300 py-16 text-center">
-          <h3 className="text-base font-semibold text-stone-800">No media assets found</h3>
+          <h3 className="text-base font-semibold text-stone-800">{recentIds!==undefined?'No recently opened assets':'No media assets found'}</h3>
           <p className="mt-1 text-sm text-stone-500">
-            Upload images, videos, or audio files, or generate spoken voiceovers in Voiceover Studio.
+            {recentIds!==undefined?'Open an asset from a folder to see it here.':'Upload images, videos, or audio files, or generate spoken voiceovers in Voiceover Studio.'}
           </p>
         </div>
       ) : (
@@ -388,7 +406,7 @@ export function MediaAssetsPanel({
             return (
               <div
                 key={item.id}
-                onClick={() => setPreviewMedia(item)}
+                onClick={() => {onOpened?.(item.id);setPreviewMedia(item)}}
                 className="group cursor-pointer overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between"
               >
                 <div className="relative aspect-video w-full bg-stone-900 flex items-center justify-center overflow-hidden">
@@ -440,10 +458,10 @@ export function MediaAssetsPanel({
                     </p>
                   </div>
 
-                  <div className="mt-3 pt-3 border-t border-stone-100 flex items-center justify-between gap-2 text-xs text-stone-400">
+                  <div className="mt-3 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-400">
                     <span>{formatFileSize(item.fileSize)}</span>
                     {canManage && canModify && (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">{libraryCategory&&<MediaItemFolderMenu itemId={item.id} title={item.title} folderId={item.folderId} category={libraryCategory} kind="media" token={token} tenantId={tenantId} onMoved={()=>void fetchMedia()}/>}
                         <button
                           type="button"
                           onClick={(e) => openEdit(item, e)}

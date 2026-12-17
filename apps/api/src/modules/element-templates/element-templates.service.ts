@@ -1,3 +1,4 @@
+import {validateAssetFolder} from '../media/media-folder-validation.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -63,11 +64,12 @@ export class ElementTemplatesService {
       mediaAssetId: string | null;
       phaseAAudioMediaId: string | null;
       phaseBAudioMediaId: string | null;
+      spokenAssetIds?:string[];
     }
   ): Promise<Map<string, { durationMs: number | null }>> {
     const uniqueIds = Array.from(
       new Set(
-        [ids.mediaAssetId, ids.phaseAAudioMediaId, ids.phaseBAudioMediaId].filter(
+        [ids.mediaAssetId, ids.phaseAAudioMediaId, ids.phaseBAudioMediaId,...(ids.spokenAssetIds??[])].filter(
           (v): v is string => Boolean(v)
         )
       )
@@ -119,6 +121,7 @@ export class ElementTemplatesService {
     mediaDurations: Map<string, { durationMs: number | null }>
   ) {
     const next = { ...config };
+    if(Array.isArray(next.spokenAssets))next.spokenAssets=next.spokenAssets.map((asset:any)=>({...asset,durationMs:mediaDurations.get(asset.mediaAssetId)?.durationMs??asset.durationMs}));
     if (elementType === 'VOICEOVER' || elementType === 'SUPPORTING_AUDIO') {
       if (next.mediaAssetId && mediaDurations.has(next.mediaAssetId)) {
         const knownMs = mediaDurations.get(next.mediaAssetId)!.durationMs;
@@ -144,6 +147,7 @@ export class ElementTemplatesService {
       tenantId,
       deletedAt: null,
     };
+    if(query.unfiledOnly&&!query.folderId)where.folderId=null;
     if(query.folderId){
       const folder=await (prisma as any).mediaFolder.findFirst({where:{id:query.folderId,tenantId,category:'ELEMENTS'}});
       if(!folder)throw new NotFoundException('Element folder not found');
@@ -207,11 +211,13 @@ export class ElementTemplatesService {
     input: CreateElementTemplateInput,
     userId: string
   ) {
+    const folderId=await validateAssetFolder(tenantId,input.folderId,'ELEMENTS');
     const initial = validateAndNormalizeElementConfig(input.elementType, input.config);
     const mediaDurations = await this.validateReferencedAudioAssets(tenantId, {
       mediaAssetId: initial.mediaAssetId,
       phaseAAudioMediaId: initial.phaseAAudioMediaId,
       phaseBAudioMediaId: initial.phaseBAudioMediaId,
+      spokenAssetIds: ((initial.config as any).spokenAssets??[]).map((asset:any)=>asset.mediaAssetId),
     });
 
     const enrichedConfig = this.enrichConfigWithMediaDurations(
@@ -233,6 +239,7 @@ export class ElementTemplatesService {
       data: {
         tenantId,
         createdByUserId: userId,
+        folderId,
         title: input.title,
         description: input.description,
         elementType: input.elementType as ElementType,
@@ -286,6 +293,7 @@ export class ElementTemplatesService {
         mediaAssetId: initial.mediaAssetId,
         phaseAAudioMediaId: initial.phaseAAudioMediaId,
         phaseBAudioMediaId: initial.phaseBAudioMediaId,
+      spokenAssetIds: ((initial.config as any).spokenAssets??[]).map((asset:any)=>asset.mediaAssetId),
       });
       const enriched = this.enrichConfigWithMediaDurations(
         existing.elementType,
@@ -350,6 +358,7 @@ export class ElementTemplatesService {
       data: {
         tenantId,
         createdByUserId: userId,
+        folderId: existing.folderId,
         title: `${existing.title} (Copy)`,
         description: existing.description,
         elementType: existing.elementType,
