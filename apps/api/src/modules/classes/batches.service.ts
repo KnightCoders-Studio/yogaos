@@ -124,6 +124,7 @@ export class BatchesService {
         branch: { select: { name: true } },
         room: { select: { name: true, maxMatCapacity: true } },
         instructor: { select: { fullName: true } },
+        defaultSequenceVersion: { select: { id: true, versionNumber: true, totalEstimatedDurationSecs: true, sequence: { select: { title: true } } } },
         _count: { select: { sessions: true } },
       },
     });
@@ -153,6 +154,7 @@ export class BatchesService {
       deliveryMode: b.deliveryMode as any,
       dropInPrice: b.dropInPrice !== null && b.dropInPrice !== undefined ? Number(b.dropInPrice) : null,
       meetingUrl: b.meetingUrl ?? null,
+      defaultSequenceVersion: b.defaultSequenceVersion,
       startDate: b.startDate.toISOString(),
       endDate: b.endDate ? b.endDate.toISOString() : null,
       capacity: b.capacity,
@@ -164,6 +166,18 @@ export class BatchesService {
       createdAt: b.createdAt.toISOString(),
       updatedAt: b.updatedAt.toISOString(),
     };
+  }
+
+  async assignDefaultSequence(tenantId: string, id: string, versionId: string | null, branchScope?: BranchScopeContext) {
+    const batch = await prisma.classBatch.findFirst({ where: { id, tenantId, deletedAt: null }, select: { id: true, branchId: true } });
+    if (!batch) throw new NotFoundException('Batch not found');
+    assertBranchAllowed(batch.branchId, branchScope);
+    if (versionId) {
+      const version = await (prisma as any).sequenceVersion.findFirst({ where: { id: versionId, tenantId, status: 'PUBLISHED', publishedAt: { not: null }, builderVersion: 2, sequence: { tenantId, deletedAt: null, builderVersion: 2 } }, select: { id: true } });
+      if (!version) throw new BadRequestException('Choose a published V2 sequence version in this organization');
+    }
+    await prisma.classBatch.update({ where: { id }, data: { defaultSequenceVersionId: versionId } });
+    return this.getBatch(tenantId, id, branchScope);
   }
 
   async createBatch(

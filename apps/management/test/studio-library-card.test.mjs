@@ -13,7 +13,7 @@ const {renderToStaticMarkup}=require('react-dom/server');
 const filename=fileURLToPath(new URL('../src/components/studio-library-card.tsx',import.meta.url));
 const compiled=ts.transpileModule(readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText;
 const loaded=new Module(filename);loaded.filename=filename;loaded.paths=Module._nodeModulePaths(dirname(filename));
-const load=loaded.require.bind(loaded);loaded.require=id=>id==='lucide-react'?icons:id==='../lib/studio-item-actions'?require('../src/lib/studio-item-actions.ts'):load(id);loaded._compile(compiled,filename);
+const load=loaded.require.bind(loaded);loaded.require=id=>id==='lucide-react'?icons:id==='../lib/studio-item-actions'?require('../src/lib/studio-item-actions.ts'):id==='./sequence-batch-assignment'?{SequenceBatchAssignment:()=>null}:load(id);loaded._compile(compiled,filename);
 const {StudioLibraryCard}=loaded.exports;
 function loadComponent(relative){
  const file=fileURLToPath(new URL(relative,import.meta.url));const mod=new Module(file);mod.filename=file;mod.paths=Module._nodeModulePaths(dirname(file));const fallback=mod.require.bind(mod);mod.require=id=>id==='lucide-react'?icons:fallback(id);
