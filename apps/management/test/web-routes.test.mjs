@@ -20,3 +20,12 @@ assert.ok(fs.existsSync(path.join(root,"teaching/page.tsx")));
 assert.ok(fs.existsSync(path.join(root,"instructor/page.tsx")));
 for(const route of ["student","training","careers","applications","join","site"])assert.ok(!fs.existsSync(path.join(root,route)));
 });
+test('Studio V3 canonical routes replace standalone Timeline Editor and legacy Asana screens',()=>{
+ const management=path.resolve(import.meta.dirname,'../src');
+ const read=(file)=>fs.readFileSync(path.join(management,file),'utf8');
+ assert.match(read('app/timeline-editor/page.tsx'),/redirect\('\/sequences-v2'\)/);
+ assert.match(read('app/asana-library/[id]/page.tsx'),/redirect\('\/asana-library'\)/);
+ assert.match(read('app/asana-library/[id]/timeline/page.tsx'),/redirect\('\/asana-library'\)/);
+ assert.match(read('app/asana-library/[id]/timeline/[activityId]/page.tsx'),/redirect\('\/asana-library'\)/);
+ assert.match(read('app/asana-library/page.tsx'),/AsanaTimelineLibrary/);
+});

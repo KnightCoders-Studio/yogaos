@@ -6,6 +6,7 @@ import { useAuth } from '../../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type { BatchDetails, InstructorSummary, SessionDetails } from '@yogaos/contracts';
+import { SequenceBatchAssignment } from '../../../../components/sequence-batch-assignment';
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -30,12 +31,14 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const [showAssignTeacher, setShowAssignTeacher] = useState(false);
   const [selectedInstructorId, setSelectedInstructorId] = useState('');
   const [savingTeacher, setSavingTeacher] = useState(false);
+  const [showSequenceAssignment, setShowSequenceAssignment] = useState(false);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
 
   const canManage = activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'INSTRUCTOR';
+  const canManageSequence = activeRole === 'OWNER' || activeRole === 'MANAGER';
 
   const loadBatchData = async () => {
     if (!activeTenantId || !batchId) return;
@@ -263,6 +266,17 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           </CardContent>
         </Card>
       </div>
+
+      <Card className="mb-8">
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div><CardTitle className="text-base">Default Sequence</CardTitle><CardDescription>Sequence version pinned to this batch</CardDescription></div>
+          {canManageSequence && <Button variant="outline" onClick={() => setShowSequenceAssignment(true)}>{batch.defaultSequenceVersion ? 'Change' : 'Assign'}</Button>}
+        </CardHeader>
+        <CardContent>
+          {batch.defaultSequenceVersion ? <div><p className="font-semibold text-stone-900">{batch.defaultSequenceVersion.sequence.title}</p><p className="mt-1 text-sm text-stone-600">Version {batch.defaultSequenceVersion.versionNumber} · {Math.floor(batch.defaultSequenceVersion.totalEstimatedDurationSecs / 60)} min {batch.defaultSequenceVersion.totalEstimatedDurationSecs % 60} sec · Published</p>{canManageSequence && <button onClick={async () => { try { await client.removeBatchDefaultSequence(batch.id); await loadBatchData(); setActionSuccess('Default Sequence removed.'); } catch (e: any) { setError(e.message ?? 'Could not remove Sequence'); } }} className="mt-3 text-sm text-rose-700 hover:underline">Remove</button>}</div> : <p className="text-sm text-stone-500">No Sequence assigned to this batch.</p>}
+        </CardContent>
+      </Card>
+      {showSequenceAssignment && <SequenceBatchAssignment batchId={batch.id} onClose={() => setShowSequenceAssignment(false)} onAssigned={() => { void loadBatchData(); setActionSuccess('Default Sequence assigned.'); }} />}
 
       {/* Generated Session Instances List */}
       <div className="mb-6 flex justify-between items-center">

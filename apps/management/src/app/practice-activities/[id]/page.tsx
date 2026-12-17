@@ -1,0 +1,1 @@
+'use client';import React from 'react';import {useParams} from 'next/navigation';import {PracticeActivityEditor} from '../../../components/practice-activity-editor';export default function EditPracticeActivityPage(){const p=useParams<{id:string}>();return <PracticeActivityEditor id={p.id}/>;}

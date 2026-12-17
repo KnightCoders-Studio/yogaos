@@ -118,6 +118,9 @@ model User {
   uploadedMedia            MediaAsset[]              @relation("MediaUploadedByUser")
   createdAsanas            Asana[]                   @relation("AsanasCreatedByUser")
   createdSequences         Sequence[]                @relation("SequencesCreatedByUser")
+  createdElementTemplates  ElementTemplate[]         @relation("ElementTemplatesCreatedByUser")
+  createdPracticeActivities PracticeActivity[]
+  conductorV2Sessions ConductorV2Session[] @relation("ConductorV2Instructor")
   conductorSessionsConducted ConductorSession[]      @relation("ConductorSessionsConducted")
   teacherPayouts           TeacherPayout[]           @relation("InstructorPayouts")
 
@@ -233,10 +236,16 @@ model Organization {
   webhookEvents           WebhookEvent[]
   asanas                  Asana[]
   mediaAssets             MediaAsset[]
+  mediaFolders            MediaFolder[]
+  elementTemplates        ElementTemplate[]
+  practiceActivities      PracticeActivity[]
   sequences               Sequence[]
+  studioFolders           StudioFolder[]
   sequenceVersions        SequenceVersion[]
   sequenceSteps           SequenceStep[]
   conductorSessions       ConductorSession[]
+  conductorV2Sessions     ConductorV2Session[]
+  conductorV2Events       ConductorV2Event[]
   conductorExecutionEvents ConductorExecutionEvent[]
   studentPortalSessions   StudentPortalSession[]
   teacherPayouts          TeacherPayout[]
@@ -737,6 +746,7 @@ model ClassBatch {
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
   deletedAt           DateTime?
+  defaultSequenceVersionId String?
 
   organization       Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   classType          ClassType              @relation(fields: [classTypeId], references: [id], onDelete: Restrict)
@@ -744,6 +754,7 @@ model ClassBatch {
   room               Room                   @relation(fields: [roomId], references: [id], onDelete: Restrict)
   instructor         User                   @relation("InstructorBatches", fields: [instructorId], references: [id], onDelete: Restrict)
   sessions           ClassSessionInstance[]
+  defaultSequenceVersion SequenceVersion? @relation("BatchDefaultSequence", fields: [defaultSequenceVersionId], references: [id], onDelete: SetNull)
   membershipPlans    MembershipPlan[]
   studentMemberships StudentMembership[]
 
@@ -751,6 +762,7 @@ model ClassBatch {
   @@index([tenantId, branchId])
   @@index([tenantId, roomId])
   @@index([tenantId, instructorId])
+  @@index([defaultSequenceVersionId])
   @@unique([tenantId, id])
 
   InstituteEnrollment_batchId_back InstituteEnrollment[] @relation("InstituteEnrollment_batchId")
@@ -1452,6 +1464,19 @@ enum MediaStatus {
   ARCHIVED
 }
 
+enum MediaSourceKind {
+  UPLOAD
+  EXTERNAL_URL
+  TTS_GENERATED
+}
+
+enum ElementType {
+  VOICEOVER
+  TIMER
+  REPETITION_LOOP
+  SUPPORTING_AUDIO
+}
+
 model Asana {
   id                String          @id @default(uuid())
   tenantId          String?
@@ -1485,6 +1510,7 @@ model Asana {
   primaryMedia  MediaAsset?    @relation("AsanaPrimaryMedia", fields: [primaryMediaId], references: [id], onDelete: SetNull)
   mediaList     AsanaMedia[]
   sequenceSteps SequenceStep[]
+  practiceActivities PracticeActivity[]
 
   @@index([tenantId, category, difficulty])
   @@index([tenantId, status])
@@ -1494,6 +1520,7 @@ model Asana {
 model MediaAsset {
   id               String      @id @default(uuid())
   tenantId         String?
+  folderId         String?
   uploadedByUserId String?
   title            String
   description      String?
@@ -1508,21 +1535,141 @@ model MediaAsset {
   durationSeconds  Int?
   sha256Hash       String?
   metadata         Json?
+  sourceKind       MediaSourceKind @default(UPLOAD)
+  ttsConfig        Json?
   isArchived       Boolean     @default(false)
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   deletedAt        DateTime?
 
   organization        Organization?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  folder              MediaFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
   uploadedByUser      User?          @relation("MediaUploadedByUser", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
   primaryAsanas       Asana[]        @relation("AsanaPrimaryMedia")
   asanaMediaItems     AsanaMedia[]
   stepVoiceAudios     SequenceStep[] @relation("StepVoiceAudio")
   stepDemoVideos      SequenceStep[] @relation("StepDemoVideo")
   stepReferenceImages SequenceStep[] @relation("StepReferenceImage")
+  elementPrimaryRefs  ElementTemplate[] @relation("ElementPrimaryMedia")
+  elementPhaseARefs   ElementTemplate[] @relation("ElementPhaseAAudio")
+  elementPhaseBRefs   ElementTemplate[] @relation("ElementPhaseBAudio")
 
   @@index([tenantId, mediaType, isArchived])
+  @@index([tenantId, folderId])
+  @@index([tenantId, sourceKind, isArchived])
   @@index([tenantId, createdAt])
+}
+
+model ElementTemplate {
+  id                 String      @id @default(uuid())
+  tenantId           String
+  folderId           String?
+  createdByUserId    String?
+  title              String
+  description        String?
+  elementType        ElementType
+  config             Json
+  defaultDurationMs  Int
+  mediaAssetId       String?
+  phaseAAudioMediaId String?
+  phaseBAudioMediaId String?
+  tags               String[]    @default([])
+  isArchived         Boolean     @default(false)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  deletedAt          DateTime?
+
+  organization    Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  folder          MediaFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  createdByUser   User?        @relation("ElementTemplatesCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  mediaAsset      MediaAsset?  @relation("ElementPrimaryMedia", fields: [mediaAssetId], references: [id], onDelete: SetNull)
+  phaseAAudio     MediaAsset?  @relation("ElementPhaseAAudio", fields: [phaseAAudioMediaId], references: [id], onDelete: SetNull)
+  phaseBAudio     MediaAsset?  @relation("ElementPhaseBAudio", fields: [phaseBAudioMediaId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, elementType, isArchived])
+  @@index([tenantId, folderId])
+  @@index([tenantId, createdAt])
+}
+
+enum MediaFolderCategory {
+  VISUALS
+  VOICEOVERS
+  SUPPORTING_AUDIO
+  ELEMENTS
+}
+
+model MediaFolder {
+  id         String @id @default(uuid())
+  tenantId   String
+  parentId   String?
+  category   MediaFolderCategory
+  name       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  organization Organization @relation(fields:[tenantId],references:[id],onDelete:Cascade)
+  parent     MediaFolder? @relation("MediaFolderTree",fields:[parentId],references:[id],onDelete:Restrict)
+  children   MediaFolder[] @relation("MediaFolderTree")
+  mediaAssets MediaAsset[]
+  elementTemplates ElementTemplate[]
+  @@index([tenantId,category,parentId])
+}
+
+enum PracticeActivityCategory {
+  ASANA
+  WARM_UP
+  DYNAMIC_MOVEMENT
+  PRANAYAMA
+  MEDITATION
+  RELAXATION
+  CUSTOM
+}
+
+model PracticeActivity {
+  id          String @id @default(uuid())
+  tenantId    String
+  folderId    String?
+  createdById String?
+  asanaId     String?
+  title       String
+  description String?
+  category    PracticeActivityCategory @default(CUSTOM)
+  tags        String[] @default([])
+  durationMs  Int @default(0)
+  timeline    Json
+  version     Int @default(1)
+  isArchived  Boolean @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  organization Organization @relation(fields:[tenantId], references:[id], onDelete:Cascade)
+  createdBy User? @relation(fields:[createdById], references:[id], onDelete:SetNull)
+  asana Asana? @relation(fields:[asanaId], references:[id], onDelete:SetNull)
+  folder StudioFolder? @relation(fields:[folderId], references:[id], onDelete:SetNull)
+  @@index([tenantId, category, isArchived])
+  @@index([tenantId, updatedAt])
+  @@index([tenantId, folderId])
+}
+
+enum StudioFolderKind {
+  SEQUENCE
+  ASANA
+}
+
+model StudioFolder {
+  id          String          @id @default(uuid())
+  tenantId    String
+  name        String
+  kind        StudioFolderKind
+  parentId    String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  organization       Organization       @relation(fields:[tenantId], references:[id], onDelete:Cascade)
+  parent             StudioFolder?      @relation("StudioFolderTree", fields:[parentId], references:[id], onDelete:Restrict)
+  children           StudioFolder[]     @relation("StudioFolderTree")
+  sequences          Sequence[]
+  practiceActivities PracticeActivity[]
+
+  @@index([tenantId, kind, parentId])
 }
 
 model AsanaMedia {
@@ -1570,6 +1717,7 @@ enum StepSide {
 model Sequence {
   id                         String         @id @default(uuid())
   tenantId                   String
+  folderId                   String?
   creatorUserId              String
   title                      String
   description                String?
@@ -1584,9 +1732,12 @@ model Sequence {
   createdAt                  DateTime       @default(now())
   updatedAt                  DateTime       @updatedAt
   deletedAt                  DateTime?
+    timelineDraft              Json?
+    builderVersion             Int            @default(1)
 
   organization Organization      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   creatorUser  User              @relation("SequencesCreatedByUser", fields: [creatorUserId], references: [id], onDelete: Restrict)
+  folder       StudioFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
   versions     SequenceVersion[]
 
   @@index([tenantId, status])
@@ -1605,12 +1756,16 @@ model SequenceVersion {
   publishedAt                DateTime?
   createdAt                  DateTime       @default(now())
   updatedAt                  DateTime       @updatedAt
+    timelineSnapshot           Json?
+    builderVersion             Int            @default(1)
 
   organization     Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   sequence         Sequence               @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
   steps            SequenceStep[]
   attachedSessions ClassSessionInstance[]
+  defaultBatches ClassBatch[] @relation("BatchDefaultSequence")
   conductorSessions ConductorSession[]
+  conductorV2Sessions ConductorV2Session[]
 
   @@unique([tenantId, sequenceId, versionNumber])
   @@index([sequenceId, versionNumber])
@@ -1749,6 +1904,38 @@ model ConductorExecutionEvent {
   @@unique([conductorSessionId, clientEventUuid])
   @@index([conductorSessionId, clientTimestamp])
   @@index([tenantId, eventType])
+}
+
+model ConductorV2Session {
+  id String @id @default(uuid())
+  tenantId String
+  sequenceVersionId String
+  instructorId String
+  status String @default("READY")
+  positionMs Int @default(0)
+  accumulatedMs Int @default(0)
+  resumedAt DateTime?
+  timelineSnapshot Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields:[tenantId],references:[id],onDelete:Cascade)
+  sequenceVersion SequenceVersion @relation(fields:[sequenceVersionId],references:[id],onDelete:Restrict)
+  instructor User @relation("ConductorV2Instructor",fields:[instructorId],references:[id],onDelete:Restrict)
+  events ConductorV2Event[]
+  @@index([tenantId,status])
+  @@index([sequenceVersionId])
+}
+
+model ConductorV2Event {
+  id String @id @default(uuid())
+  tenantId String
+  sessionId String
+  action String
+  positionMs Int
+  createdAt DateTime @default(now())
+  organization Organization @relation(fields:[tenantId],references:[id],onDelete:Cascade)
+  session ConductorV2Session @relation(fields:[sessionId],references:[id],onDelete:Cascade)
+  @@index([sessionId,createdAt])
 }
 
 

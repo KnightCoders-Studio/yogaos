@@ -1,0 +1,80 @@
+import {expect,it} from 'vitest';
+import {prisma} from '@yogaos/database';
+import {getEnv} from '@yogaos/config';
+import {SequencesV2Service} from '../src/modules/sequences/sequences-v2.service.js';
+
+import {PracticeActivitiesService} from '../src/modules/practice-activities/practice-activities.service.js';
+import {extractTimelineRange,normalizeTimeline} from '@yogaos/timeline-engine';
+
+it('creates, lists, updates and reloads folder sequences and extracted Asanas in yogaos_dev:5433',async()=>{
+ const url=new URL(getEnv().DATABASE_URL);
+ expect(['localhost','127.0.0.1']).toContain(url.hostname);expect(url.port).toBe('5433');expect(url.pathname).toBe('/yogaos_dev');
+ const member=await prisma.organizationMember.findFirst({select:{tenantId:true,userId:true}});
+ expect(member,'A studio member is required for this DB workflow test').toBeTruthy();
+ const {tenantId,userId}=member!;
+ const db=prisma as any;const folders:string[]=[];let sequenceId:string|undefined;let asanaId:string|undefined;let sequenceCopyId:string|undefined;let asanaCopyId:string|undefined;
+ try{
+  const sequenceFolder=await db.studioFolder.create({data:{tenantId,name:'QA Sequence workflow',kind:'SEQUENCE'}});folders.push(sequenceFolder.id);
+  const asanaFolder=await db.studioFolder.create({data:{tenantId,name:'QA Asana workflow',kind:'ASANA'}});folders.push(asanaFolder.id);
+  const assetId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const timeline=normalizeTimeline({schemaVersion:2,groups:[],items:[{id:crypto.randomUUID(),track:'visuals',type:'VISUAL',startMs:0,durationMs:5000,config:{title:'Source visual',mediaType:'IMAGE',mediaAssetId:assetId}}],totalDurationMs:5000});
+  const sequences=new SequencesV2Service();
+  const input={title:'QA Folder Sequence',folderId:sequenceFolder.id,timeline};
+  const created=(await sequences.create(tenantId,userId,input)).data;sequenceId=created.id;
+  expect((await sequences.list(tenantId,'',sequenceFolder.id)).data.some((s:any)=>s.id===sequenceId)).toBe(true);
+  const edited=normalizeTimeline({...timeline,items:timeline.items.map(i=>({...i,durationMs:7000}))});
+  await sequences.update(tenantId,created.id,{...input,timeline:edited});
+  const reloaded=(await sequences.get(tenantId,created.id)).data;
+  expect(reloaded.folderId).toBe(sequenceFolder.id);expect(reloaded.timelineDraft).toEqual(edited);
+  expect((await sequences.list(tenantId,'',sequenceFolder.id)).data.find((s:any)=>s.id===sequenceId)?.timelineDraft).toEqual(edited);
+  const fragment=extractTimelineRange(edited,1000,4000);const activities=new PracticeActivitiesService();
+  const asanaInput={title:'QA Extracted Asana',category:'CUSTOM' as const,tags:[],folderId:asanaFolder.id,timeline:fragment};
+  const asana=await activities.create(tenantId,userId,asanaInput);asanaId=asana.id;
+  expect(asana.timeline.items[0].id).not.toBe(edited.items[0].id);
+  const loaded=await activities.get(tenantId,asana.id);expect(loaded.folderId).toBe(asanaFolder.id);
+  const updated=normalizeTimeline({...fragment,items:fragment.items.map(i=>({...i,durationMs:4500}))});
+  await activities.update(tenantId,asana.id,userId,{...asanaInput,timeline:updated});
+  const saved=await activities.get(tenantId,asana.id);
+  expect(saved.folderId).toBe(asanaFolder.id);expect(saved.timeline).toEqual(updated);expect(saved.durationMs).toBe(4500);
+  expect(saved.timeline.items[0].config.mediaAssetId).toBe(assetId);
+  expect((await activities.list(tenantId,{page:1,limit:100,includeArchived:false})).items.some((a:any)=>a.id===asanaId&&a.folderId===asanaFolder.id)).toBe(true);
+  expect((await sequences.get(tenantId,created.id)).data.timelineDraft).toEqual(edited);
+  const sequenceDestination=await db.studioFolder.create({data:{tenantId,name:'QA Sequence destination',kind:'SEQUENCE'}});folders.push(sequenceDestination.id);
+  const asanaDestination=await db.studioFolder.create({data:{tenantId,name:'QA Asana destination',kind:'ASANA'}});folders.push(asanaDestination.id);
+  await sequences.update(tenantId,created.id,{...input,folderId:sequenceDestination.id,timeline:edited});
+  expect((await sequences.get(tenantId,created.id)).data.folderId).toBe(sequenceDestination.id);
+  expect((await sequences.list(tenantId,'',sequenceFolder.id)).data.some((s:any)=>s.id===created.id)).toBe(false);
+  const sequenceCopy=(await sequences.duplicate(tenantId,userId,created.id)).data;sequenceCopyId=sequenceCopy.id;
+  expect((await sequences.get(tenantId,sequenceCopy.id)).data.folderId).toBe(sequenceDestination.id);
+  expect(sequenceCopy.timelineDraft.items[0].id).not.toBe(edited.items[0].id);
+  expect(sequenceCopy.timelineDraft.items[0].config.mediaAssetId).toBe(assetId);
+  await activities.update(tenantId,asana.id,userId,{...asanaInput,folderId:asanaDestination.id,timeline:updated});
+  expect((await activities.get(tenantId,asana.id)).folderId).toBe(asanaDestination.id);
+  const asanaCopy=await activities.duplicate(tenantId,asana.id,userId);asanaCopyId=asanaCopy.id;
+  const copyReloaded=await activities.get(tenantId,asanaCopy.id);
+  expect(copyReloaded.folderId).toBe(asanaDestination.id);
+  expect(copyReloaded.timeline.items[0].id).not.toBe(updated.items[0].id);
+  expect(copyReloaded.timeline.items[0].config.mediaAssetId).toBe(assetId);
+  expect(copyReloaded.durationMs).toBe(updated.totalDurationMs);
+  await sequences.update(tenantId,created.id,{...input,title:'QA Renamed Sequence',folderId:sequenceDestination.id,timeline:edited});
+  expect((await sequences.get(tenantId,created.id)).data.title).toBe('QA Renamed Sequence');
+  await activities.update(tenantId,asana.id,userId,{...asanaInput,title:'QA Renamed Asana',folderId:asanaDestination.id,timeline:updated});
+  expect((await activities.get(tenantId,asana.id)).title).toBe('QA Renamed Asana');
+
+  const otherTenant='00000000-0000-4000-8000-000000000000';
+  await expect(sequences.archive(otherTenant,created.id)).rejects.toThrow();
+  await expect(activities.archive(otherTenant,asana.id)).rejects.toThrow();
+  await sequences.archive(tenantId,created.id);
+  await activities.archive(tenantId,asana.id);
+  await expect(sequences.get(tenantId,created.id)).rejects.toThrow('not found');
+  await expect(activities.get(tenantId,asana.id)).rejects.toThrow('not found');
+  expect((await sequences.get(tenantId,sequenceCopy.id)).data.id).toBe(sequenceCopy.id);
+  expect((await activities.get(tenantId,asanaCopy.id)).id).toBe(asanaCopy.id);
+ }finally{
+  if(asanaCopyId)await db.practiceActivity.delete({where:{id:asanaCopyId}});
+  if(sequenceCopyId)await db.sequence.delete({where:{id:sequenceCopyId}});
+  if(asanaId)await db.practiceActivity.delete({where:{id:asanaId}});
+  if(sequenceId)await db.sequence.delete({where:{id:sequenceId}});
+  for(const id of folders)await db.studioFolder.delete({where:{id}});
+ }
+},20000);
