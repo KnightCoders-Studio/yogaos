@@ -42,7 +42,7 @@ export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
 
   @Get()
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'RECEPTIONIST')
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST', 'RECEPTIONIST')
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: any
@@ -57,7 +57,7 @@ export class MediaController {
   }
 
   @Get(':id')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'RECEPTIONIST')
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST', 'RECEPTIONIST')
   async get(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string

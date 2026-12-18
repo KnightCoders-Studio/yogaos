@@ -9,6 +9,7 @@ import type { ConductorSessionState, OnlineClassAccess, SessionRoster } from '@y
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, LiveClassroom } from '@yogaos/ui';
 import { Play, Users, Video } from 'lucide-react';
 import { LiveSequenceControls } from '../../../components/live-sequence-controls';
+import { AssignedLiveFlowControls } from '../../../components/assigned-live-flow-controls';
 
 function resolveMediaUrl(url: string | null | undefined) {
   if (!url) return null;
@@ -20,7 +21,7 @@ function resolveMediaUrl(url: string | null | undefined) {
 export default function TeacherLiveClassroomPage() {
   const params = useParams();
   const sessionId = String(params?.sessionId || '');
-  const { user, activeTenantId, token } = useAuth();
+  const { user, activeTenantId, activeRole, token } = useAuth();
 
   const [roster, setRoster] = useState<SessionRoster | null>(null);
   const [loading, setLoading] = useState(true);
@@ -211,7 +212,7 @@ export default function TeacherLiveClassroomPage() {
               </CardContent>
             </Card>
           )}
-          {roster.deliveryMode !== 'OFFLINE' && token && activeTenantId && <div className="mt-4"><LiveSequenceControls sessionId={sessionId} token={token} tenantId={activeTenantId} canBroadcast={videoOpen && roomConnected} onChange={updateConductor} /></div>}
+          {roster.deliveryMode !== 'OFFLINE' && token && activeTenantId && <div className="mt-4">{activeRole === 'INSTRUCTOR' || activeRole === 'THERAPIST' ? <AssignedLiveFlowControls sessionId={sessionId} token={token} tenantId={activeTenantId} roomConnected={roomConnected}/> : <LiveSequenceControls sessionId={sessionId} token={token} tenantId={activeTenantId} canBroadcast={videoOpen && roomConnected} onChange={updateConductor}/>}</div>}
         </div>
 
         <Card>

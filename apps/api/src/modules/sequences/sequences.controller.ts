@@ -32,7 +32,7 @@ export class SequencesController {
   constructor(private readonly sequencesService: SequencesService) {}
 
   @Get()
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'RECEPTIONIST')
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: any
@@ -50,7 +50,7 @@ export class SequencesController {
   }
 
   @Get(':id')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'RECEPTIONIST')
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
   async get(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -68,7 +68,7 @@ export class SequencesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequireRoles('OWNER', 'MANAGER')
   async create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: any
@@ -90,7 +90,7 @@ export class SequencesController {
   }
 
   @Patch(':id')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequireRoles('OWNER', 'MANAGER')
   async update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -115,7 +115,7 @@ export class SequencesController {
 
   @Post(':id/duplicate')
   @HttpCode(HttpStatus.CREATED)
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequireRoles('OWNER', 'MANAGER')
   async duplicate(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -136,7 +136,7 @@ export class SequencesController {
   }
 
   @Post(':id/publish')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequireRoles('OWNER', 'MANAGER')
   async publish(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -160,7 +160,7 @@ export class SequencesController {
   }
 
   @Delete(':id')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequireRoles('OWNER', 'MANAGER')
   async archive(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -181,7 +181,7 @@ export class SequencesController {
   }
 
   @Put(':id/steps/reorder')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  @RequireRoles('OWNER', 'MANAGER')
   async reorderSteps(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
