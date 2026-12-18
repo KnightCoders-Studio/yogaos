@@ -12,6 +12,8 @@ import {
   evaluateTimelineAt,
   moveItems,
   rippleDelete,
+  nextVisualStartMs,
+  arrangeVisualsSequentially,
   serializeTimeline,
   deserializeTimeline,
   normalizeTimeline,
@@ -53,6 +55,20 @@ test('drop timestamp preserves offset and applies only the configured snap grid'
  assert.equal(snapTimelineDropMs(raw,1000),12000);
  assert.equal(snapTimelineDropMs(raw,100),12100);
  assert.equal(snapTimelineDropMs(-10,1000),0);
+});
+
+test('three added videos can play in order instead of hiding each other',()=>{
+ const doc=normalizeTimeline({schemaVersion:2,groups:[],items:[1,2,3].map((n,index)=>({
+  id:`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,
+  type:'VISUAL',track:'visuals',laneIndex:index,startMs:0,durationMs:10000,
+  config:{title:`Video ${n}`,mediaAssetId:'00000000-0000-4000-8000-000000000099',mediaType:'VIDEO'}
+ })),totalDurationMs:0});
+ assert.equal(nextVisualStartMs(doc),10000);
+ const arranged=arrangeVisualsSequentially(doc);
+ assert.deepEqual(arranged.items.map(item=>item.startMs),[0,10000,20000]);
+ assert.equal(arranged.totalDurationMs,30000);
+ assert.deepEqual([5000,15000,25000].map(time=>evaluateTimelineAt(arranged,time).activeVisuals.map(item=>item.config.title)),[['Video 1'],['Video 2'],['Video 3']]);
+ assert.equal(nextVisualStartMs(arranged),30000);
 });
 
 test('repetition loop duration equals (phaseA + phaseB) * repetitions', () => {

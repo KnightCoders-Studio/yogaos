@@ -11,6 +11,23 @@ export function normalizeTimeline(doc: TimelineDocumentV2): TimelineDocumentV2 {
   return { ...parsed, canvas: parsed.canvas ?? { ...DEFAULT_CANVAS_SETTINGS }, items: parsed.items.map((i) => ({ ...i, startMs: Math.round(i.startMs), durationMs: Math.round(i.durationMs), keyframes:i.keyframes.filter(k=>k.offsetMs<=i.durationMs) })), totalDurationMs: calculateTimelineDurationMs(parsed.items) };
 }
 
+/** Library clicks append visual clips; drag-and-drop can still place them at a chosen time. */
+export function nextVisualStartMs(doc: TimelineDocumentV2): number {
+  return doc.items.reduce((end, item) => item.type === 'VISUAL' ? Math.max(end, item.startMs + item.durationMs) : end, 0);
+}
+
+/** Repair overlapping visual clips in their existing timeline/lane order. */
+export function arrangeVisualsSequentially(doc: TimelineDocumentV2): TimelineDocumentV2 {
+  const visuals = doc.items.filter(item => item.type === 'VISUAL').sort((a, b) => a.startMs - b.startMs || a.laneIndex - b.laneIndex);
+  let startMs = 0;
+  const positions = new Map(visuals.map(item => {
+    const position: [string, number] = [item.id, startMs];
+    startMs += item.durationMs;
+    return position;
+  }));
+  return normalizeTimeline({...doc, items: doc.items.map(item => positions.has(item.id) ? {...item, startMs: positions.get(item.id)!} : item)});
+}
+
 export function evaluateTimelineAt(doc: TimelineDocumentV2, elapsedMs: number): TimelineSnapshot {
   const t = Math.max(0, Math.min(Math.round(elapsedMs), doc.totalDurationMs));
   const active = doc.items.filter((i) => i.startMs <= t && t < i.startMs + i.durationMs);
@@ -67,6 +84,7 @@ export function extractTimelineRange(doc:TimelineDocumentV2,startMs:number,endMs
     if(duration<1||(item.type==='TIMER'&&duration<1000))return [];
     const config:any=structuredClone(item.config);
     if(item.type==='TIMER')config.durationMs=duration;
+    if(item.type==='VISUAL'&&config.mediaType==='VIDEO')config.sourceStartMs=(config.sourceStartMs??0)+trimStart;
     return [{...structuredClone(item),id:itemIds.get(item.id)!,groupId:item.groupId?groupIds.get(item.groupId)??null:null,startMs:Math.max(item.startMs,start)-start,durationMs:duration,keyframes:item.keyframes.filter(key=>key.offsetMs>=trimStart&&key.offsetMs<=item.durationMs-trimEnd).map(key=>({...structuredClone(key),id:newId(),offsetMs:key.offsetMs-trimStart})),config} as TimelineItem];
   });
   const usedGroups=new Set(items.map(item=>item.groupId).filter((id):id is string=>Boolean(id)));let grewUsed=true;

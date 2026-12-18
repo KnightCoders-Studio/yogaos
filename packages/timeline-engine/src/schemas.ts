@@ -104,6 +104,7 @@ export const VisualElementConfigSchema = VisualTransformSchema.extend({
   title: z.string().trim().min(1).max(200),
   mediaAssetId: z.string().uuid(),
   mediaType: VisualMediaKindEnum,
+  sourceStartMs: z.number().int().min(0).default(0),
   caption: z.string().trim().max(500).optional().nullable(),
   videoBehavior: VisualBehaviorEnum.default('LOOP'),
   muted: z.boolean().default(true),

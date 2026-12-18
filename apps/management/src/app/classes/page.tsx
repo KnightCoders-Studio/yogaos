@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
+import { loadPublishedSequenceVersions, type PublishedSequenceVersion } from '../../lib/published-sequences';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   ClassTypeDetails,
@@ -78,6 +79,10 @@ export default function ClassesAndBatchesPage() {
   const [newBatchCapacity, setNewBatchCapacity] = useState(15);
   const [newBatchDeliveryMode, setNewBatchDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
   const [newBatchDropInPrice, setNewBatchDropInPrice] = useState('');
+  const [newBatchSequenceVersionId, setNewBatchSequenceVersionId] = useState('');
+  const [publishedSequences, setPublishedSequences] = useState<PublishedSequenceVersion[]>([]);
+  const [sequencesLoading, setSequencesLoading] = useState(false);
+  const [sequencesError, setSequencesError] = useState('');
 
   // Assign / Change Batch Teacher Modal
   const [assignTeacherBatch, setAssignTeacherBatch] = useState<BatchDetails | null>(null);
@@ -111,6 +116,21 @@ export default function ClassesAndBatchesPage() {
     };
     loadLookups();
   }, [activeTenantId]);
+
+  useEffect(() => {
+    if (!showBatchModal || !token || !activeTenantId) return;
+    let cancelled = false;
+    const lookupClient = getApiClient();
+    lookupClient.setAuthToken(token);
+    lookupClient.setTenantId(activeTenantId);
+    setSequencesLoading(true);
+    setSequencesError('');
+    void loadPublishedSequenceVersions(lookupClient)
+      .then(options => { if (!cancelled) setPublishedSequences(options); })
+      .catch((err: Error) => { if (!cancelled) setSequencesError(err.message || 'Could not load published sequences'); })
+      .finally(() => { if (!cancelled) setSequencesLoading(false); });
+    return () => { cancelled = true; };
+  }, [showBatchModal, token, activeTenantId]);
 
   // Load Rooms when branch changes
   useEffect(() => {
@@ -245,12 +265,16 @@ export default function ClassesAndBatchesPage() {
         capacity: Number(newBatchCapacity),
         deliveryMode: newBatchDeliveryMode,
         dropInPrice: newBatchDropInPrice.trim() ? Number(newBatchDropInPrice) : null,
+        defaultSequenceVersionId: newBatchSequenceVersionId || undefined,
       });
       setShowBatchModal(false);
       setNewBatchName('');
       setNewBatchDesc('');
       setNewBatchDropInPrice('');
-      setActionSuccess('Class batch created successfully and first 30 days generated!');
+      setNewBatchSequenceVersionId('');
+      setActionSuccess(newBatchSequenceVersionId
+        ? 'Class batch created with its default sequence and first 30 days scheduled.'
+        : 'Class batch created successfully and first 30 days generated!');
       loadBatches();
     } catch (err: any) {
       setError(err.message || 'Failed to create batch');
@@ -309,7 +333,7 @@ export default function ClassesAndBatchesPage() {
               {activeTab === 'types' ? (
                 <Button onClick={() => setShowTypeModal(true)}>+ New Class Type</Button>
               ) : (
-                <Button onClick={() => setShowBatchModal(true)}>+ New Batch</Button>
+                <Button onClick={() => { setError(null); setShowBatchModal(true); }}>+ New Batch</Button>
               )}
             </>
           )}
@@ -773,6 +797,7 @@ export default function ClassesAndBatchesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
             <h2 className="mb-4 text-xl font-bold text-stone-900">Create New Class Batch</h2>
+            {error && <p role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
             {(branches.length === 0 || rooms.length === 0) && (
               <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span>
@@ -892,6 +917,25 @@ export default function ClassesAndBatchesPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3">
+                <label className="block text-xs font-semibold text-stone-800" htmlFor="batch-default-sequence">Default Sequence (optional)</label>
+                <p className="mt-1 text-xs text-stone-600">Choose a published sequence for this batch. You can also add or change it later from batch details.</p>
+                <select
+                  id="batch-default-sequence"
+                  value={newBatchSequenceVersionId}
+                  onChange={e => setNewBatchSequenceVersionId(e.target.value)}
+                  disabled={sequencesLoading || Boolean(sequencesError)}
+                  className="mt-2 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none disabled:opacity-60"
+                >
+                  <option value="">{sequencesLoading ? 'Loading published sequences…' : 'Assign later'}</option>
+                  {publishedSequences.map(sequence => <option key={sequence.versionId} value={sequence.versionId}>
+                    {sequence.title} · Version {sequence.versionNumber} · {Math.ceil(sequence.durationSeconds / 60)} min
+                  </option>)}
+                </select>
+                {sequencesError && <p role="alert" className="mt-2 text-xs text-rose-700">{sequencesError}</p>}
+                {!sequencesLoading && !sequencesError && publishedSequences.length === 0 && <p className="mt-2 text-xs text-stone-600">No published sequences yet. <Link href="/sequences-v2" className="font-semibold text-emerald-700 underline">Create and publish one</Link>, then select it here.</p>}
               </div>
 
               {/* Schedule Days */}
