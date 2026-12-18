@@ -5,9 +5,10 @@ export async function serializableTransaction<T>(operation: (tx: Prisma.Transact
     try {
       return await prisma.$transaction(operation, { isolationLevel: 'Serializable' });
     } catch (error) {
-      if (attempt >= 3 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2034') {
+      if (attempt >= 8 || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2034') {
         throw error;
       }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 20 + Math.floor(Math.random() * 35)));
     }
   }
 }

@@ -18,6 +18,7 @@ const teachingRoutes = [
   '/teaching',
   '/classes/schedule',
   '/classes',
+  '/classes/sessions',
   '/bookings/roster',
   '/conductor',
   '/live',

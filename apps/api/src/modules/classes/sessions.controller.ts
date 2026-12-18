@@ -15,6 +15,8 @@ import {
   SessionCalendarQuerySchema,
   UpdateSessionInstanceRequest,
   UpdateSessionInstanceSchema,
+  CreateMakeupSessionRequest,
+  CreateMakeupSessionSchema,
   CancelSessionInstanceRequest,
   CancelSessionInstanceSchema,
   UpdateInstructorProfileRequest,
@@ -140,6 +142,30 @@ export class SessionsController {
     return {
       success: true,
       data: session,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('makeup')
+  @HttpCode(HttpStatus.CREATED)
+  @RequireRoles('OWNER', 'MANAGER')
+  async createMakeup(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: CreateMakeupSessionRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = CreateMakeupSessionSchema.parse(body);
+    const created = await this.sessionsService.createMakeupSession(
+      user.activeTenantId,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
+    return {
+      success: true,
+      data: created,
       timestamp: new Date().toISOString(),
     };
   }

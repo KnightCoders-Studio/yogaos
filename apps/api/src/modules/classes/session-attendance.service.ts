@@ -1,0 +1,497 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  BatchEnrollmentStatus,
+  SessionAttendanceSource,
+  SessionAttendanceStatus,
+  prisma,
+} from '@yogaos/database';
+import type {
+  BatchAttendanceSummary,
+  BulkMarkSessionAttendanceRequest,
+  MarkSessionAttendanceRequest,
+  SessionAttendanceRecordDetails,
+  SessionAttendanceRosterItem,
+  SessionAttendanceRosterResponse,
+} from '@yogaos/contracts';
+import { AuditService } from '../../common/services/audit.service.js';
+import {
+  BranchScopeContext,
+  assertBranchAllowed,
+  assertSessionAccess,
+} from '../../common/utils/branch-scope.util.js';
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
+import { SessionsService } from './sessions.service.js';
+
+const ATTENDANCE_INCLUDE = {
+  student: { select: { fullName: true, mobilePhone: true } },
+  recordedByUser: { select: { fullName: true } },
+  session: {
+    select: {
+      sessionDate: true,
+      title: true,
+      batchId: true,
+      batch: { select: { name: true } },
+    },
+  },
+} as const;
+
+function utcDateKey(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+@Injectable()
+export class SessionAttendanceService {
+  constructor(
+    private readonly sessionsService: SessionsService,
+    private readonly audit: AuditService
+  ) {}
+
+  private mapAttendance(row: any): SessionAttendanceRecordDetails {
+    return {
+      id: row.id,
+      tenantId: row.tenantId,
+      sessionInstanceId: row.sessionInstanceId,
+      batchEnrollmentId: row.batchEnrollmentId ?? null,
+      studentId: row.studentId,
+      studentName: row.student?.fullName ?? '',
+      studentPhone: row.student?.mobilePhone ?? '',
+      status: row.status,
+      source: row.source,
+      recordedAt: row.recordedAt.toISOString(),
+      recordedByUserId: row.recordedByUserId ?? null,
+      recordedByName: row.recordedByUser?.fullName ?? null,
+      notes: row.notes ?? null,
+      sessionDate: row.session?.sessionDate ? utcDateKey(row.session.sessionDate) : undefined,
+      sessionTitle: row.session?.title ?? null,
+      batchId: row.session?.batchId ?? null,
+      batchName: row.session?.batch?.name ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private enrollmentCoversDate(
+    enrollment: { status: BatchEnrollmentStatus; startDate: Date | null; endDate: Date | null },
+    sessionDate: Date
+  ): boolean {
+    if (enrollment.status !== BatchEnrollmentStatus.ACTIVE) return false;
+    const sessionDay = utcDateKey(sessionDate);
+    if (enrollment.startDate && utcDateKey(enrollment.startDate) > sessionDay) return false;
+    if (enrollment.endDate && utcDateKey(enrollment.endDate) < sessionDay) return false;
+    return true;
+  }
+
+  async getSessionRoster(
+    tenantId: string,
+    sessionId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionAttendanceRosterResponse> {
+    const sessionDetails = await this.sessionsService.getSession(tenantId, sessionId, branchScope);
+    const sessionRow = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId },
+      select: { id: true, batchId: true, sessionDate: true, status: true },
+    });
+    if (!sessionRow) {
+      throw new NotFoundException(`Session instance with ID ${sessionId} not found`);
+    }
+
+    const existingAttendance = await prisma.sessionAttendance.findMany({
+      where: { tenantId, sessionInstanceId: sessionId },
+      include: ATTENDANCE_INCLUDE,
+    });
+    const attendanceByStudent = new Map(existingAttendance.map((a) => [a.studentId, a]));
+
+    const enrollments = sessionRow.batchId
+      ? await prisma.batchEnrollment.findMany({
+          where: {
+            tenantId,
+            batchId: sessionRow.batchId,
+            OR: [
+              { status: BatchEnrollmentStatus.ACTIVE },
+              {
+                id: {
+                  in: existingAttendance
+                    .map((a) => a.batchEnrollmentId)
+                    .filter(Boolean) as string[],
+                },
+              },
+            ],
+          },
+          include: {
+            student: {
+              select: {
+                id: true,
+                fullName: true,
+                mobilePhone: true,
+                email: true,
+                hasHealthAlert: true,
+                deletedAt: true,
+              },
+            },
+          },
+          orderBy: { student: { fullName: 'asc' } },
+        })
+      : [];
+
+    const itemByStudent = new Map<string, SessionAttendanceRosterItem>();
+
+    for (const enr of enrollments) {
+      if (enr.student.deletedAt) continue;
+      const marked = attendanceByStudent.get(enr.studentId);
+      const isEligible = this.enrollmentCoversDate(enr, sessionRow.sessionDate);
+      if (!isEligible && !marked) continue;
+
+      itemByStudent.set(enr.studentId, {
+        enrollmentId: enr.id,
+        enrollmentStatus: enr.status,
+        studentId: enr.studentId,
+        studentName: enr.student.fullName,
+        studentPhone: enr.student.mobilePhone,
+        studentEmail: enr.student.email ?? null,
+        hasHealthAlert: Boolean(enr.student.hasHealthAlert),
+        attendance: marked ? this.mapAttendance(marked) : null,
+      });
+    }
+
+    // Preserve any historical/migrated SessionAttendance rows whose student has no batchEnrollment row
+    for (const marked of existingAttendance) {
+      if (itemByStudent.has(marked.studentId)) continue;
+      const student = await prisma.student.findUnique({
+        where: { id: marked.studentId },
+        select: { fullName: true, mobilePhone: true, email: true, hasHealthAlert: true },
+      });
+      itemByStudent.set(marked.studentId, {
+        enrollmentId: marked.batchEnrollmentId ?? null,
+        enrollmentStatus: null,
+        studentId: marked.studentId,
+        studentName: student?.fullName ?? marked.student?.fullName ?? 'Student',
+        studentPhone: student?.mobilePhone ?? marked.student?.mobilePhone ?? '',
+        studentEmail: student?.email ?? null,
+        hasHealthAlert: Boolean(student?.hasHealthAlert),
+        attendance: this.mapAttendance(marked),
+      });
+    }
+
+    const eligibleStudents = Array.from(itemByStudent.values()).sort((a, b) =>
+      a.studentName.localeCompare(b.studentName)
+    );
+
+    const summary = {
+      totalEligible: eligibleStudents.length,
+      present: 0,
+      absent: 0,
+      late: 0,
+      excused: 0,
+      unmarked: 0,
+    };
+    for (const item of eligibleStudents) {
+      if (!item.attendance) summary.unmarked++;
+      else if (item.attendance.status === 'PRESENT') summary.present++;
+      else if (item.attendance.status === 'ABSENT') summary.absent++;
+      else if (item.attendance.status === 'LATE') summary.late++;
+      else if (item.attendance.status === 'EXCUSED') summary.excused++;
+    }
+
+    return {
+      session: sessionDetails,
+      eligibleStudents,
+      summary,
+    };
+  }
+
+  async getSessionAttendance(
+    tenantId: string,
+    sessionId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionAttendanceRecordDetails[]> {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId },
+      select: { id: true, branchId: true, instructorId: true },
+    });
+    if (!session) {
+      throw new NotFoundException(`Session instance with ID ${sessionId} not found`);
+    }
+    assertSessionAccess(session, branchScope);
+
+    const rows = await prisma.sessionAttendance.findMany({
+      where: { tenantId, sessionInstanceId: sessionId },
+      include: ATTENDANCE_INCLUDE,
+      orderBy: { student: { fullName: 'asc' } },
+    });
+    return rows.map((r) => this.mapAttendance(r));
+  }
+
+  async markAttendance(
+    tenantId: string,
+    sessionId: string,
+    studentId: string,
+    data: MarkSessionAttendanceRequest,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionAttendanceRecordDetails> {
+    const results = await this.bulkMarkAttendance(
+      tenantId,
+      sessionId,
+      { records: [{ studentId, status: data.status, notes: data.notes }] },
+      userId,
+      branchScope
+    );
+    return results[0];
+  }
+
+  async bulkMarkAttendance(
+    tenantId: string,
+    sessionId: string,
+    data: BulkMarkSessionAttendanceRequest,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionAttendanceRecordDetails[]> {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId },
+      select: {
+        id: true,
+        tenantId: true,
+        branchId: true,
+        batchId: true,
+        instructorId: true,
+        sessionDate: true,
+        status: true,
+      },
+    });
+    if (!session) {
+      throw new NotFoundException(`Session instance with ID ${sessionId} not found`);
+    }
+    assertSessionAccess(session, branchScope);
+
+    if (session.status === 'CANCELLED') {
+      throw new BadRequestException('Cannot record attendance for a cancelled session.');
+    }
+
+    const isCompletedCorrection = session.status === 'COMPLETED';
+    const studentIds = Array.from(new Set(data.records.map((r) => r.studentId)));
+
+    const students = await prisma.student.findMany({
+      where: { id: { in: studentIds }, tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    const validStudentIds = new Set(students.map((s) => s.id));
+    for (const sid of studentIds) {
+      if (!validStudentIds.has(sid)) {
+        throw new NotFoundException(`Student ${sid} not found in this organization.`);
+      }
+    }
+
+    const enrollments = session.batchId
+      ? await prisma.batchEnrollment.findMany({
+          where: {
+            tenantId,
+            batchId: session.batchId,
+            studentId: { in: studentIds },
+          },
+          orderBy: { enrolledAt: 'desc' },
+        })
+      : [];
+
+    const existingRows = await prisma.sessionAttendance.findMany({
+      where: { tenantId, sessionInstanceId: sessionId, studentId: { in: studentIds } },
+    });
+    const existingByStudent = new Map(existingRows.map((r) => [r.studentId, r]));
+
+    const resolvedEnrollments = new Map<string, string | null>();
+    for (const item of data.records) {
+      const studentEnrollments = enrollments.filter((e) => e.studentId === item.studentId);
+      const activeCovering = studentEnrollments.find((e) =>
+        this.enrollmentCoversDate(e, session.sessionDate)
+      );
+      const existingAttendance = existingByStudent.get(item.studentId);
+
+      if (activeCovering) {
+        resolvedEnrollments.set(item.studentId, activeCovering.id);
+        continue;
+      }
+
+      if (isCompletedCorrection && (existingAttendance || studentEnrollments.length > 0)) {
+        resolvedEnrollments.set(
+          item.studentId,
+          existingAttendance?.batchEnrollmentId ?? studentEnrollments[0]?.id ?? null
+        );
+        continue;
+      }
+
+      throw new BadRequestException(
+        'Student does not have an active batch enrollment covering this session date.'
+      );
+    }
+
+    const now = new Date();
+    const savedRows = await serializableTransaction(async (tx) => {
+      const out: any[] = [];
+      for (const item of data.records) {
+        const enrollmentId = resolvedEnrollments.get(item.studentId) ?? null;
+        const source = isCompletedCorrection
+          ? SessionAttendanceSource.ADMIN_CORRECTION
+          : SessionAttendanceSource.ROSTER;
+
+        const row = await tx.sessionAttendance.upsert({
+          where: {
+            sessionInstanceId_studentId: {
+              sessionInstanceId: sessionId,
+              studentId: item.studentId,
+            },
+          },
+          create: {
+            tenantId,
+            sessionInstanceId: sessionId,
+            batchEnrollmentId: enrollmentId,
+            studentId: item.studentId,
+            status: item.status as SessionAttendanceStatus,
+            source,
+            recordedAt: now,
+            recordedByUserId: userId,
+            notes: item.notes?.trim() || null,
+          },
+          update: {
+            batchEnrollmentId: enrollmentId ?? undefined,
+            status: item.status as SessionAttendanceStatus,
+            source,
+            recordedAt: now,
+            recordedByUserId: userId,
+            notes: item.notes === undefined ? undefined : item.notes?.trim() || null,
+          },
+          include: ATTENDANCE_INCLUDE,
+        });
+        out.push(row);
+      }
+      return out;
+    });
+
+    await this.audit.log({
+      tenantId,
+      branchId: session.branchId,
+      userId,
+      action: isCompletedCorrection
+        ? 'SESSION_ATTENDANCE_CORRECTED'
+        : 'SESSION_ATTENDANCE_MARKED',
+      resourceType: 'ClassSessionInstance',
+      resourceId: sessionId,
+      details: {
+        count: savedRows.length,
+        records: data.records.map((r) => ({ studentId: r.studentId, status: r.status })),
+      },
+    });
+
+    return savedRows.map((r) => this.mapAttendance(r));
+  }
+
+  async getEnrollmentAttendanceHistory(
+    tenantId: string,
+    enrollmentId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionAttendanceRecordDetails[]> {
+    const enrollment = await prisma.batchEnrollment.findFirst({
+      where: { id: enrollmentId, tenantId },
+      select: { id: true, branchId: true },
+    });
+    if (!enrollment) {
+      throw new NotFoundException('Batch enrollment not found');
+    }
+    assertBranchAllowed(enrollment.branchId, branchScope);
+
+    const rows = await prisma.sessionAttendance.findMany({
+      where: { tenantId, batchEnrollmentId: enrollmentId },
+      include: ATTENDANCE_INCLUDE,
+      orderBy: { session: { sessionDate: 'desc' } },
+    });
+    return rows.map((r) => this.mapAttendance(r));
+  }
+
+  async getStudentAttendanceHistory(
+    tenantId: string,
+    studentId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionAttendanceRecordDetails[]> {
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!student) {
+      throw new NotFoundException('Student not found');
+    }
+
+    const rows = await prisma.sessionAttendance.findMany({
+      where: {
+        tenantId,
+        studentId,
+        ...(branchScope && !branchScope.allBranches
+          ? { session: { branchId: { in: branchScope.allowedBranchIds } } }
+          : {}),
+      },
+      include: ATTENDANCE_INCLUDE,
+      orderBy: { session: { sessionDate: 'desc' } },
+    });
+    return rows.map((r) => this.mapAttendance(r));
+  }
+
+  async getBatchAttendanceSummary(
+    tenantId: string,
+    batchId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<BatchAttendanceSummary> {
+    const batch = await prisma.classBatch.findFirst({
+      where: { id: batchId, tenantId },
+      select: { id: true, branchId: true },
+    });
+    if (!batch) {
+      throw new NotFoundException('Batch not found');
+    }
+    assertBranchAllowed(batch.branchId, branchScope);
+
+    const [activeEnrollments, totalEnrollments, totalSessions, completedSessions, grouped] =
+      await Promise.all([
+        prisma.batchEnrollment.count({
+          where: { tenantId, batchId, status: BatchEnrollmentStatus.ACTIVE },
+        }),
+        prisma.batchEnrollment.count({ where: { tenantId, batchId } }),
+        prisma.classSessionInstance.count({
+          where: { tenantId, batchId, status: { not: 'CANCELLED' } },
+        }),
+        prisma.classSessionInstance.count({
+          where: { tenantId, batchId, status: 'COMPLETED' },
+        }),
+        prisma.sessionAttendance.groupBy({
+          by: ['status'],
+          where: { tenantId, session: { batchId } },
+          _count: { _all: true },
+        }),
+      ]);
+
+    const counts = {
+      present: 0,
+      absent: 0,
+      late: 0,
+      excused: 0,
+      totalMarked: 0,
+    };
+    for (const g of grouped) {
+      const n = g._count._all;
+      counts.totalMarked += n;
+      if (g.status === 'PRESENT') counts.present = n;
+      else if (g.status === 'ABSENT') counts.absent = n;
+      else if (g.status === 'LATE') counts.late = n;
+      else if (g.status === 'EXCUSED') counts.excused = n;
+    }
+
+    return {
+      batchId,
+      activeEnrollments,
+      totalEnrollments,
+      totalSessions,
+      completedSessions,
+      attendanceCounts: counts,
+    };
+  }
+}

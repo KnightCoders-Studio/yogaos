@@ -56,12 +56,30 @@ import {
   UpdateBatchRequest,
   BatchDetails,
   BatchListQuery,
+  CreateBatchPricingPackageRequest,
+  UpdateBatchPricingPackageRequest,
+  BatchPricingPackageDetails,
+  BatchWeeklySlotDetails,
+  CreateBatchWeeklySlotRequest,
+  UpdateBatchWeeklySlotRequest,
+  BulkSaveWeeklySlotsRequest,
+  CreateMakeupSessionRequest,
   SessionDetails,
   UpdateSessionInstanceRequest,
   CancelSessionInstanceRequest,
   SessionCalendarQuery,
   InstructorSummary,
   InstructorHubResponse,
+  BatchEnrollmentDetails,
+  BatchEnrollmentListQuery,
+  CreateBatchEnrollmentRequest,
+  UpdateBatchEnrollmentRequest,
+  TransitionBatchEnrollmentRequest,
+  SessionAttendanceRecordDetails,
+  SessionAttendanceRosterResponse,
+  MarkSessionAttendanceRequest,
+  BulkMarkSessionAttendanceRequest,
+  BatchAttendanceSummary,
   UpdateInstructorProfileRequest,
   InstructorProfileDetails,
   CreateBookingRequest,
@@ -823,6 +841,7 @@ export class ApiClient {
     const params = new URLSearchParams();
     params.set('startDate', query.startDate);
     params.set('endDate', query.endDate);
+    if (query.batchId) params.set('batchId', query.batchId);
     if (query.branchId) params.set('branchId', query.branchId);
     if (query.roomId) params.set('roomId', query.roomId);
     if (query.instructorId) params.set('instructorId', query.instructorId);
@@ -833,6 +852,108 @@ export class ApiClient {
 
   async getSession(id: string): Promise<SessionDetails> {
     return this.request<SessionDetails>(`/classes/sessions/${id}`);
+  }
+
+  async createMakeupSession(data: CreateMakeupSessionRequest): Promise<SessionDetails> {
+    return this.request<SessionDetails>('/classes/sessions/makeup', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // V2 Batch Enrollments & Session Attendance
+  // --------------------------------------------------------------------------
+  async getBatchEnrollments(
+    batchId: string,
+    query?: BatchEnrollmentListQuery,
+  ): Promise<{ enrollments: BatchEnrollmentDetails[]; total: number; page: number; limit: number }> {
+    const params = new URLSearchParams();
+    if (query?.status) params.set('status', query.status);
+    if (query?.search) params.set('search', query.search);
+    if (query?.page) params.set('page', String(query.page));
+    if (query?.limit) params.set('limit', String(query.limit));
+    const qs = params.toString();
+    return this.request(`/classes/batches/${batchId}/enrollments${qs ? `?${qs}` : ''}`);
+  }
+
+  async enrollStudentInBatch(
+    batchId: string,
+    data: CreateBatchEnrollmentRequest,
+  ): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/batches/${batchId}/enrollments`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getBatchEnrollment(enrollmentId: string): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/enrollments/${enrollmentId}`);
+  }
+
+  async updateBatchEnrollment(
+    enrollmentId: string,
+    data: UpdateBatchEnrollmentRequest,
+  ): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/enrollments/${enrollmentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async transitionBatchEnrollment(
+    enrollmentId: string,
+    data: TransitionBatchEnrollmentRequest,
+  ): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/enrollments/${enrollmentId}/transition`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getStudentBatchEnrollments(studentId: string): Promise<BatchEnrollmentDetails[]> {
+    return this.request<BatchEnrollmentDetails[]>(`/classes/students/${studentId}/enrollments`);
+  }
+
+  async getSessionAttendanceRoster(sessionId: string): Promise<SessionAttendanceRosterResponse> {
+    return this.request<SessionAttendanceRosterResponse>(`/classes/sessions/${sessionId}/roster`);
+  }
+
+  async getSessionAttendance(sessionId: string): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/sessions/${sessionId}/attendance`);
+  }
+
+  async markSessionAttendance(
+    sessionId: string,
+    studentId: string,
+    data: MarkSessionAttendanceRequest,
+  ): Promise<SessionAttendanceRecordDetails> {
+    return this.request<SessionAttendanceRecordDetails>(`/classes/sessions/${sessionId}/attendance/${studentId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async bulkMarkSessionAttendance(
+    sessionId: string,
+    data: BulkMarkSessionAttendanceRequest,
+  ): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/sessions/${sessionId}/attendance`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getEnrollmentAttendanceHistory(enrollmentId: string): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/enrollments/${enrollmentId}/attendance`);
+  }
+
+  async getStudentSessionAttendanceHistory(studentId: string): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/students/${studentId}/attendance`);
+  }
+
+  async getBatchAttendanceSummary(batchId: string): Promise<BatchAttendanceSummary> {
+    return this.request<BatchAttendanceSummary>(`/classes/batches/${batchId}/attendance-summary`);
   }
 
   async updateSession(id: string, data: UpdateSessionInstanceRequest): Promise<SessionDetails> {

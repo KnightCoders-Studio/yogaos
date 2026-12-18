@@ -2,13 +2,13 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  ConflictException,
 } from '@nestjs/common';
 import { prisma, SessionStatus, DeliveryMode } from '@yogaos/database';
 import {
   SessionCalendarQuery,
   SessionDetails,
   UpdateSessionInstanceRequest,
+  CreateMakeupSessionRequest,
   CancelSessionInstanceRequest,
   InstructorSummary,
   UpdateInstructorProfileRequest,
@@ -16,13 +16,38 @@ import {
 } from '@yogaos/contracts';
 import { ConflictValidationService } from './conflict-validation.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import { studioCalendarDate } from './timezone.util.js';
 import {
   BranchScopeContext,
   applyBranchFilter,
+  assertBranchAllowed,
   assertSessionAccess,
   resolveEffectiveBranchScope,
 } from '../../common/utils/branch-scope.util.js';
+
+const SEQUENCE_VERSION_SELECT = {
+  id: true,
+  versionNumber: true,
+  totalEstimatedDurationSecs: true,
+  sequence: { select: { title: true } },
+} as const;
+
+const SESSION_INCLUDE = {
+  batch: { select: { name: true } },
+  classType: { select: { name: true } },
+  branch: { select: { name: true } },
+  room: { select: { name: true } },
+  instructor: { select: { fullName: true } },
+  attachedSequenceVersion: { select: SEQUENCE_VERSION_SELECT },
+} as const;
+
+const SESSION_VALID_TRANSITIONS: Record<SessionStatus, SessionStatus[]> = {
+  SCHEDULED: ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED'],
+  IN_PROGRESS: ['IN_PROGRESS', 'COMPLETED'],
+  COMPLETED: ['COMPLETED'],
+  CANCELLED: ['CANCELLED', 'SCHEDULED'],
+};
 
 @Injectable()
 export class SessionsService {
@@ -30,6 +55,77 @@ export class SessionsService {
     private readonly conflicts: ConflictValidationService,
     private readonly audit: AuditService
   ) {}
+
+  private mapSession(s: any): SessionDetails {
+    return {
+      id: s.id,
+      tenantId: s.tenantId,
+      batchId: s.batchId,
+      batchName: s.batch?.name || null,
+      sourceWeeklySlotId: s.sourceWeeklySlotId ?? null,
+      recurrenceDate: s.recurrenceDate ? s.recurrenceDate.toISOString().slice(0, 10) : null,
+      classTypeId: s.classTypeId,
+      classTypeName: s.title ?? s.classType?.name ?? s.batch?.name ?? 'Yoga Class',
+      branchId: s.branchId,
+      branchName: s.branch.name,
+      roomId: s.roomId,
+      roomName: s.room?.name ?? 'Studio',
+      instructorId: s.instructorId,
+      instructorName: s.instructor.fullName,
+      title: s.title ?? null,
+      description: s.description ?? null,
+      attachedSequenceVersionId: s.attachedSequenceVersionId ?? null,
+      attachedSequenceVersion: s.attachedSequenceVersion ?? null,
+      sessionDate: s.sessionDate.toISOString().slice(0, 10),
+      startTimestamp: s.startTimestamp.toISOString(),
+      endTimestamp: s.endTimestamp.toISOString(),
+      capacity: s.capacity,
+      status: s.status,
+      deliveryMode: s.deliveryMode as any,
+      dropInPrice: s.dropInPrice !== null && s.dropInPrice !== undefined ? Number(s.dropInPrice) : null,
+      meetingUrl: s.meetingUrl ?? null,
+      cancellationReason: s.cancellationReason,
+      notes: s.notes,
+      isManualOverride: Boolean(s.isManualOverride),
+      overriddenFields: Array.isArray(s.overriddenFields) ? s.overriddenFields : [],
+      isMakeup: Boolean(s.isMakeup),
+      originalSessionId: s.originalSessionId ?? null,
+      createdAt: s.createdAt.toISOString(),
+      updatedAt: s.updatedAt.toISOString(),
+    };
+  }
+
+  private async validatePublishedV2Sequence(tenantId: string, versionId: string): Promise<void> {
+    const version = await (prisma as any).sequenceVersion.findFirst({
+      where: {
+        id: versionId,
+        tenantId,
+        status: 'PUBLISHED',
+        publishedAt: { not: null },
+        builderVersion: 2,
+        sequence: { tenantId, deletedAt: null, builderVersion: 2 },
+      },
+      select: { id: true },
+    });
+    if (!version) {
+      throw new BadRequestException('Choose a published Studio V3 sequence version in this organization.');
+    }
+  }
+
+  private sanitizeMeetingUrl(raw: string | null | undefined): string | null {
+    const trimmed = raw?.trim() || '';
+    if (!trimmed) return null;
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new BadRequestException('Meeting URL must be a valid URL starting with https:// or http://');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new BadRequestException('Meeting URL must start with https:// or http://');
+    }
+    return trimmed;
+  }
 
   async getSessions(
     tenantId: string,
@@ -50,6 +146,7 @@ export class SessionsService {
       ...applyBranchFilter('branchId', query.branchId, branchScope),
     };
 
+    if (query.batchId) where.batchId = query.batchId;
     if (query.roomId) where.roomId = query.roomId;
     if (query.instructorId) where.instructorId = query.instructorId;
     const assignedInstructor = resolveEffectiveBranchScope(branchScope).instructorId;
@@ -59,42 +156,11 @@ export class SessionsService {
 
     const sessions = await prisma.classSessionInstance.findMany({
       where,
-      include: {
-        batch: { select: { name: true } },
-        classType: { select: { name: true } },
-        branch: { select: { name: true } },
-        room: { select: { name: true } },
-        instructor: { select: { fullName: true } },
-      },
+      include: SESSION_INCLUDE,
       orderBy: { startTimestamp: 'asc' },
     });
 
-    return sessions.map((s) => ({
-      id: s.id,
-      tenantId: s.tenantId,
-      batchId: s.batchId,
-      batchName: s.batch?.name || null,
-      classTypeId: s.classTypeId,
-      classTypeName: s.classType.name,
-      branchId: s.branchId,
-      branchName: s.branch.name,
-      roomId: s.roomId,
-      roomName: s.room.name,
-      instructorId: s.instructorId,
-      instructorName: s.instructor.fullName,
-      sessionDate: s.sessionDate.toISOString().slice(0, 10),
-      startTimestamp: s.startTimestamp.toISOString(),
-      endTimestamp: s.endTimestamp.toISOString(),
-      capacity: s.capacity,
-      status: s.status,
-      deliveryMode: s.deliveryMode as any,
-      dropInPrice: s.dropInPrice !== null && s.dropInPrice !== undefined ? Number(s.dropInPrice) : null,
-      meetingUrl: s.meetingUrl ?? null,
-      cancellationReason: s.cancellationReason,
-      notes: s.notes,
-      createdAt: s.createdAt.toISOString(),
-      updatedAt: s.updatedAt.toISOString(),
-    }));
+    return sessions.map((s) => this.mapSession(s));
   }
 
   async getSession(
@@ -104,13 +170,7 @@ export class SessionsService {
   ): Promise<SessionDetails> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id, tenantId },
-      include: {
-        batch: { select: { name: true } },
-        classType: { select: { name: true } },
-        branch: { select: { name: true } },
-        room: { select: { name: true } },
-        instructor: { select: { fullName: true } },
-      },
+      include: SESSION_INCLUDE,
     });
 
     if (!session) {
@@ -119,35 +179,7 @@ export class SessionsService {
 
     assertSessionAccess(session, branchScope);
 
-    return {
-      id: session.id,
-      tenantId: session.tenantId,
-      batchId: session.batchId,
-      batchName: session.batch?.name || null,
-      classTypeId: session.classTypeId,
-      classTypeName: session.classType.name,
-      branchId: session.branchId,
-      branchName: session.branch.name,
-      roomId: session.roomId,
-      roomName: session.room.name,
-      instructorId: session.instructorId,
-      instructorName: session.instructor.fullName,
-      sessionDate: session.sessionDate.toISOString().slice(0, 10),
-      startTimestamp: session.startTimestamp.toISOString(),
-      endTimestamp: session.endTimestamp.toISOString(),
-      capacity: session.capacity,
-      status: session.status,
-      deliveryMode: session.deliveryMode as any,
-      dropInPrice:
-        session.dropInPrice !== null && session.dropInPrice !== undefined
-          ? Number(session.dropInPrice)
-          : null,
-      meetingUrl: session.meetingUrl ?? null,
-      cancellationReason: session.cancellationReason,
-      notes: session.notes,
-      createdAt: session.createdAt.toISOString(),
-      updatedAt: session.updatedAt.toISOString(),
-    };
+    return this.mapSession(session);
   }
 
   async updateSession(
@@ -168,8 +200,28 @@ export class SessionsService {
 
     assertSessionAccess(session, branchScope);
 
+    if (session.status === SessionStatus.COMPLETED) {
+      throw new BadRequestException('Completed sessions cannot be modified or reopened.');
+    }
+
     if (session.status === SessionStatus.CANCELLED && data.status !== SessionStatus.SCHEDULED) {
       throw new BadRequestException('Cannot modify a cancelled session unless reactivating it');
+    }
+
+    if (data.status === SessionStatus.CANCELLED) {
+      throw new BadRequestException('Use the cancel endpoint with a cancellation reason to cancel a session.');
+    }
+
+    if (data.status) {
+      const allowedNext = SESSION_VALID_TRANSITIONS[session.status] ?? [];
+      if (!allowedNext.includes(data.status as SessionStatus)) {
+        throw new BadRequestException(`Cannot transition session from ${session.status} to ${data.status}.`);
+      }
+      if (session.status === SessionStatus.CANCELLED && data.status === SessionStatus.SCHEDULED) {
+        if (session.endTimestamp <= new Date() && !data.endTimestamp) {
+          throw new BadRequestException('Cannot reactivate a past cancelled session without rescheduling it.');
+        }
+      }
     }
 
     const newRoomId = data.roomId ?? session.roomId;
@@ -182,48 +234,73 @@ export class SessionsService {
     }
 
     const newCapacity = data.capacity ?? session.capacity;
-    if (newRoomId !== session.roomId && !await prisma.room.findFirst({
-      where: { id: newRoomId, tenantId, branchId: session.branchId, isActive: true },
-    })) {
+    if (
+      newRoomId !== session.roomId &&
+      (!newRoomId ||
+        !(await prisma.room.findFirst({
+          where: { id: newRoomId, tenantId, branchId: session.branchId, isActive: true },
+        })))
+    ) {
       throw new BadRequestException('Choose a room in the session branch');
     }
-    if (newInstructorId !== session.instructorId && !await prisma.organizationMember.findFirst({
-      where: { tenantId, userId: newInstructorId, role: { in: ['INSTRUCTOR', 'THERAPIST', 'OWNER', 'MANAGER'] }, status: 'ACTIVE' },
-    })) {
+    if (
+      newInstructorId !== session.instructorId &&
+      !(await prisma.organizationMember.findFirst({
+        where: {
+          tenantId,
+          userId: newInstructorId,
+          role: { in: ['INSTRUCTOR', 'THERAPIST', 'OWNER', 'MANAGER'] },
+          status: 'ACTIVE',
+        },
+      }))
+    ) {
       throw new BadRequestException('Choose an active instructor from this institute');
     }
-    await this.conflicts.validateRoomCapacity(newCapacity, newRoomId);
 
-    // Validate room conflict
-    await this.conflicts.validateRoomAvailability(newRoomId, newStart, newEnd, session.id);
+    if (data.attachedSequenceVersionId) {
+      await this.validatePublishedV2Sequence(tenantId, data.attachedSequenceVersionId);
+    }
 
-    // Validate instructor cross-studio conflict
-    await this.conflicts.validateInstructorAvailability(newInstructorId, newStart, newEnd, session.id);
+    // Validate instructor cross-studio conflict (when scheduled/in_progress or reactivating)
+    const effectiveStatus = (data.status ?? session.status) as SessionStatus;
+    if (effectiveStatus === SessionStatus.SCHEDULED || effectiveStatus === SessionStatus.IN_PROGRESS) {
+      await this.conflicts.validateInstructorAvailability(newInstructorId, newStart, newEnd, session.id);
+    }
 
-    // If start time changed, calculate sessionDate
     let sessionDate = session.sessionDate;
     if (data.startTimestamp) {
       sessionDate = studioCalendarDate(newStart, session.organization.timezone);
     }
 
-    let sanitizedMeetingUrl: string | null | undefined = undefined;
-    if (data.meetingUrl !== undefined) {
-      const trimmed = data.meetingUrl?.trim() || '';
-      if (!trimmed) {
-        sanitizedMeetingUrl = null;
-      } else {
-        let parsed: URL;
-        try {
-          parsed = new URL(trimmed);
-        } catch {
-          throw new BadRequestException('Meeting URL must be a valid URL starting with https:// or http://');
-        }
-        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-          throw new BadRequestException('Meeting URL must start with https:// or http://');
-        }
-        sanitizedMeetingUrl = trimmed;
-      }
-    }
+    const sanitizedMeetingUrl =
+      data.meetingUrl !== undefined ? this.sanitizeMeetingUrl(data.meetingUrl) : undefined;
+
+    const timeChanged =
+      newStart.getTime() !== session.startTimestamp.getTime() ||
+      newEnd.getTime() !== session.endTimestamp.getTime();
+    const instructorChanged = newInstructorId !== session.instructorId;
+    const sequenceChanged =
+      data.attachedSequenceVersionId !== undefined &&
+      data.attachedSequenceVersionId !== session.attachedSequenceVersionId;
+    const detailsChanged =
+      (data.title !== undefined && (data.title?.trim() || null) !== session.title) ||
+      (data.description !== undefined && (data.description?.trim() || null) !== session.description) ||
+      (data.notes !== undefined && data.notes !== session.notes);
+    const deliveryChanged =
+      (data.deliveryMode !== undefined && data.deliveryMode !== session.deliveryMode) ||
+      sanitizedMeetingUrl !== undefined;
+
+    const addedOverrides: string[] = [];
+    if (timeChanged) addedOverrides.push('TIME');
+    if (instructorChanged) addedOverrides.push('INSTRUCTOR');
+    if (sequenceChanged) addedOverrides.push('SEQUENCE');
+    if (detailsChanged) addedOverrides.push('DETAILS');
+    if (deliveryChanged) addedOverrides.push('DELIVERY_MODE');
+
+    const nextIsManualOverride = Boolean(session.isManualOverride || addedOverrides.length > 0);
+    const nextOverriddenFields = Array.from(
+      new Set([...(session.overriddenFields ?? []), ...addedOverrides])
+    );
 
     const updated = await prisma.classSessionInstance.update({
       where: { id: session.id },
@@ -233,71 +310,219 @@ export class SessionsService {
         startTimestamp: newStart,
         endTimestamp: newEnd,
         sessionDate,
-        recurrenceDate: session.batchId && data.startTimestamp
-          ? (session.recurrenceDate ?? session.sessionDate)
-          : undefined,
+        recurrenceDate:
+          session.batchId && data.startTimestamp && !session.isMakeup
+            ? (session.recurrenceDate ?? session.sessionDate)
+            : undefined,
         capacity: newCapacity,
         status: data.status ? (data.status as SessionStatus) : undefined,
+        cancellationReason:
+          session.status === SessionStatus.CANCELLED && data.status === SessionStatus.SCHEDULED
+            ? null
+            : undefined,
         deliveryMode: data.deliveryMode ? (data.deliveryMode as DeliveryMode) : undefined,
         dropInPrice: data.dropInPrice !== undefined ? data.dropInPrice : undefined,
         meetingUrl: sanitizedMeetingUrl,
         notes: data.notes !== undefined ? data.notes : undefined,
+        title: data.title !== undefined ? data.title?.trim() || null : undefined,
+        description: data.description !== undefined ? data.description?.trim() || null : undefined,
+        attachedSequenceVersionId:
+          data.attachedSequenceVersionId !== undefined ? data.attachedSequenceVersionId : undefined,
+        isManualOverride: nextIsManualOverride,
+        overriddenFields: nextOverriddenFields,
       },
-      include: {
-        batch: { select: { name: true } },
-        classType: { select: { name: true } },
-        branch: { select: { name: true } },
-        room: { select: { name: true } },
-        instructor: { select: { fullName: true } },
+      include: SESSION_INCLUDE,
+    });
+
+    if (timeChanged) {
+      await this.audit.log({
+        tenantId,
+        branchId: session.branchId,
+        userId,
+        action: 'CLASS_SESSION_RESCHEDULED',
+        resourceType: 'ClassSessionInstance',
+        resourceId: session.id,
+        details: {
+          previousStart: session.startTimestamp.toISOString(),
+          previousEnd: session.endTimestamp.toISOString(),
+          newStart: newStart.toISOString(),
+          newEnd: newEnd.toISOString(),
+        },
+      });
+    }
+    if (instructorChanged) {
+      await this.audit.log({
+        tenantId,
+        branchId: session.branchId,
+        userId,
+        action: 'CLASS_SESSION_TEACHER_SUBSTITUTED',
+        resourceType: 'ClassSessionInstance',
+        resourceId: session.id,
+        details: {
+          previousInstructorId: session.instructorId,
+          newInstructorId,
+        },
+      });
+    }
+    if (sequenceChanged) {
+      await this.audit.log({
+        tenantId,
+        branchId: session.branchId,
+        userId,
+        action: 'CLASS_SESSION_SEQUENCE_UPDATED',
+        resourceType: 'ClassSessionInstance',
+        resourceId: session.id,
+        details: {
+          previousSequenceVersionId: session.attachedSequenceVersionId,
+          newSequenceVersionId: data.attachedSequenceVersionId ?? null,
+        },
+      });
+    }
+    if (data.status && data.status !== session.status) {
+      await this.audit.log({
+        tenantId,
+        branchId: session.branchId,
+        userId,
+        action: 'CLASS_SESSION_STATUS_UPDATED',
+        resourceType: 'ClassSessionInstance',
+        resourceId: session.id,
+        details: { previousStatus: session.status, newStatus: data.status },
+      });
+    }
+    if (!timeChanged && !instructorChanged && !sequenceChanged && !(data.status && data.status !== session.status)) {
+      await this.audit.log({
+        tenantId,
+        branchId: session.branchId,
+        userId,
+        action: 'CLASS_SESSION_UPDATED',
+        resourceType: 'ClassSessionInstance',
+        resourceId: session.id,
+        details: { overriddenFields: addedOverrides },
+      });
+    }
+
+    return this.mapSession(updated);
+  }
+
+  async createMakeupSession(
+    tenantId: string,
+    data: CreateMakeupSessionRequest,
+    userId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<SessionDetails> {
+    const batch = await prisma.classBatch.findUnique({
+      where: { id: data.batchId },
+      include: { organization: { select: { timezone: true } } },
+    });
+    if (!batch || batch.tenantId !== tenantId || (batch.deletedAt && batch.status !== 'ARCHIVED')) {
+      throw new NotFoundException('Batch not found');
+    }
+    if (batch.status === 'ARCHIVED') {
+      throw new BadRequestException('Cannot create a makeup session for an archived batch.');
+    }
+    assertBranchAllowed(batch.branchId, branchScope);
+
+    if (data.originalSessionId) {
+      const original = await prisma.classSessionInstance.findFirst({
+        where: { id: data.originalSessionId, tenantId, batchId: batch.id },
+        select: { id: true },
+      });
+      if (!original) {
+        throw new BadRequestException('Original session must belong to the same batch.');
+      }
+    }
+
+    const startTimestamp = new Date(data.startTimestamp);
+    const endTimestamp = new Date(data.endTimestamp);
+    if (startTimestamp >= endTimestamp) {
+      throw new BadRequestException('Start timestamp must be strictly before end timestamp.');
+    }
+
+    const effectiveInstructorId = data.instructorId ?? batch.instructorId;
+    if (!effectiveInstructorId) {
+      throw new BadRequestException('Choose an instructor for the makeup session.');
+    }
+    const instructorMember = await prisma.organizationMember.findFirst({
+      where: {
+        tenantId,
+        userId: effectiveInstructorId,
+        role: { in: ['INSTRUCTOR', 'THERAPIST', 'OWNER', 'MANAGER'] },
+        status: 'ACTIVE',
       },
+      select: { id: true },
+    });
+    if (!instructorMember) {
+      throw new BadRequestException('Assigned instructor is not an active teaching member.');
+    }
+
+    const effectiveSequenceVersionId =
+      data.attachedSequenceVersionId !== undefined
+        ? data.attachedSequenceVersionId
+        : batch.defaultSequenceVersionId;
+    if (effectiveSequenceVersionId) {
+      await this.validatePublishedV2Sequence(tenantId, effectiveSequenceVersionId);
+    }
+
+    const sanitizedMeetingUrl =
+      data.meetingUrl !== undefined ? this.sanitizeMeetingUrl(data.meetingUrl) : batch.meetingUrl;
+    const timezone = batch.organization.timezone || 'Asia/Kolkata';
+    const sessionDate = studioCalendarDate(startTimestamp, timezone);
+
+    const created = await serializableTransaction(async (tx) => {
+      await this.conflicts.validateInstructorAvailability(
+        effectiveInstructorId,
+        startTimestamp,
+        endTimestamp,
+        undefined,
+        tx
+      );
+      return tx.classSessionInstance.create({
+        data: {
+          tenantId,
+          batchId: batch.id,
+          sourceWeeklySlotId: null,
+          classTypeId: batch.classTypeId ?? null,
+          branchId: batch.branchId,
+          roomId: batch.roomId ?? null,
+          instructorId: effectiveInstructorId,
+          title: data.title?.trim() || `${batch.name} (Makeup)`,
+          description: data.description?.trim() || null,
+          sessionDate,
+          recurrenceDate: null,
+          startTimestamp,
+          endTimestamp,
+          capacity: batch.capacity ?? 20,
+          status: SessionStatus.SCHEDULED,
+          deliveryMode: (data.deliveryMode as DeliveryMode) ?? batch.deliveryMode,
+          dropInPrice: batch.dropInPrice,
+          attachedSequenceVersionId: effectiveSequenceVersionId ?? null,
+          meetingUrl: sanitizedMeetingUrl ?? null,
+          notes: data.notes ?? null,
+          isManualOverride: true,
+          overriddenFields: ['MAKEUP'],
+          isMakeup: true,
+          originalSessionId: data.originalSessionId ?? null,
+        },
+        include: SESSION_INCLUDE,
+      });
     });
 
     await this.audit.log({
       tenantId,
-      branchId: session.branchId,
+      branchId: batch.branchId,
       userId,
-      action: 'CLASS_SESSION_UPDATED',
+      action: 'CLASS_SESSION_MAKEUP_CREATED',
       resourceType: 'ClassSessionInstance',
-      resourceId: session.id,
+      resourceId: created.id,
       details: {
-        previousRoomId: session.roomId,
-        newRoomId,
-        previousInstructorId: session.instructorId,
-        newInstructorId,
-        previousStart: session.startTimestamp.toISOString(),
-        newStart: newStart.toISOString(),
+        batchId: batch.id,
+        originalSessionId: data.originalSessionId ?? null,
+        startTimestamp: startTimestamp.toISOString(),
+        instructorId: effectiveInstructorId,
       },
     });
 
-    return {
-      id: updated.id,
-      tenantId: updated.tenantId,
-      batchId: updated.batchId,
-      batchName: updated.batch?.name || null,
-      classTypeId: updated.classTypeId,
-      classTypeName: updated.classType.name,
-      branchId: updated.branchId,
-      branchName: updated.branch.name,
-      roomId: updated.roomId,
-      roomName: updated.room.name,
-      instructorId: updated.instructorId,
-      instructorName: updated.instructor.fullName,
-      sessionDate: updated.sessionDate.toISOString().slice(0, 10),
-      startTimestamp: updated.startTimestamp.toISOString(),
-      endTimestamp: updated.endTimestamp.toISOString(),
-      capacity: updated.capacity,
-      status: updated.status,
-      deliveryMode: updated.deliveryMode as any,
-      dropInPrice:
-        updated.dropInPrice !== null && updated.dropInPrice !== undefined
-          ? Number(updated.dropInPrice)
-          : null,
-      meetingUrl: updated.meetingUrl ?? null,
-      cancellationReason: updated.cancellationReason,
-      notes: updated.notes,
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-    };
+    return this.mapSession(created);
   }
 
   async cancelSession(
@@ -309,13 +534,7 @@ export class SessionsService {
   ): Promise<SessionDetails> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id, tenantId },
-      include: {
-        batch: { select: { name: true } },
-        classType: { select: { name: true } },
-        branch: { select: { name: true } },
-        room: { select: { name: true } },
-        instructor: { select: { fullName: true } },
-      },
+      include: SESSION_INCLUDE,
     });
 
     if (!session) {
@@ -324,36 +543,12 @@ export class SessionsService {
 
     assertSessionAccess(session, branchScope);
 
+    if (session.status === SessionStatus.COMPLETED) {
+      throw new BadRequestException('Completed sessions cannot be cancelled.');
+    }
+
     if (session.status === SessionStatus.CANCELLED) {
-      return {
-        id: session.id,
-        tenantId: session.tenantId,
-        batchId: session.batchId,
-        batchName: session.batch?.name || null,
-        classTypeId: session.classTypeId,
-        classTypeName: session.classType.name,
-        branchId: session.branchId,
-        branchName: session.branch.name,
-        roomId: session.roomId,
-        roomName: session.room.name,
-        instructorId: session.instructorId,
-        instructorName: session.instructor.fullName,
-        sessionDate: session.sessionDate.toISOString().slice(0, 10),
-        startTimestamp: session.startTimestamp.toISOString(),
-        endTimestamp: session.endTimestamp.toISOString(),
-        capacity: session.capacity,
-        status: session.status,
-        deliveryMode: session.deliveryMode as any,
-        dropInPrice:
-          session.dropInPrice !== null && session.dropInPrice !== undefined
-            ? Number(session.dropInPrice)
-            : null,
-        meetingUrl: session.meetingUrl ?? null,
-        cancellationReason: session.cancellationReason,
-        notes: session.notes,
-        createdAt: session.createdAt.toISOString(),
-        updatedAt: session.updatedAt.toISOString(),
-      };
+      return this.mapSession(session);
     }
 
     const updated = await prisma.classSessionInstance.update({
@@ -362,13 +557,7 @@ export class SessionsService {
         status: SessionStatus.CANCELLED,
         cancellationReason: data.cancellationReason,
       },
-      include: {
-        batch: { select: { name: true } },
-        classType: { select: { name: true } },
-        branch: { select: { name: true } },
-        room: { select: { name: true } },
-        instructor: { select: { fullName: true } },
-      },
+      include: SESSION_INCLUDE,
     });
 
     await this.audit.log({
@@ -386,35 +575,7 @@ export class SessionsService {
       },
     });
 
-    return {
-      id: updated.id,
-      tenantId: updated.tenantId,
-      batchId: updated.batchId,
-      batchName: updated.batch?.name || null,
-      classTypeId: updated.classTypeId,
-      classTypeName: updated.classType.name,
-      branchId: updated.branchId,
-      branchName: updated.branch.name,
-      roomId: updated.roomId,
-      roomName: updated.room.name,
-      instructorId: updated.instructorId,
-      instructorName: updated.instructor.fullName,
-      sessionDate: updated.sessionDate.toISOString().slice(0, 10),
-      startTimestamp: updated.startTimestamp.toISOString(),
-      endTimestamp: updated.endTimestamp.toISOString(),
-      capacity: updated.capacity,
-      status: updated.status,
-      deliveryMode: updated.deliveryMode as any,
-      dropInPrice:
-        updated.dropInPrice !== null && updated.dropInPrice !== undefined
-          ? Number(updated.dropInPrice)
-          : null,
-      meetingUrl: updated.meetingUrl ?? null,
-      cancellationReason: updated.cancellationReason,
-      notes: updated.notes,
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-    };
+    return this.mapSession(updated);
   }
 
   async getInstructors(tenantId: string): Promise<InstructorSummary[]> {
@@ -424,7 +585,7 @@ export class SessionsService {
         where: {
           tenantId,
           status: 'ACTIVE',
-          role: { in: ['INSTRUCTOR', 'MANAGER', 'OWNER'] },
+          role: { in: ['INSTRUCTOR', 'THERAPIST', 'MANAGER', 'OWNER'] },
         },
         include: {
           user: { select: { id: true, fullName: true, email: true, phone: true } },
@@ -489,13 +650,7 @@ export class SessionsService {
           status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
           endTimestamp: { gte: now },
         },
-        include: {
-          batch: { select: { name: true } },
-          classType: { select: { name: true } },
-          branch: { select: { name: true } },
-          room: { select: { name: true } },
-          instructor: { select: { fullName: true } },
-        },
+        include: SESSION_INCLUDE,
         orderBy: { startTimestamp: 'asc' },
         take: 25,
       }),
@@ -505,44 +660,11 @@ export class SessionsService {
           instructorId: userId,
           status: 'COMPLETED',
         },
-        include: {
-          batch: { select: { name: true } },
-          classType: { select: { name: true } },
-          branch: { select: { name: true } },
-          room: { select: { name: true } },
-          instructor: { select: { fullName: true } },
-        },
+        include: SESSION_INCLUDE,
         orderBy: { startTimestamp: 'desc' },
         take: 50,
       }),
     ]);
-
-    const mapSession = (s: any): SessionDetails => ({
-      id: s.id,
-      tenantId: s.tenantId,
-      batchId: s.batchId,
-      batchName: s.batch?.name || null,
-      classTypeId: s.classTypeId,
-      classTypeName: s.classType.name,
-      branchId: s.branchId,
-      branchName: s.branch.name,
-      roomId: s.roomId,
-      roomName: s.room.name,
-      instructorId: s.instructorId,
-      instructorName: s.instructor.fullName,
-      sessionDate: s.sessionDate.toISOString().slice(0, 10),
-      startTimestamp: s.startTimestamp.toISOString(),
-      endTimestamp: s.endTimestamp.toISOString(),
-      capacity: s.capacity,
-      status: s.status,
-      deliveryMode: s.deliveryMode as any,
-      dropInPrice: s.dropInPrice !== null && s.dropInPrice !== undefined ? Number(s.dropInPrice) : null,
-      meetingUrl: s.meetingUrl ?? null,
-      cancellationReason: s.cancellationReason,
-      notes: s.notes,
-      createdAt: s.createdAt.toISOString(),
-      updatedAt: s.updatedAt.toISOString(),
-    });
 
     const totalMinutes = completed.reduce((acc, s) => {
       const mins = Math.max(
@@ -565,8 +687,8 @@ export class SessionsService {
             isActive: profile.isActive,
           }
         : null,
-      upcomingSessions: upcoming.map(mapSession),
-      recentCompletedSessions: completed.slice(0, 10).map(mapSession),
+      upcomingSessions: upcoming.map((s) => this.mapSession(s)),
+      recentCompletedSessions: completed.slice(0, 10).map((s) => this.mapSession(s)),
       stats: {
         upcomingCount: upcoming.length,
         completedCount: completed.length,

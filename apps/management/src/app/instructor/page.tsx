@@ -197,10 +197,10 @@ export default function InstructorHubPage() {
                             </Button>
                           </Link>
                         )}
-                        <Link href={`/bookings/roster/${s.id}`}>
+                        <Link href={`/classes/sessions/${s.id}/attendance`}>
                           <Button variant="outline" size="sm" className="h-8 text-xs">
                             <Users className="h-3.5 w-3.5 mr-1" />
-                            Roster
+                            Attendance
                           </Button>
                         </Link>
                         <Link href={`/conductor/${s.id}`}>

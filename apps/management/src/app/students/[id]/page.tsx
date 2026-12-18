@@ -16,6 +16,8 @@ import type {
   TaxInvoiceDetails,
   PaymentTransactionDetails,
   StudentTrackingResponse,
+  BatchEnrollmentDetails,
+  SessionAttendanceRecordDetails,
 } from '@yogaos/contracts';
 
 export default function StudentDetailPage() {
@@ -27,6 +29,8 @@ export default function StudentDetailPage() {
   const [student, setStudent] = useState<StudentDetails | null>(null);
   const [timeline, setTimeline] = useState<StudentActivityDetails[]>([]);
   const [bookings, setBookings] = useState<BookingDetails[]>([]);
+  const [batchEnrollments, setBatchEnrollments] = useState<BatchEnrollmentDetails[]>([]);
+  const [sessionAttendance, setSessionAttendance] = useState<SessionAttendanceRecordDetails[]>([]);
   const [trackingData, setTrackingData] = useState<StudentTrackingResponse | null>(null);
   const [trackingFilter, setTrackingFilter] = useState<'ALL' | 'ATTEMPTED' | 'MISSED' | 'UPCOMING'>('ALL');
   const [memberships, setMemberships] = useState<StudentMembershipDetails[]>([]);
@@ -103,12 +107,16 @@ export default function StudentDetailPage() {
         client.getMembershipPlans({ isActive: true }).catch(() => []),
         client.getInvoices({ studentId }).catch(() => []),
         client.getStudentPayments(studentId).catch(() => []),
+        client.getStudentBatchEnrollments(studentId).catch(() => []),
+        client.getStudentSessionAttendanceHistory(studentId).catch(() => []),
       ]);
 
       setStudent(studentData);
       setTimeline(timelineData);
       setBookings(bookingsData);
       setTrackingData(trackingRes);
+      setBatchEnrollments(enrollmentsRes);
+      setSessionAttendance(attendanceRes);
       setMemberships(membershipsData);
       setAvailablePlans(plansData);
       if (invoicesRes) {
@@ -827,6 +835,95 @@ export default function StudentDetailPage() {
             </CardContent>
           </Card>
 
+          {/* V2 Batch Enrollments & Session Attendance */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Batch Enrollments &amp; Session Attendance</CardTitle>
+              <CardDescription>
+                Active and historical Batch enrollments and dated session attendance records.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {batchEnrollments.length === 0 ? (
+                <p className="text-xs text-stone-500">No batch enrollments on record.</p>
+              ) : (
+                <div className="divide-y divide-stone-100 text-xs">
+                  {batchEnrollments.map((enr) => (
+                    <div key={enr.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <Link
+                          href={`/classes/batches/${enr.batchId}?tab=students`}
+                          className="font-semibold text-emerald-700 hover:underline"
+                        >
+                          {enr.batchName}
+                        </Link>
+                        <span className="ml-2 text-stone-500">
+                          {enr.branchName} · Enrolled {new Date(enr.enrolledAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <Badge
+                        variant={
+                          enr.status === 'ACTIVE'
+                            ? 'success'
+                            : enr.status === 'PAUSED'
+                            ? 'warning'
+                            : enr.status === 'CANCELLED'
+                            ? 'destructive'
+                            : 'default'
+                        }
+                      >
+                        {enr.status}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {sessionAttendance.length > 0 && (
+                <div className="border-t border-stone-200 pt-3">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">
+                    Recent Session Attendance ({sessionAttendance.length})
+                  </p>
+                  <div className="divide-y divide-stone-100 text-xs">
+                    {sessionAttendance.slice(0, 10).map((att) => (
+                      <div key={att.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-medium text-stone-900">
+                            {att.sessionDate || new Date(att.recordedAt).toLocaleDateString()}
+                          </span>
+                          <span className="ml-2 text-stone-600">
+                            {att.sessionTitle || att.batchName || 'Class Session'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant={
+                              att.status === 'PRESENT'
+                                ? 'success'
+                                : att.status === 'ABSENT'
+                                ? 'destructive'
+                                : att.status === 'LATE'
+                                ? 'warning'
+                                : 'default'
+                            }
+                          >
+                            {att.status}
+                          </Badge>
+                          <Link
+                            href={`/classes/sessions/${att.sessionInstanceId}/attendance`}
+                            className="text-emerald-700 hover:underline"
+                          >
+                            Session →
+                          </Link>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Class Bookings & Attendance History */}
           <Card>
             <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -938,10 +1035,10 @@ export default function StudentDetailPage() {
                             </Link>
                           )}
                           <Link
-                            href={`/bookings/roster/${r.sessionInstanceId}`}
+                            href={`/classes/sessions/${r.sessionInstanceId}/attendance`}
                             className="text-stone-400 hover:text-emerald-700 font-medium"
                           >
-                            Roster →
+                            Attendance →
                           </Link>
                         </div>
                       </div>

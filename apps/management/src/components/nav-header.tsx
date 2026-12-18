@@ -34,13 +34,11 @@ const operations = [
   ['Membership plans', '/memberships/plans', Wallet],
   ['Admissions & recruitment', '/admissions', GraduationCap],
   ['Classes & batches', '/classes', BookOpen],
-  ['Bookings', '/bookings', ClipboardCheck],
   ['Institute Management', '/institute', Building2],
   ['Teachers', '/teachers', UserCheck],
   ['Leads', '/leads', Users],
   ['Billing overview', '/billing', Wallet],
   ['Payroll', '/payroll', Wallet],
-  ['Kiosk', '/kiosk', ClipboardCheck],
   ['Asana Library', '/asana-library', BookOpen],
   ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
@@ -56,7 +54,7 @@ const teaching = [
   ['Class history', '/conductor/history', ClipboardCheck],
 ] as const;
 const operationSections = [
-  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes', '/bookings', '/kiosk'] },
+  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes'] },
   { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/memberships/plans', '/yttc', '/admissions', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/billing/invoices', '/billing', '/payroll'] },
   { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/settings'] },
@@ -91,9 +89,7 @@ export function NavHeader() {
                 '/classes/schedule',
                 '/admissions',
                 '/classes',
-                '/bookings',
                 '/leads',
-                '/kiosk',
               ].includes(l[1]),
             )
           : [];

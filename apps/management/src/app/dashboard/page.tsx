@@ -220,7 +220,7 @@ export default function DashboardPage() {
                 data?.financialSummary && !selectedBranchId && !loadingMetrics
                   ? `${data.financialSummary.pendingInvoicesCount} unpaid or partially paid · Review payments`
                   : 'Find a student, record payment and view receipts']] : []),
-              ['Classes & attendance', '/bookings', 'Open a roster, check in students or book a walk-in'],
+              ['Classes & attendance', '/classes/schedule', 'Open calendar, take session attendance or manage batches'],
               ['Students', '/students', 'View student records and memberships'],
               ...(access.admissions ? [['Course admissions', '/admissions', 'Review applications and confirm enrollment']] : []),
               ...(access.academics ? [['YTTC management', '/yttc', 'Publish a batch, collect fees and track trainees']] : []),
@@ -453,7 +453,7 @@ export default function DashboardPage() {
                     <p className="font-bold">{session.classTemplateName} · {session.batchName}</p>
                     <p>{new Date(session.startTime).toLocaleTimeString([], {timeZone: timezone, hour:'2-digit', minute:'2-digit'})} · {session.branchName} · {session.roomName}</p>
                     <p>{session.instructorName} · {session.bookedCount}/{session.capacity} booked</p>
-                    <Link href={`/bookings/roster/${session.id}`} className="inline-block rounded-lg bg-emerald-800 px-4 py-3 text-white">Open roster</Link>
+                    <Link href={`/classes/sessions/${session.id}/attendance`} className="inline-block rounded-lg bg-emerald-800 px-4 py-3 text-white">Attendance</Link>
                     {isOwnerOrManager && <Link className="ml-3 underline" href={`/conductor/${session.id}`}>Conductor</Link>}
                   </div>)}
                 </div>
@@ -517,7 +517,7 @@ export default function DashboardPage() {
                             )}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <Link href={`/bookings/roster/${session.id}`} className="mr-3 font-semibold text-emerald-700 underline dark:text-emerald-300">Roster</Link>
+                            <Link href={`/classes/sessions/${session.id}/attendance`} className="mr-3 font-semibold text-emerald-700 underline dark:text-emerald-300">Attendance</Link>
                             {isOwnerOrManager && <Link href={`/conductor/${session.id}`}>
                               <Button variant="outline" size="sm" className="h-7 text-xs px-2.5">
                                 {session.conductorStatus ? 'Resume' : 'Launch'}

@@ -68,9 +68,30 @@ enum BatchScheduleType {
 enum BatchStatus {
   DRAFT
   ACTIVE
+  PUBLISHED
   PAUSED
   COMPLETED
   ARCHIVED
+}
+
+enum BatchCategory {
+  YTTC
+  PRACTICING
+  THERAPY
+  OTHER
+}
+
+enum BatchPricingInterval {
+  MONTHLY
+  THREE_MONTH
+  YEARLY
+  CUSTOM
+}
+
+enum BatchDiscountType {
+  NONE
+  PERCENT
+  FIXED
 }
 
 enum SessionStatus {
@@ -108,9 +129,12 @@ model User {
   healthDisclaimersUpdated StudentHealthDisclaimer[]
   studentActivities        StudentActivity[]
   instructorBatches        ClassBatch[]              @relation("InstructorBatches")
+  weeklySlotInstructors    BatchWeeklySlot[]         @relation("WeeklySlotInstructor")
   instructorSessions       ClassSessionInstance[]    @relation("InstructorSessions")
   instructorProfiles       InstructorProfile[]
   attendanceMarked         AttendanceRecord[]        @relation("AttendanceMarkedByUser")
+  batchEnrollmentsCreated  BatchEnrollment[]         @relation("BatchEnrollmentCreatedByUser")
+  sessionAttendanceMarked  SessionAttendance[]       @relation("SessionAttendanceRecordedByUser")
   creditLedgerActions      MembershipCreditLedger[]  @relation("CreditActionByUser")
   paymentsRecorded         PaymentTransaction[]      @relation("PaymentsRecordedByUser")
   refundsProcessed         RefundRecord[]            @relation("RefundsProcessedByUser")
@@ -219,6 +243,10 @@ model Organization {
   leads                   Lead[]
   classTypes              ClassType[]
   batches                 ClassBatch[]
+  batchPricingPackages    BatchPricingPackage[]
+  batchWeeklySlots        BatchWeeklySlot[]
+  batchEnrollments        BatchEnrollment[]
+  sessionAttendances      SessionAttendance[]
   sessions                ClassSessionInstance[]
   instructorProfiles      InstructorProfile[]
   bookings                Booking[]
@@ -409,6 +437,7 @@ model Branch {
   students           Student[]
   leads              Lead[]
   batches            ClassBatch[]
+  batchEnrollments   BatchEnrollment[]
   sessions           ClassSessionInstance[]
   membershipPlans    MembershipPlan[]
   studentMemberships StudentMembership[]
@@ -475,6 +504,8 @@ model Student {
   activities          StudentActivity[]
   convertedFromLead   Lead?                    @relation("ConvertedLeadStudent")
   bookings            Booking[]
+  batchEnrollments    BatchEnrollment[]
+  sessionAttendances  SessionAttendance[]
   waitlistEntries     WaitlistEntry[]
   memberships         StudentMembership[]
   creditLedgerEntries MembershipCreditLedger[]
@@ -723,42 +754,49 @@ model TeacherPayout {
 
 model ClassBatch {
   courseOfferings CourseOffering[]
-  id                  String            @id @default(uuid())
-  tenantId            String
-  classTypeId         String
-  branchId            String
-  roomId              String
-  instructorId        String
-  name                String
-  description         String?
-  scheduleType        BatchScheduleType @default(RECURRING_WEEKLY)
-  status              BatchStatus       @default(DRAFT)
-  deliveryMode        DeliveryMode      @default(OFFLINE)
-  dropInPrice         Decimal?          @db.Decimal(10, 2)
-  meetingUrl          String?
-  startDate           DateTime
-  endDate             DateTime?
-  capacity            Int
-  sessionDurationMins Int               @default(60)
-  daysOfWeek          Int[]
-  startTime           String
-  endTime             String
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
-  deletedAt           DateTime?
+  id                       String            @id @default(uuid())
+  tenantId                 String
+  classTypeId              String?
+  branchId                 String
+  roomId                   String?
+  instructorId             String?
+  name                     String
+  description              String?
+  category                 BatchCategory     @default(PRACTICING)
+  customCategoryLabel      String?
+  batchModelVersion        Int               @default(1)
+  scheduleType             BatchScheduleType @default(RECURRING_WEEKLY)
+  status                   BatchStatus       @default(DRAFT)
+  deliveryMode             DeliveryMode      @default(OFFLINE)
+  dropInPrice              Decimal?          @db.Decimal(10, 2)
+  meetingUrl               String?
+  startDate                DateTime
+  endDate                  DateTime?
+  capacity                 Int?
+  sessionDurationMins      Int               @default(60)
+  daysOfWeek               Int[]             @default([])
+  startTime                String?
+  endTime                  String?
+  createdAt                DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
+  deletedAt                DateTime?
   defaultSequenceVersionId String?
 
-  organization       Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  classType          ClassType              @relation(fields: [classTypeId], references: [id], onDelete: Restrict)
-  branch             Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  room               Room                   @relation(fields: [roomId], references: [id], onDelete: Restrict)
-  instructor         User                   @relation("InstructorBatches", fields: [instructorId], references: [id], onDelete: Restrict)
-  sessions           ClassSessionInstance[]
-  defaultSequenceVersion SequenceVersion? @relation("BatchDefaultSequence", fields: [defaultSequenceVersionId], references: [id], onDelete: SetNull)
-  membershipPlans    MembershipPlan[]
-  studentMemberships StudentMembership[]
+  organization           Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  classType              ClassType?             @relation(fields: [classTypeId], references: [id], onDelete: SetNull)
+  branch                 Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  room                   Room?                  @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  instructor             User?                  @relation("InstructorBatches", fields: [instructorId], references: [id], onDelete: SetNull)
+  sessions               ClassSessionInstance[]
+  defaultSequenceVersion SequenceVersion?       @relation("BatchDefaultSequence", fields: [defaultSequenceVersionId], references: [id], onDelete: SetNull)
+  pricingPackages        BatchPricingPackage[]
+  weeklySlots            BatchWeeklySlot[]
+  enrollments            BatchEnrollment[]
+  membershipPlans        MembershipPlan[]
+  studentMemberships     StudentMembership[]
 
   @@index([tenantId, status])
+  @@index([tenantId, category])
   @@index([tenantId, branchId])
   @@index([tenantId, roomId])
   @@index([tenantId, instructorId])
@@ -769,19 +807,75 @@ model ClassBatch {
 
 }
 
+model BatchPricingPackage {
+  id             String               @id @default(uuid())
+  tenantId       String
+  batchId        String
+  name           String
+  intervalType   BatchPricingInterval
+  durationDays   Int
+  price          Decimal              @db.Decimal(10, 2)
+  currency       String               @default("INR")
+  discountType   BatchDiscountType    @default(NONE)
+  discountValue  Decimal              @default(0.00) @db.Decimal(10, 2)
+  effectivePrice Decimal              @db.Decimal(10, 2)
+  isActive       Boolean              @default(true)
+  sortOrder      Int                  @default(0)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  organization     Organization      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  batch            ClassBatch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  batchEnrollments BatchEnrollment[]
+
+  @@index([tenantId, batchId, isActive])
+  @@index([batchId, sortOrder])
+}
+
+model BatchWeeklySlot {
+  id                       String   @id @default(uuid())
+  tenantId                 String
+  batchId                  String
+  dayOfWeek                Int
+  startTime                String
+  endTime                  String
+  instructorId             String?
+  inheritDefaultSequence   Boolean  @default(true)
+  defaultSequenceVersionId String?
+  title                    String?
+  description              String?
+  isActive                 Boolean  @default(true)
+  sortOrder                Int      @default(0)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  organization           Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  batch                  ClassBatch             @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  instructor             User?                  @relation("WeeklySlotInstructor", fields: [instructorId], references: [id], onDelete: SetNull)
+  defaultSequenceVersion SequenceVersion?       @relation("WeeklySlotSequence", fields: [defaultSequenceVersionId], references: [id], onDelete: SetNull)
+  generatedSessions      ClassSessionInstance[] @relation("SessionWeeklySlot")
+
+  @@index([tenantId, batchId, dayOfWeek])
+  @@index([tenantId, instructorId])
+  @@index([batchId, isActive])
+}
+
 model ClassSessionInstance {
   id                        String        @id @default(uuid())
   tenantId                  String
   batchId                   String?
-  classTypeId               String
+  sourceWeeklySlotId        String?
+  classTypeId               String?
   branchId                  String
-  roomId                    String
+  roomId                    String?
   instructorId              String
+  title                     String?
+  description               String?
   sessionDate               DateTime
   recurrenceDate            DateTime?
   startTimestamp            DateTime
   endTimestamp              DateTime
-  capacity                  Int
+  capacity                  Int           @default(20)
   status                    SessionStatus @default(SCHEDULED)
   deliveryMode              DeliveryMode  @default(OFFLINE)
   dropInPrice               Decimal?      @db.Decimal(10, 2)
@@ -789,17 +883,25 @@ model ClassSessionInstance {
   meetingUrl                String?
   cancellationReason        String?
   notes                     String?
+  isManualOverride          Boolean       @default(false)
+  overriddenFields          String[]      @default([])
+  isMakeup                  Boolean       @default(false)
+  originalSessionId         String?
   createdAt                 DateTime      @default(now())
   updatedAt                 DateTime      @updatedAt
 
-  organization            Organization     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  batch                   ClassBatch?      @relation(fields: [batchId], references: [id], onDelete: SetNull)
-  classType               ClassType        @relation(fields: [classTypeId], references: [id], onDelete: Restrict)
-  branch                  Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  room                    Room             @relation(fields: [roomId], references: [id], onDelete: Restrict)
-  instructor              User             @relation("InstructorSessions", fields: [instructorId], references: [id], onDelete: Restrict)
-  attachedSequenceVersion SequenceVersion? @relation(fields: [attachedSequenceVersionId], references: [id], onDelete: SetNull)
+  organization            Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  batch                   ClassBatch?            @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  sourceWeeklySlot        BatchWeeklySlot?       @relation("SessionWeeklySlot", fields: [sourceWeeklySlotId], references: [id], onDelete: SetNull)
+  classType               ClassType?             @relation(fields: [classTypeId], references: [id], onDelete: SetNull)
+  branch                  Branch                 @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  room                    Room?                  @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  instructor              User                   @relation("InstructorSessions", fields: [instructorId], references: [id], onDelete: Restrict)
+  attachedSequenceVersion SequenceVersion?       @relation(fields: [attachedSequenceVersionId], references: [id], onDelete: SetNull)
+  originalSession         ClassSessionInstance?  @relation("MakeupOriginalSession", fields: [originalSessionId], references: [id], onDelete: SetNull)
+  makeupSessions          ClassSessionInstance[] @relation("MakeupOriginalSession")
   bookings                Booking[]
+  sessionAttendances      SessionAttendance[]
   waitlistEntries         WaitlistEntry[]
   conductorSession        ConductorSession?
 
@@ -809,7 +911,9 @@ model ClassSessionInstance {
   @@index([roomId, startTimestamp, endTimestamp])
   @@index([instructorId, startTimestamp, endTimestamp])
   @@index([batchId])
-  @@unique([batchId, recurrenceDate])
+  @@index([sourceWeeklySlotId])
+  @@index([originalSessionId])
+  @@unique([sourceWeeklySlotId, recurrenceDate])
 }
 
 // ----------------------------------------------------------------------------
@@ -923,6 +1027,95 @@ model AttendanceRecord {
 
   @@index([tenantId, checkedInAt])
   @@index([checkedInByUserId])
+}
+
+// ----------------------------------------------------------------------------
+// V2 Prompt 3: Batch Enrollment & Session-Based Attendance
+// ----------------------------------------------------------------------------
+
+enum BatchEnrollmentStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum SessionAttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum SessionAttendanceSource {
+  ROSTER
+  ADMIN_CORRECTION
+  LEGACY_MIGRATION
+}
+
+model BatchEnrollment {
+  id                 String                @id @default(uuid())
+  tenantId           String
+  branchId           String
+  batchId            String
+  studentId          String
+  pricingPackageId   String?
+  status             BatchEnrollmentStatus @default(ACTIVE)
+  enrolledAt         DateTime              @default(now())
+  startDate          DateTime?
+  endDate            DateTime?
+  pausedAt           DateTime?
+  completedAt        DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  notes              String?
+  createdByUserId    String?
+  legacySourceType   String?
+  legacySourceId     String?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  organization      Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch            Branch               @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  batch             ClassBatch           @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  student           Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pricingPackage    BatchPricingPackage? @relation(fields: [pricingPackageId], references: [id], onDelete: SetNull)
+  createdByUser     User?                @relation("BatchEnrollmentCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  attendanceRecords SessionAttendance[]
+
+  @@index([tenantId, batchId, status])
+  @@index([tenantId, studentId, status])
+  @@index([tenantId, branchId])
+  @@index([pricingPackageId])
+  @@index([legacySourceType, legacySourceId])
+}
+
+model SessionAttendance {
+  id                       String                  @id @default(uuid())
+  tenantId                 String
+  sessionInstanceId        String
+  batchEnrollmentId        String?
+  studentId                String
+  status                   SessionAttendanceStatus
+  source                   SessionAttendanceSource @default(ROSTER)
+  recordedAt               DateTime                @default(now())
+  recordedByUserId         String?
+  notes                    String?
+  legacyAttendanceRecordId String?                 @unique
+  legacyBookingId          String?
+  createdAt                DateTime                @default(now())
+  updatedAt                DateTime                @updatedAt
+
+  organization    Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session         ClassSessionInstance @relation(fields: [sessionInstanceId], references: [id], onDelete: Cascade)
+  batchEnrollment BatchEnrollment?     @relation(fields: [batchEnrollmentId], references: [id], onDelete: SetNull)
+  student         Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recordedByUser  User?                @relation("SessionAttendanceRecordedByUser", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([sessionInstanceId, studentId])
+  @@index([tenantId, sessionInstanceId])
+  @@index([tenantId, studentId])
+  @@index([batchEnrollmentId])
 }
 
 // ----------------------------------------------------------------------------
@@ -1764,6 +1957,7 @@ model SequenceVersion {
   steps            SequenceStep[]
   attachedSessions ClassSessionInstance[]
   defaultBatches ClassBatch[] @relation("BatchDefaultSequence")
+  weeklySlots      BatchWeeklySlot[] @relation("WeeklySlotSequence")
   conductorSessions ConductorSession[]
   conductorV2Sessions ConductorV2Session[]
 

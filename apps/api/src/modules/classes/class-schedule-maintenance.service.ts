@@ -45,10 +45,17 @@ export class ClassScheduleMaintenance implements OnApplicationBootstrap, OnAppli
     for (;;) {
       const batches = await prisma.classBatch.findMany({
         where: {
-          status: 'ACTIVE', scheduleType: 'RECURRING_WEEKLY', deletedAt: null,
-          branch: { isActive: true, deletedAt: null }, organization: { deletedAt: null },
-          OR: [{ endDate: null }, { endDate: { gte: new Date(now.getTime() - 86400000) } }],
-          ...(cursor ? { id: { gt: cursor } } : {}),
+          deletedAt: null,
+          OR: [
+            { batchModelVersion: 1, status: 'ACTIVE', scheduleType: 'RECURRING_WEEKLY' },
+            { batchModelVersion: 2, status: 'PUBLISHED' },
+          ],
+          branch: { isActive: true, deletedAt: null },
+          organization: { deletedAt: null },
+          AND: [
+            { OR: [{ endDate: null }, { endDate: { gte: new Date(now.getTime() - 86400000) } }] },
+            ...(cursor ? [{ id: { gt: cursor } }] : []),
+          ],
         },
         select: { id: true, tenantId: true, organization: { select: { timezone: true } } },
         orderBy: { id: 'asc' },

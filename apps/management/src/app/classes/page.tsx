@@ -1,1085 +1,655 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import {
+  Card,
+  CardContent,
+  Button,
+  Badge,
+} from '@yogaos/ui';
+import {
+  Plus,
+  Search,
+  Calendar,
+  Eye,
+  Pencil,
+  Archive,
+  X,
+  AlertCircle,
+  BookOpen,
+} from 'lucide-react';
 import type {
-  ClassTypeDetails,
+  BatchCategoryType,
   BatchDetails,
+  BatchStatusType,
   BranchDetails,
-  RoomDetails,
-  InstructorSummary,
-  ClassLevelType,
+  DeliveryModeType,
 } from '@yogaos/contracts';
+import {
+  CATEGORY_BADGE_CLASSES,
+  MODE_BADGE_CLASSES,
+  MODE_LABELS,
+  STATUS_BADGE_VARIANT,
+  STATUS_LABELS,
+  formatBatchCategory,
+  formatCurrencyAmount,
+  formatDateShort,
+} from '../../lib/batch-display';
 
-const DAYS_OF_WEEK = [
-  { val: 0, label: 'Sun' },
-  { val: 1, label: 'Mon' },
-  { val: 2, label: 'Tue' },
-  { val: 3, label: 'Wed' },
-  { val: 4, label: 'Thu' },
-  { val: 5, label: 'Fri' },
-  { val: 6, label: 'Sat' },
-];
+const CONTROL_CLASS =
+  'h-9 w-full rounded-lg border border-stone-300 bg-white px-3 text-sm text-stone-900 placeholder:text-stone-400 transition-colors focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500';
+
+function formatPricingSummary(batch: BatchDetails): { primary: string; secondary?: string } | null {
+  const active = (batch.pricingPackages ?? []).filter((p) => p.isActive);
+  if (active.length === 0) return null;
+  const lowest = [...active].sort((a, b) => a.effectivePrice - b.effectivePrice)[0];
+  return {
+    primary: formatCurrencyAmount(lowest.effectivePrice, lowest.currency),
+    secondary: active.length === 1 ? '1 active plan' : `${active.length} active plans`,
+  };
+}
 
 export default function ClassesAndBatchesPage() {
   const { activeTenantId, activeRole, token } = useAuth();
-  const [activeTab, setActiveTab] = useState<'types' | 'batches'>('types');
 
-  // Class Types state
-  const [classTypes, setClassTypes] = useState<ClassTypeDetails[]>([]);
-  const [typesLoading, setTypesLoading] = useState(false);
-  const [typeSearch, setTypeSearch] = useState('');
-  const [selectedLevel, setSelectedLevel] = useState('');
-
-  // Batches state
   const [batches, setBatches] = useState<BatchDetails[]>([]);
-  const [batchesLoading, setBatchesLoading] = useState(false);
-  const [batchSearch, setBatchSearch] = useState('');
-  const [selectedBranch, setSelectedBranch] = useState('');
-
-  // Lookup data for creation forms
-  const [branches, setBranches] = useState<BranchDetails[]>([]);
-  const [rooms, setRooms] = useState<RoomDetails[]>([]);
-  const [instructors, setInstructors] = useState<InstructorSummary[]>([]);
-
-  // Modals
-  const [showTypeModal, setShowTypeModal] = useState(false);
-  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // New Class Type Form
-  const [newTypeName, setNewTypeName] = useState('');
-  const [newTypeDescription, setNewTypeDescription] = useState('');
-  const [newTypeCategory, setNewTypeCategory] = useState('Hatha Yoga');
-  const [newTypeLevel, setNewTypeLevel] = useState<ClassLevelType>('ALL_LEVELS');
-  const [newTypeDuration, setNewTypeDuration] = useState(60);
-  const [newTypeCapacity, setNewTypeCapacity] = useState(20);
-  const [newTypeDeliveryMode, setNewTypeDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
-  const [newTypeDropInPrice, setNewTypeDropInPrice] = useState('');
+  // Filters
+  const [search, setSearch] = useState('');
+  const [selectedBranch, setSelectedBranch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<'' | BatchCategoryType>('');
+  const [selectedMode, setSelectedMode] = useState<'' | DeliveryModeType>('');
+  const [selectedStatus, setSelectedStatus] = useState<'' | BatchStatusType>('');
 
-  // New Batch Form
-  const [newBatchName, setNewBatchName] = useState('');
-  const [newBatchDesc, setNewBatchDesc] = useState('');
-  const [newBatchClassTypeId, setNewBatchClassTypeId] = useState('');
-  const [newBatchBranchId, setNewBatchBranchId] = useState('');
-  const [newBatchRoomId, setNewBatchRoomId] = useState('');
-  const [newBatchInstructorId, setNewBatchInstructorId] = useState('');
-  const [newBatchDays, setNewBatchDays] = useState<number[]>([1, 3, 5]); // Mon, Wed, Fri
-  const [newBatchStartTime, setNewBatchStartTime] = useState('07:00');
-  const [newBatchEndTime, setNewBatchEndTime] = useState('08:00');
-  const [newBatchStartDate, setNewBatchStartDate] = useState(
-    new Date().toISOString().slice(0, 10)
-  );
-  const [newBatchEndDate, setNewBatchEndDate] = useState('');
-  const [newBatchCapacity, setNewBatchCapacity] = useState(15);
-  const [newBatchDeliveryMode, setNewBatchDeliveryMode] = useState<'OFFLINE' | 'ONLINE' | 'HYBRID'>('OFFLINE');
-  const [newBatchDropInPrice, setNewBatchDropInPrice] = useState('');
+  // Lookup data
+  const [branches, setBranches] = useState<BranchDetails[]>([]);
 
-  // Assign / Change Batch Teacher Modal
-  const [assignTeacherBatch, setAssignTeacherBatch] = useState<BatchDetails | null>(null);
-  const [assignTeacherId, setAssignTeacherId] = useState('');
-  const [assigningTeacher, setAssigningTeacher] = useState(false);
-  const [assignTeacherError, setAssignTeacherError] = useState<string | null>(null);
+  // Archive confirmation modal state
+  const [archiveTarget, setArchiveTarget] = useState<BatchDetails | null>(null);
+  const [archiving, setArchiving] = useState(false);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
 
   const canManage = activeRole === 'OWNER' || activeRole === 'MANAGER';
+  const hasActiveFilters = Boolean(
+    search.trim() || selectedBranch || selectedCategory || selectedMode || selectedStatus
+  );
 
-  // Load Lookups
-  useEffect(() => {
-    if (!activeTenantId) return;
-    const loadLookups = async () => {
-      try {
-        const [bList, instList] = await Promise.all([
-          client.getBranches(),
-          client.getInstructors().catch(() => []),
-        ]);
-        setBranches(bList);
-        setInstructors(instList);
-        if (bList.length > 0 && !newBatchBranchId) {
-          setNewBatchBranchId(bList[0].id);
-        }
-      } catch (err: any) {
-        console.error('Failed to load lookup data:', err);
-      }
-    };
-    loadLookups();
-  }, [activeTenantId]);
-
-  // Load Rooms when branch changes
-  useEffect(() => {
-    if (!activeTenantId || !newBatchBranchId) {
-      setRooms([]);
-      return;
-    }
-    const loadRooms = async () => {
-      try {
-        const rList = await client.getRooms(newBatchBranchId);
-        setRooms(rList);
-        if (rList.length > 0) {
-          setNewBatchRoomId(rList[0].id);
-          setNewBatchCapacity(Math.min(15, rList[0].maxMatCapacity));
-        }
-      } catch (err) {
-        console.error('Failed to load rooms:', err);
-      }
-    };
-    loadRooms();
-  }, [activeTenantId, newBatchBranchId]);
-
-  // Load Class Types
-  const loadClassTypes = async () => {
-    if (!activeTenantId) return;
-    try {
-      setTypesLoading(true);
-      setError(null);
-      const res = await client.getClassTypes({
-        search: typeSearch || undefined,
-        level: (selectedLevel as any) || undefined,
-      });
-      setClassTypes(res.classTypes);
-      if (res.classTypes.length > 0 && !newBatchClassTypeId) {
-        setNewBatchClassTypeId(res.classTypes[0].id);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to load class types');
-    } finally {
-      setTypesLoading(false);
-    }
-  };
-
-  // Load Batches
   const loadBatches = async () => {
     if (!activeTenantId) return;
     try {
-      setBatchesLoading(true);
+      setLoading(true);
       setError(null);
       const res = await client.getBatches({
-        search: batchSearch || undefined,
+        search: search.trim() || undefined,
         branchId: selectedBranch || undefined,
+        category: selectedCategory || undefined,
+        deliveryMode: selectedMode || undefined,
+        status: selectedStatus || undefined,
+        limit: 100,
       });
       setBatches(res.batches);
+      setTotal(res.total);
     } catch (err: any) {
       setError(err.message || 'Failed to load batches');
     } finally {
-      setBatchesLoading(false);
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadClassTypes();
-  }, [activeTenantId, typeSearch, selectedLevel]);
+    if (!activeTenantId) return;
+    let cancelled = false;
+    client
+      .getBranches()
+      .then((brList) => {
+        if (!cancelled) setBranches(brList);
+      })
+      .catch(() => {
+        if (!cancelled) setBranches([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTenantId]);
 
   useEffect(() => {
     loadBatches();
-  }, [activeTenantId, batchSearch, selectedBranch]);
+  }, [activeTenantId, search, selectedBranch, selectedCategory, selectedMode, selectedStatus]);
 
-  // Create Class Type
-  const handleCreateClassType = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      setError(null);
-      await client.createClassType({
-        name: newTypeName,
-        description: newTypeDescription || undefined,
-        category: newTypeCategory,
-        level: newTypeLevel,
-        defaultDurationMins: Number(newTypeDuration),
-        defaultCapacity: Number(newTypeCapacity),
-        deliveryMode: newTypeDeliveryMode,
-        dropInPrice: newTypeDropInPrice.trim() ? Number(newTypeDropInPrice) : null,
-      });
-      setShowTypeModal(false);
-      setNewTypeName('');
-      setNewTypeDescription('');
-      setNewTypeDropInPrice('');
-      setNewTypeDeliveryMode('OFFLINE');
-      setActionSuccess('Class type created successfully');
-      loadClassTypes();
-    } catch (err: any) {
-      setError(err.message || 'Failed to create class type');
-    }
+  const clearFilters = () => {
+    setSearch('');
+    setSelectedBranch('');
+    setSelectedCategory('');
+    setSelectedMode('');
+    setSelectedStatus('');
   };
 
-  // Archive Class Type
-  const handleArchiveClassType = async (id: string) => {
-    if (!confirm('Are you sure you want to archive this class type?')) return;
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget) return;
     try {
+      setArchiving(true);
       setError(null);
-      await client.archiveClassType(id);
-      setActionSuccess('Class type archived');
-      loadClassTypes();
-    } catch (err: any) {
-      setError(err.message || 'Failed to archive class type');
-    }
-  };
-
-  // Create Batch
-  const handleCreateBatch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newBatchDays.length === 0) {
-      setError('Select at least one day of the week for the batch schedule.');
-      return;
-    }
-    try {
-      setError(null);
-      await client.createBatch({
-        name: newBatchName,
-        description: newBatchDesc || undefined,
-        classTypeId: newBatchClassTypeId,
-        branchId: newBatchBranchId,
-        roomId: newBatchRoomId,
-        instructorId: newBatchInstructorId,
-        scheduleType: 'RECURRING_WEEKLY',
-        daysOfWeek: newBatchDays,
-        startTime: newBatchStartTime,
-        endTime: newBatchEndTime,
-        startDate: new Date(newBatchStartDate).toISOString(),
-        endDate: newBatchEndDate ? new Date(newBatchEndDate).toISOString() : undefined,
-        capacity: Number(newBatchCapacity),
-        deliveryMode: newBatchDeliveryMode,
-        dropInPrice: newBatchDropInPrice.trim() ? Number(newBatchDropInPrice) : null,
-      });
-      setShowBatchModal(false);
-      setNewBatchName('');
-      setNewBatchDesc('');
-      setNewBatchDropInPrice('');
-      setActionSuccess('Class batch created successfully and first 30 days generated!');
-      loadBatches();
-    } catch (err: any) {
-      setError(err.message || 'Failed to create batch');
-    }
-  };
-
-  // Toggle Day selection
-  const toggleDay = (dayVal: number) => {
-    if (newBatchDays.includes(dayVal)) {
-      setNewBatchDays(newBatchDays.filter((d) => d !== dayVal));
-    } else {
-      setNewBatchDays([...newBatchDays, dayVal].sort());
-    }
-  };
-
-  const handleAssignBatchTeacher = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!assignTeacherBatch || !assignTeacherId) return;
-    try {
-      setAssigningTeacher(true);
-      setError(null);
-      setAssignTeacherError(null);
-      await client.updateBatch(assignTeacherBatch.id, { instructorId: assignTeacherId });
-      setActionSuccess(
-        `Teacher changed for "${assignTeacherBatch.name}". Future classes are now scheduled with the new teacher.`
-      );
-      setAssignTeacherBatch(null);
+      await client.archiveBatch(archiveTarget.id);
+      setActionSuccess(`Batch "${archiveTarget.name}" has been archived.`);
+      setArchiveTarget(null);
       await loadBatches();
     } catch (err: any) {
-      setAssignTeacherError(err?.message || 'Failed to change teacher for this batch');
+      setError(err.message || 'Failed to archive batch');
     } finally {
-      setAssigningTeacher(false);
+      setArchiving(false);
     }
   };
 
-  const selectedRoom = rooms.find((r) => r.id === newBatchRoomId);
-
   return (
-    <div className="w-full py-2 sm:py-4">
+    <div className="mx-auto max-w-7xl space-y-5">
       {/* Header */}
-      <div className="mb-6 flex flex-col justify-between gap-4 md:flex-row md:items-center">
+      <div className="flex flex-col gap-4 border-b border-stone-200 pb-5 dark:border-stone-800 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-900">
-            Classes & Batches Management
+          <h1 className="text-2xl font-semibold tracking-tight text-stone-900 dark:text-stone-100">
+            All Batches
           </h1>
-          <p className="text-sm text-stone-600">
-            Define yoga class programs, recurring batches, and room-level schedules.
+          <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">
+            Manage cohorts, categories, delivery modes, teacher defaults, and batch pricing packages.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <Link href="/classes/schedule">
-            <Button variant="outline">Interactive Schedule Calendar</Button>
+            <Button variant="outline" size="md">
+              <Calendar className="mr-1.5 h-4 w-4" />
+              Schedule
+            </Button>
           </Link>
-          {canManage && (
-            <>
-              {activeTab === 'types' ? (
-                <Button onClick={() => setShowTypeModal(true)}>+ New Class Type</Button>
-              ) : (
-                <Button onClick={() => setShowBatchModal(true)}>+ New Batch</Button>
-              )}
-            </>
-          )}
+          {canManage &&
+            (branches.length === 0 ? (
+              <Button disabled title="Create a branch in Settings first">
+                <Plus className="mr-1.5 h-4 w-4" />
+                Create Batch
+              </Button>
+            ) : (
+              <Link href="/classes/new">
+                <Button>
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Create Batch
+                </Button>
+              </Link>
+            ))}
         </div>
       </div>
 
-      {actionSuccess && (
-        <div className="mb-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800 border border-emerald-200 flex justify-between items-center">
-          <span>{actionSuccess}</span>
-          <button
-            onClick={() => setActionSuccess(null)}
-            className="text-emerald-700 font-bold hover:text-emerald-900"
-          >
-            ×
-          </button>
+      {branches.length === 0 && !loading && canManage && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+          Create a studio branch in{' '}
+          <Link href="/settings" className="font-medium underline">
+            Studio Settings
+          </Link>{' '}
+          before creating your first batch.
         </div>
       )}
 
       {error && (
-        <div className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-800 border border-red-200 flex justify-between items-center">
-          <span>{error}</span>
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => loadBatches()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+        >
+          <span>{actionSuccess}</span>
           <button
-            onClick={() => setError(null)}
-            className="text-red-700 font-bold hover:text-red-900"
+            type="button"
+            onClick={() => setActionSuccess(null)}
+            className="rounded p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+            aria-label="Dismiss notification"
           >
-            ×
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="mb-6 flex border-b border-stone-200 dark:border-stone-800">
-        <button
-          onClick={() => setActiveTab('types')}
-          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all duration-150 cursor-pointer active:scale-[0.98] ${
-            activeTab === 'types'
-              ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
-              : 'border-transparent text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200'
-          }`}
-        >
-          Class Types &amp; Programs ({classTypes.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('batches')}
-          className={`px-4 py-2 text-sm font-semibold border-b-2 transition-all duration-150 cursor-pointer active:scale-[0.98] ${
-            activeTab === 'batches'
-              ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
-              : 'border-transparent text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200'
-          }`}
-        >
-          Batches &amp; Class Groups ({batches.length})
-        </button>
-      </div>
+      {/* Compact Filter Bar */}
+      <Card>
+        <CardContent className="p-3.5 space-y-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="relative sm:col-span-2 lg:col-span-4">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
+              <input
+                type="text"
+                aria-label="Search batches"
+                placeholder="Search batch name or custom label…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className={`${CONTROL_CLASS} pl-9`}
+              />
+            </div>
 
-      {/* TAB 1: Class Types */}
-      <div key={activeTab} className="animate-section-enter">
-      {activeTab === 'types' && (
-        <div>
-          {/* Filters */}
-          <div className="mb-4 flex flex-col sm:flex-row gap-3">
-            <input
-              type="text"
-              placeholder="Search class types..."
-              value={typeSearch}
-              onChange={(e) => setTypeSearch(e.target.value)}
-              className="rounded-md border border-stone-300 px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none w-full sm:w-64"
-            />
-            <select
-              value={selectedLevel}
-              onChange={(e) => setSelectedLevel(e.target.value)}
-              className="rounded-md border border-stone-300 px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-            >
-              <option value="">All Levels</option>
-              <option value="ALL_LEVELS">All Levels</option>
-              <option value="BEGINNER">Beginner</option>
-              <option value="INTERMEDIATE">Intermediate</option>
-              <option value="ADVANCED">Advanced</option>
-            </select>
+            <div className="lg:col-span-2">
+              <select
+                aria-label="Filter by Branch"
+                value={selectedBranch}
+                onChange={(e) => setSelectedBranch(e.target.value)}
+                className={CONTROL_CLASS}
+              >
+                <option value="">All Branches</option>
+                {branches.map((br) => (
+                  <option key={br.id} value={br.id}>
+                    {br.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-2">
+              <select
+                aria-label="Filter by Category"
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value as '' | BatchCategoryType)}
+                className={CONTROL_CLASS}
+              >
+                <option value="">All Categories</option>
+                <option value="YTTC">YTTC</option>
+                <option value="PRACTICING">Practicing</option>
+                <option value="THERAPY">Therapy</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </div>
+
+            <div className="lg:col-span-2">
+              <select
+                aria-label="Filter by Delivery Mode"
+                value={selectedMode}
+                onChange={(e) => setSelectedMode(e.target.value as '' | DeliveryModeType)}
+                className={CONTROL_CLASS}
+              >
+                <option value="">All Modes</option>
+                <option value="OFFLINE">In-Studio (Offline)</option>
+                <option value="ONLINE">Online</option>
+                <option value="HYBRID">Hybrid</option>
+              </select>
+            </div>
+
+            <div className="lg:col-span-2">
+              <select
+                aria-label="Filter by Status"
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value as '' | BatchStatusType)}
+                className={CONTROL_CLASS}
+              >
+                <option value="">Active &amp; Drafts</option>
+                <option value="DRAFT">Draft</option>
+                <option value="PUBLISHED">Published</option>
+                <option value="ACTIVE">Active (Legacy)</option>
+                <option value="PAUSED">Paused</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="ARCHIVED">Archived</option>
+              </select>
+            </div>
           </div>
 
-          <Card>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-stone-700">
-                  <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500">
-                    <tr>
-                      <th className="px-4 py-3">Program Name</th>
-                      <th className="px-4 py-3">Category</th>
-                      <th className="px-4 py-3">Level</th>
-                      <th className="px-4 py-3">Duration</th>
-                      <th className="px-4 py-3">Mode &amp; Price</th>
-                      <th className="px-4 py-3">Default Capacity</th>
-                      <th className="px-4 py-3">Status</th>
-                      {canManage && <th className="px-4 py-3 text-right">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {typesLoading ? (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-stone-500">
-                          Loading class types...
-                        </td>
-                      </tr>
-                    ) : classTypes.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-stone-500">
-                          No class types configured yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      classTypes.map((t) => (
-                        <tr key={t.id} className="hover:bg-stone-50/50">
-                          <td className="px-4 py-3 font-medium text-stone-900">
-                            <div>{t.name}</div>
-                            {t.description && (
-                              <div className="text-xs text-stone-500 line-clamp-1">
-                                {t.description}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-stone-600">{t.category}</td>
-                          <td className="px-4 py-3">
-                            <Badge variant="outline">{t.level}</Badge>
-                          </td>
-                          <td className="px-4 py-3">{t.defaultDurationMins} mins</td>
-                          <td className="px-4 py-3">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Badge
-                                variant={
-                                  t.deliveryMode === 'ONLINE'
-                                    ? 'success'
-                                    : t.deliveryMode === 'HYBRID'
-                                    ? 'warning'
-                                    : 'outline'
-                                }
-                              >
-                                {t.deliveryMode || 'OFFLINE'}
-                              </Badge>
-                              {t.dropInPrice != null && t.dropInPrice > 0 && (
-                                <span className="text-xs font-semibold text-stone-700">₹{t.dropInPrice}</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">{t.defaultCapacity} mats</td>
-                          <td className="px-4 py-3">
-                            <Badge variant={t.isActive ? 'success' : 'outline'}>
-                              {t.isActive ? 'ACTIVE' : 'ARCHIVED'}
-                            </Badge>
-                          </td>
-                          {canManage && (
-                            <td className="px-4 py-3 text-right">
-                              {t.isActive && (
-                                <button
-                                  onClick={() => handleArchiveClassType(t.id)}
-                                  className="text-xs text-stone-500 hover:text-red-700"
-                                >
-                                  Archive
-                                </button>
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-2.5 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">
+            <span>
+              {loading
+                ? 'Loading batches…'
+                : `${total} ${total === 1 ? 'batch' : 'batches'} ${hasActiveFilters ? 'matching filters' : 'total'}`}
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Loading State */}
+      {loading ? (
+        <Card>
+          <CardContent className="p-0 divide-y divide-stone-100 dark:divide-stone-800">
+            {[1, 2, 3, 4].map((row) => (
+              <div key={row} className="flex items-center justify-between gap-4 px-5 py-4">
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 w-48 animate-pulse rounded bg-stone-200 dark:bg-stone-800" />
+                  <div className="h-3 w-72 animate-pulse rounded bg-stone-100 dark:bg-stone-900" />
+                </div>
+                <div className="h-8 w-28 animate-pulse rounded bg-stone-100 dark:bg-stone-900" />
               </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* TAB 2: Batches */}
-      {activeTab === 'batches' && (
-        <div>
-          {/* Filters */}
-          <div className="mb-4 flex flex-col sm:flex-row gap-3">
-            <input
-              type="text"
-              placeholder="Search batches..."
-              value={batchSearch}
-              onChange={(e) => setBatchSearch(e.target.value)}
-              className="rounded-md border border-stone-300 px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none w-full sm:w-64"
-            />
-            <select
-              value={selectedBranch}
-              onChange={(e) => setSelectedBranch(e.target.value)}
-              className="rounded-md border border-stone-300 px-3 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
-            >
-              <option value="">All Branches</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <Card>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-stone-700">
-                  <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500">
-                    <tr>
-                      <th className="px-4 py-3">Batch Name</th>
-                      <th className="px-4 py-3">Class Program</th>
-                      <th className="px-4 py-3">Branch & Room</th>
-                      <th className="px-4 py-3">Instructor</th>
-                      <th className="px-4 py-3">Weekly Schedule</th>
-                      <th className="px-4 py-3">Capacity</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100">
-                    {batchesLoading ? (
-                      <tr>
-                        <td colSpan={8} className="px-4 py-8 text-center text-stone-500">
-                          Loading batches...
-                        </td>
-                      </tr>
-                    ) : batches.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="px-4 py-8 text-center text-stone-500">
-                          No batches created yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      batches.map((b) => (
-                        <tr key={b.id} className="hover:bg-stone-50/50">
-                          <td className="px-4 py-3 font-medium text-stone-900">
+            ))}
+          </CardContent>
+        </Card>
+      ) : batches.length === 0 ? (
+        /* Empty State */
+        <Card>
+          <CardContent className="py-12 px-6 text-center space-y-3">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-stone-200 bg-stone-50 text-stone-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
+              <BookOpen className="h-5 w-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                {hasActiveFilters ? 'No batches match your filters' : 'No batches created yet'}
+              </p>
+              <p className="mx-auto max-w-md text-xs text-stone-500 dark:text-stone-400">
+                {hasActiveFilters
+                  ? 'Try clearing one or more filters to view all available batches.'
+                  : 'Create a batch directly inside any branch without creating a class type or room first.'}
+              </p>
+            </div>
+            <div className="pt-1 flex justify-center gap-2">
+              {hasActiveFilters ? (
+                <Button size="sm" variant="outline" onClick={clearFilters}>
+                  Clear Filters
+                </Button>
+              ) : (
+                canManage &&
+                branches.length > 0 && (
+                  <Link href="/classes/new">
+                    <Button size="sm">
+                      <Plus className="mr-1.5 h-3.5 w-3.5" />
+                      Create Batch
+                    </Button>
+                  </Link>
+                )
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
+          {/* Desktop / Tablet Dense SaaS Table */}
+          <Card className="hidden md:block overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-stone-200 bg-stone-50/80 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:border-stone-800 dark:bg-stone-900/60 dark:text-stone-400">
+                    <th className="py-3 pl-5 pr-3">Batch</th>
+                    <th className="py-3 px-3">Category</th>
+                    <th className="py-3 px-3">Branch &amp; Dates</th>
+                    <th className="py-3 px-3">Mode</th>
+                    <th className="py-3 px-3">Teacher</th>
+                    <th className="py-3 px-3">Pricing</th>
+                    <th className="py-3 px-3">Status</th>
+                    <th className="py-3 pl-3 pr-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 text-sm dark:divide-stone-800">
+                  {batches.map((batch) => {
+                    const pricing = formatPricingSummary(batch);
+                    return (
+                      <tr
+                        key={batch.id}
+                        className="transition-colors hover:bg-stone-50/70 dark:hover:bg-stone-900/40"
+                      >
+                        <td className="py-3.5 pl-5 pr-3 align-top max-w-[260px]">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <Link
-                              href={`/classes/batches/${b.id}`}
-                              className="text-emerald-700 hover:underline"
+                              href={`/classes/batches/${batch.id}`}
+                              className="font-semibold text-stone-900 hover:text-emerald-700 dark:text-stone-100 dark:hover:text-emerald-400 truncate"
                             >
-                              {b.name}
+                              {batch.name}
                             </Link>
-                            <div className="text-xs text-stone-400">
-                              {b.sessionCount || 0} scheduled sessions
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-stone-600">
-                            <div>{b.classTypeName}</div>
-                            <div className="mt-1 flex items-center gap-1.5">
-                              <Badge
-                                variant={
-                                  b.deliveryMode === 'ONLINE'
-                                    ? 'success'
-                                    : b.deliveryMode === 'HYBRID'
-                                    ? 'warning'
-                                    : 'outline'
-                                }
-                              >
-                                {b.deliveryMode || 'OFFLINE'}
-                              </Badge>
-                              {b.dropInPrice != null && b.dropInPrice > 0 && (
-                                <span className="text-xs font-semibold text-stone-700">₹{b.dropInPrice}</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="font-medium text-stone-800">{b.branchName}</div>
-                            <div className="text-xs text-stone-500">
-                              {b.roomName} (Max: {b.roomMaxCapacity})
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 font-medium text-stone-700">
-                            <div>{b.instructorName}</div>
-                            {canManage && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setAssignTeacherBatch(b);
-                                  setAssignTeacherId(b.instructorId);
-                                  setAssignTeacherError(null);
-                                }}
-                                className="mt-1 text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
-                              >
-                                Change teacher
-                              </button>
+                            {batch.batchModelVersion === 1 && (
+                              <span className="rounded border border-stone-200 px-1.5 py-0.5 text-[10px] font-medium text-stone-500 dark:border-stone-700 dark:text-stone-400">
+                                Legacy
+                              </span>
                             )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="text-xs font-semibold text-stone-800">
-                              {b.daysOfWeek.map((d) => DAYS_OF_WEEK[d]?.label).join(', ')}
+                          </div>
+                          {batch.description ? (
+                            <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400 truncate">
+                              {batch.description}
+                            </p>
+                          ) : batch.defaultSequenceVersion ? (
+                            <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400 truncate">
+                              Seq: {batch.defaultSequenceVersion.sequence.title} v{batch.defaultSequenceVersion.versionNumber}
+                            </p>
+                          ) : null}
+                        </td>
+
+                        <td className="py-3.5 px-3 align-top whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                              CATEGORY_BADGE_CLASSES[batch.category]
+                            }`}
+                          >
+                            {formatBatchCategory(batch)}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-3 align-top">
+                          <div className="font-medium text-stone-800 dark:text-stone-200">
+                            {batch.branchName || 'Unknown branch'}
+                          </div>
+                          <div className="mt-0.5 text-xs text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                            {formatDateShort(batch.startDate)} – {formatDateShort(batch.endDate)}
+                          </div>
+                        </td>
+
+                        <td className="py-3.5 px-3 align-top whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${
+                              MODE_BADGE_CLASSES[batch.deliveryMode]
+                            }`}
+                          >
+                            {MODE_LABELS[batch.deliveryMode] ?? batch.deliveryMode}
+                          </span>
+                        </td>
+
+                        <td className="py-3.5 px-3 align-top">
+                          {batch.instructorName ? (
+                            <span className="text-stone-800 dark:text-stone-200">
+                              {batch.instructorName}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-stone-400 dark:text-stone-500">
+                              Unassigned
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-3 align-top whitespace-nowrap">
+                          {pricing ? (
+                            <div>
+                              <div className="font-medium text-stone-900 dark:text-stone-100">
+                                {pricing.primary}
+                              </div>
+                              <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                                {pricing.secondary}
+                              </div>
                             </div>
-                            <div className="text-xs text-stone-500">
-                              {b.startTime} - {b.endTime}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="font-semibold text-stone-800">{b.capacity}</span>
-                            <span className="text-xs text-stone-400"> / {b.roomMaxCapacity}</span>
-                          </td>
-                          <td className="px-4 py-3">
-                            <Badge
-                              variant={
-                                b.status === 'ACTIVE'
-                                  ? 'success'
-                                  : b.status === 'PAUSED'
-                                  ? 'warning'
-                                  : 'outline'
-                              }
-                            >
-                              {b.status}
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <Link href={`/classes/batches/${b.id}`}>
-                              <Button size="sm" variant="outline">
+                          ) : (
+                            <span className="text-xs text-stone-400 dark:text-stone-500">Not set</span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-3 align-top whitespace-nowrap">
+                          <Badge variant={STATUS_BADGE_VARIANT[batch.status] ?? 'default'}>
+                            {STATUS_LABELS[batch.status] ?? batch.status}
+                          </Badge>
+                        </td>
+
+                        <td className="py-3.5 pl-3 pr-5 align-top text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <Link href={`/classes/batches/${batch.id}`}>
+                              <Button size="sm" variant="ghost" title="View Workspace">
+                                <Eye className="mr-1 h-3.5 w-3.5" />
                                 View
                               </Button>
                             </Link>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-      </div>
-
-      {/* CREATE CLASS TYPE MODAL */}
-      {showTypeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="mb-4 text-xl font-bold text-stone-900">Create New Class Type</h2>
-            <form onSubmit={handleCreateClassType} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Class Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={newTypeName}
-                  onChange={(e) => setNewTypeName(e.target.value)}
-                  placeholder="e.g. Traditional Hatha Yoga"
-                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Description</label>
-                <textarea
-                  rows={2}
-                  value={newTypeDescription}
-                  onChange={(e) => setNewTypeDescription(e.target.value)}
-                  placeholder="Overview of asanas, pranayama, and session flow"
-                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Category *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newTypeCategory}
-                    onChange={(e) => setNewTypeCategory(e.target.value)}
-                    placeholder="e.g. Hatha, Vinyasa, Yin"
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Level *</label>
-                  <select
-                    value={newTypeLevel}
-                    onChange={(e) => setNewTypeLevel(e.target.value as ClassLevelType)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="ALL_LEVELS">All Levels</option>
-                    <option value="BEGINNER">Beginner</option>
-                    <option value="INTERMEDIATE">Intermediate</option>
-                    <option value="ADVANCED">Advanced</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Duration (Minutes) *
-                  </label>
-                  <input
-                    type="number"
-                    min={15}
-                    max={360}
-                    required
-                    value={newTypeDuration}
-                    onChange={(e) => setNewTypeDuration(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Default Capacity (Mats) *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={newTypeCapacity}
-                    onChange={(e) => setNewTypeCapacity(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Class Delivery Mode *
-                  </label>
-                  <select
-                    value={newTypeDeliveryMode}
-                    onChange={(e) => setNewTypeDeliveryMode(e.target.value as 'OFFLINE' | 'ONLINE' | 'HYBRID')}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="OFFLINE">Offline (Studio Check-In/Out)</option>
-                    <option value="ONLINE">Online (Live Video Classroom)</option>
-                    <option value="HYBRID">Hybrid (Student Chooses Online or Studio)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Drop-In Price (₹ Optional)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="1"
-                    value={newTypeDropInPrice}
-                    onChange={(e) => setNewTypeDropInPrice(e.target.value)}
-                    placeholder="e.g. 500 (or blank for plan-only)"
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="mt-6 flex justify-end gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowTypeModal(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">Create Class Type</Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* CREATE BATCH MODAL */}
-      {showBatchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="mb-4 text-xl font-bold text-stone-900">Create New Class Batch</h2>
-            {(branches.length === 0 || rooms.length === 0) && (
-              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span>
-                  {branches.length === 0
-                    ? 'No branches exist yet for this studio.'
-                    : 'No practice rooms (shalas) exist yet.'}{' '}
-                  Create Branches and Rooms in Studio Settings first.
-                </span>
-                <Link href="/settings" className="font-semibold text-emerald-700 hover:underline shrink-0">
-                  Open Studio Settings →
-                </Link>
-              </div>
-            )}
-            <form onSubmit={handleCreateBatch} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Batch Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={newBatchName}
-                  onChange={(e) => setNewBatchName(e.target.value)}
-                  placeholder="e.g. Morning Sunrise Vinyasa - Batch A"
-                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Class Type *</label>
-                  <select
-                    required
-                    value={newBatchClassTypeId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setNewBatchClassTypeId(id);
-                      const matched = classTypes.find((ct) => ct.id === id);
-                      if (matched) {
-                        if (matched.deliveryMode) setNewBatchDeliveryMode(matched.deliveryMode);
-                        if (matched.dropInPrice != null) setNewBatchDropInPrice(String(matched.dropInPrice));
-                      }
-                    }}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="">Select Class Type</option>
-                    {classTypes.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({t.category})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-medium text-stone-700">Branch *</label>
-                    <Link href="/settings" className="text-[11px] text-emerald-700 hover:underline">
-                      + Add Branch
-                    </Link>
-                  </div>
-                  <select
-                    required
-                    value={newBatchBranchId}
-                    onChange={(e) => setNewBatchBranchId(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="">Select Branch</option>
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-medium text-stone-700">Room *</label>
-                    <Link href="/settings" className="text-[11px] text-emerald-700 hover:underline">
-                      + Add Room
-                    </Link>
-                  </div>
-                  <select
-                    required
-                    value={newBatchRoomId}
-                    onChange={(e) => setNewBatchRoomId(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="">Select Room</option>
-                    {rooms
-                      .filter((r) => !newBatchBranchId || r.branchId === newBatchBranchId)
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name} (Max: {r.maxMatCapacity})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-medium text-stone-700">Instructor *</label>
-                    <Link href="/teachers" className="text-[11px] text-emerald-700 hover:underline">
-                      + Add Teacher Profile
-                    </Link>
-                  </div>
-                  <select
-                    required
-                    value={newBatchInstructorId}
-                    onChange={(e) => setNewBatchInstructorId(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="">Select Instructor</option>
-                    {instructors.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.fullName} ({i.role})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Schedule Days */}
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">
-                  Recurring Days of Week *
-                </label>
-                <div className="flex gap-2">
-                  {DAYS_OF_WEEK.map((d) => {
-                    const isSelected = newBatchDays.includes(d.val);
-                    return (
-                      <button
-                        type="button"
-                        key={d.val}
-                        onClick={() => toggleDay(d.val)}
-                        className={`flex-1 rounded py-1.5 text-xs font-semibold border transition-colors ${
-                          isSelected
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-stone-100'
-                        }`}
-                      >
-                        {d.label}
-                      </button>
+                            {canManage && batch.status !== 'ARCHIVED' && (
+                              <>
+                                <Link href={`/classes/batches/${batch.id}/edit`}>
+                                  <Button size="sm" variant="ghost" title="Edit Batch">
+                                    <Pencil className="mr-1 h-3.5 w-3.5" />
+                                    Edit
+                                  </Button>
+                                </Link>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  title="Archive Batch"
+                                  onClick={() => setArchiveTarget(batch)}
+                                  className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                                >
+                                  <Archive className="mr-1 h-3.5 w-3.5" />
+                                  Archive
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })}
-                </div>
-              </div>
+                </tbody>
+              </table>
+            </div>
+          </Card>
 
-              {/* Timing */}
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Start Time *</label>
-                  <input
-                    type="time"
-                    required
-                    value={newBatchStartTime}
-                    onChange={(e) => setNewBatchStartTime(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">End Time *</label>
-                  <input
-                    type="time"
-                    required
-                    value={newBatchEndTime}
-                    onChange={(e) => setNewBatchEndTime(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
+          {/* Mobile Responsive Compact Card List */}
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {batches.map((batch) => {
+              const pricing = formatPricingSummary(batch);
+              return (
+                <Card key={batch.id}>
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/classes/batches/${batch.id}`}
+                          className="font-semibold text-stone-900 hover:text-emerald-700 dark:text-stone-100 block truncate"
+                        >
+                          {batch.name}
+                        </Link>
+                        <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                          {batch.branchName || 'Unknown branch'} · {formatDateShort(batch.startDate)} –{' '}
+                          {formatDateShort(batch.endDate)}
+                        </p>
+                      </div>
+                      <Badge variant={STATUS_BADGE_VARIANT[batch.status] ?? 'default'}>
+                        {STATUS_LABELS[batch.status] ?? batch.status}
+                      </Badge>
+                    </div>
 
-              {/* Dates & Capacity */}
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Start Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={newBatchStartDate}
-                    onChange={(e) => setNewBatchStartDate(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    End Date (Optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={newBatchEndDate}
-                    onChange={(e) => setNewBatchEndDate(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Batch Capacity *
-                    {selectedRoom && (
-                      <span className="text-stone-400"> (Max {selectedRoom.maxMatCapacity})</span>
-                    )}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={selectedRoom?.maxMatCapacity || 100}
-                    required
-                    value={newBatchCapacity}
-                    onChange={(e) => setNewBatchCapacity(Number(e.target.value))}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                          CATEGORY_BADGE_CLASSES[batch.category]
+                        }`}
+                      >
+                        {formatBatchCategory(batch)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                          MODE_BADGE_CLASSES[batch.deliveryMode]
+                        }`}
+                      >
+                        {MODE_LABELS[batch.deliveryMode] ?? batch.deliveryMode}
+                      </span>
+                      {batch.batchModelVersion === 1 && (
+                        <Badge variant="outline">Legacy</Badge>
+                      )}
+                    </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Delivery Mode *
-                  </label>
-                  <select
-                    value={newBatchDeliveryMode}
-                    onChange={(e) => setNewBatchDeliveryMode(e.target.value as 'OFFLINE' | 'ONLINE' | 'HYBRID')}
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="OFFLINE">Offline (Studio)</option>
-                    <option value="ONLINE">Online (Live Video)</option>
-                    <option value="HYBRID">Hybrid (Both)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">
-                    Drop-In Price (₹ Optional)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="1"
-                    value={newBatchDropInPrice}
-                    onChange={(e) => setNewBatchDropInPrice(e.target.value)}
-                    placeholder="e.g. 500"
-                    className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                {newBatchDeliveryMode !== 'OFFLINE' && (
-                  <p className="text-sm text-emerald-700">A private video room is created automatically for each online class. Students join from their class pass.</p>
-                )}
-              </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs border-t border-stone-100 pt-2.5 dark:border-stone-800">
+                      <div>
+                        <span className="text-stone-400 block">Teacher</span>
+                        <span className="font-medium text-stone-800 dark:text-stone-200">
+                          {batch.instructorName || 'Unassigned'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-stone-400 block">Pricing</span>
+                        <span className="font-medium text-stone-800 dark:text-stone-200">
+                          {pricing ? `${pricing.primary} (${pricing.secondary})` : 'Not set'}
+                        </span>
+                      </div>
+                    </div>
 
-              <div className="mt-6 flex justify-end gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowBatchModal(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit">Create Batch & Schedule</Button>
-              </div>
-            </form>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Link href={`/classes/batches/${batch.id}`} className="flex-1">
+                        <Button size="sm" variant="primary" className="w-full">
+                          View
+                        </Button>
+                      </Link>
+                      {canManage && batch.status !== 'ARCHIVED' && (
+                        <>
+                          <Link href={`/classes/batches/${batch.id}/edit`}>
+                            <Button size="sm" variant="outline">
+                              Edit
+                            </Button>
+                          </Link>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => setArchiveTarget(batch)}
+                          >
+                            Archive
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
-        </div>
+        </>
       )}
 
-      {/* ASSIGN / CHANGE BATCH TEACHER MODAL */}
-      {assignTeacherBatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="mb-1 text-lg font-bold text-stone-900">
-              Change teacher: {assignTeacherBatch.name}
+      {/* Archive Confirmation Dialog */}
+      {archiveTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Archive Batch"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-xl border border-stone-200 bg-white p-6 shadow-xl dark:border-stone-800 dark:bg-stone-950 space-y-4">
+            <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">
+              Archive Batch?
             </h2>
-            <p className="mb-4 text-xs text-stone-500">
-              Current teacher: {assignTeacherBatch.instructorName}. {assignTeacherBatch.daysOfWeek.map((d) => DAYS_OF_WEEK[d]?.label).join(', ')} · {assignTeacherBatch.startTime}–{assignTeacherBatch.endTime}. Future classes will use the new teacher.
+            <p className="text-sm text-stone-600 dark:text-stone-400">
+              Archiving <strong>{archiveTarget.name}</strong> marks it as no longer operational, cancels future scheduled sessions, and preserves all historical pricing packages and session records.
             </p>
-            <form onSubmit={handleAssignBatchTeacher} className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-medium text-stone-700">Select Teacher *</label>
-                  <Link href="/teachers" className="text-[11px] font-semibold text-emerald-700 hover:underline">
-                    + Add New Teacher
-                  </Link>
-                </div>
-                <select
-                  required
-                  value={assignTeacherId}
-                  onChange={(e) => setAssignTeacherId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                >
-                  {instructors.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.displayName || i.fullName} ({i.role})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {assignTeacherError && (
-                <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                  {assignTeacherError}
-                </p>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setAssignTeacherBatch(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" size="sm" disabled={assigningTeacher || !assignTeacherId || assignTeacherId === assignTeacherBatch.instructorId}>
-                  {assigningTeacher ? 'Saving...' : 'Save teacher change'}
-                </Button>
-              </div>
-            </form>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                variant="outline"
+                onClick={() => setArchiveTarget(null)}
+                disabled={archiving}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={handleConfirmArchive}
+                disabled={archiving}
+              >
+                {archiving ? 'Archiving…' : 'Confirm Archive'}
+              </Button>
+            </div>
           </div>
         </div>
       )}
