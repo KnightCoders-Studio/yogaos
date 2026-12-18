@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeTimeline,importAsanaTimeline,getAsanaTimelineBlocks,timelineGroupMembers,moveAsanaGroup,instantiateActivityTimeline,extractTimelineRange,serializeTimeline,deserializeTimeline,recordTimelineEdit,undoTimelineEdit,redoTimelineEdit} from '../dist/index.js';
+import {normalizeTimeline,evaluateTimelineAt,importAsanaTimeline,getAsanaTimelineBlocks,timelineGroupMembers,moveAsanaGroup,instantiateActivityTimeline,extractTimelineRange,serializeTimeline,deserializeTimeline,recordTimelineEdit,undoTimelineEdit,redoTimelineEdit} from '../dist/index.js';
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const ids=(start=100)=>{let n=start;return()=>uuid(n++)};
 const blank=()=>normalizeTimeline({schemaVersion:2,canvas:{width:1920,height:1080},groups:[],items:[],totalDurationMs:0});
@@ -41,4 +41,20 @@ test('parent hierarchy survives reload, duplication and Save As Asana range extr
  const range=extractTimelineRange(doc,8000,14000,ids(800));const [block]=getAsanaTimelineBlocks(range);assert.equal(block.startMs,0);assert.equal(block.memberIds.length,4);
  assert.ok(range.groups.filter(g=>g.parentGroupId).every(g=>range.groups.some(parent=>parent.id===g.parentGroupId)));
  assert.throws(()=>importAsanaTimeline(blank(),{id:uuid(50),title:'Empty',timeline:blank()},0,ids()),/no timeline items/);
+});
+test('a 30-second video fragment keeps its exact duration and source position after saving again',()=>{
+ const video=normalizeTimeline({schemaVersion:2,groups:[],items:[
+  {id:uuid(900),track:'visuals',type:'VISUAL',startMs:0,durationMs:60000,config:{title:'Class video',mediaAssetId:uuid(901),mediaType:'VIDEO'}}
+ ],totalDurationMs:0});
+ const clip=extractTimelineRange(video,10000,40000,ids(910));
+ assert.equal(clip.totalDurationMs,30000);
+ assert.equal(clip.items[0].durationMs,30000);
+ assert.equal(clip.items[0].config.sourceStartMs,10000);
+ const restored=deserializeTimeline(serializeTimeline(clip));
+ assert.equal(restored.items[0].config.sourceStartMs,10000);
+ assert.equal(evaluateTimelineAt(restored,29999).activeVisuals.length,1);
+ assert.equal(evaluateTimelineAt(restored,30000).activeVisuals.length,0);
+ const shorter=extractTimelineRange(restored,5000,15000,ids(920));
+ assert.equal(shorter.totalDurationMs,10000);
+ assert.equal(shorter.items[0].config.sourceStartMs,15000);
 });

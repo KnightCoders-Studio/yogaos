@@ -83,15 +83,15 @@ export function TimelineWorkspace({ library, preview, timeline, inspector }: {
 
   return <div className="min-w-0">
     <div className="overflow-x-auto">
-      <div ref={container} className="grid min-w-[980px] items-start" style={{ gridTemplateColumns: `${layout.libraryOpen ? layout.libraryWidth : 0}px ${layout.libraryOpen ? 8 : 0}px minmax(420px, 1fr) ${layout.inspectorOpen ? 8 : 0}px ${layout.inspectorOpen ? layout.inspectorWidth : 0}px` }}>
+      <div ref={container} className="grid min-w-0 grid-cols-1 items-start gap-3 xl:min-w-[980px] xl:gap-0 xl:[grid-template-columns:var(--workspace-columns)]" style={{ '--workspace-columns': `${layout.libraryOpen ? layout.libraryWidth : 0}px ${layout.libraryOpen ? 8 : 0}px minmax(420px, 1fr) ${layout.inspectorOpen ? 8 : 0}px ${layout.inspectorOpen ? layout.inspectorWidth : 0}px` } as React.CSSProperties}>
         <div className="min-w-0 overflow-auto" hidden={!layout.libraryOpen}>{library}</div>
-        {layout.libraryOpen && <div role="separator" aria-label="Resize library" aria-orientation="vertical" onPointerDown={resize('library')} className="h-full min-h-[500px] cursor-col-resize touch-none bg-stone-200 hover:bg-emerald-500" />}
+        {layout.libraryOpen && <div role="separator" aria-label="Resize library" aria-orientation="vertical" onPointerDown={resize('library')} className="hidden h-full min-h-[500px] cursor-col-resize touch-none bg-stone-200 hover:bg-emerald-500 xl:block" />}
         <div className="min-w-0" style={{ display: 'grid', gridTemplateRows: `${layout.previewOpen ? layout.previewHeight : 0}px ${layout.previewOpen ? 8 : 0}px auto` }}>
           <div className="min-h-0 overflow-auto" hidden={!layout.previewOpen}>{preview}</div>
           {layout.previewOpen && <div role="separator" aria-label="Resize preview" aria-orientation="horizontal" onPointerDown={resize('preview')} className="cursor-row-resize touch-none bg-stone-200 hover:bg-emerald-500" />}
           <div className="min-w-0">{timeline}</div>
         </div>
-        {layout.inspectorOpen && <div role="separator" aria-label="Resize tools" aria-orientation="vertical" onPointerDown={resize('inspector')} className="h-full min-h-[500px] cursor-col-resize touch-none bg-stone-200 hover:bg-emerald-500" />}
+        {layout.inspectorOpen && <div role="separator" aria-label="Resize tools" aria-orientation="vertical" onPointerDown={resize('inspector')} className="hidden h-full min-h-[500px] cursor-col-resize touch-none bg-stone-200 hover:bg-emerald-500 xl:block" />}
         <div className="min-w-0 overflow-auto" hidden={!layout.inspectorOpen}>{inspector}</div>
       </div>
     </div>

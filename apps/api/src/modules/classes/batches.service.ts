@@ -238,6 +238,23 @@ export class BatchesService {
       throw new BadRequestException('Assigned instructor is not an active member of this organization.');
     }
 
+    if (data.defaultSequenceVersionId) {
+      const version = await prisma.sequenceVersion.findFirst({
+        where: {
+          id: data.defaultSequenceVersionId,
+          tenantId,
+          status: 'PUBLISHED',
+          publishedAt: { not: null },
+          builderVersion: 2,
+          sequence: { tenantId, deletedAt: null, builderVersion: 2 },
+        },
+        select: { id: true },
+      });
+      if (!version) {
+        throw new BadRequestException('Choose a published V2 sequence version in this organization');
+      }
+    }
+
     const organization = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true } });
     const teacherSlot = {
         instructorId: data.instructorId,
@@ -265,6 +282,7 @@ export class BatchesService {
           branchId: data.branchId,
           roomId: data.roomId,
           instructorId: data.instructorId,
+          defaultSequenceVersionId: data.defaultSequenceVersionId ?? null,
           name: data.name,
           description: data.description ?? null,
           scheduleType: (data.scheduleType as BatchScheduleType) || 'RECURRING_WEEKLY',

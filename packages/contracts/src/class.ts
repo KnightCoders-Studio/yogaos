@@ -86,6 +86,7 @@ export const CreateBatchSchema = z.object({
   deliveryMode: DeliveryModeEnum.default('OFFLINE'),
   dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
   meetingUrl: z.string().max(1000).optional().nullable(),
+  defaultSequenceVersionId: z.string().uuid().optional().nullable(),
   startDate: z.string().datetime(), // ISO string
   endDate: z.string().datetime().optional().nullable(),
   capacity: z.number().int().min(1, 'Capacity must be at least 1'),
