@@ -158,7 +158,27 @@ import type {
   CreateElementTemplateInput,
   ElementTemplateListQuery,
   UpdateElementTemplateInput,
+  TimelineDocumentV2,
 } from '@yogaos/timeline-engine';
+
+export type AssignedBatchSequence = {
+  batchId: string;
+  batchName: string;
+  status: 'ACTIVE' | 'PAUSED';
+  classTypeName: string;
+  branchName: string;
+  daysOfWeek: number[];
+  startTime: string;
+  endTime: string;
+  deliveryMode: 'OFFLINE' | 'ONLINE' | 'HYBRID';
+  sequence: {
+    versionId: string;
+    title: string;
+    versionNumber: number;
+    durationSeconds: number;
+    timeline: TimelineDocumentV2;
+  } | null;
+};
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -781,6 +801,10 @@ export class ApiClient {
 
   async getBatch(id: string): Promise<BatchDetails> {
     return this.request<BatchDetails>(`/classes/batches/${id}`);
+  }
+
+  async getMyAssignedSequences(): Promise<AssignedBatchSequence[]> {
+    return this.request<AssignedBatchSequence[]>('/classes/batches/my-sequences');
   }
 
   async assignBatchDefaultSequence(batchId: string, sequenceVersionId: string): Promise<BatchDetails> {

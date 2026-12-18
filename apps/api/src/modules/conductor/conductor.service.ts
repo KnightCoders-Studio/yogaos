@@ -115,6 +115,9 @@ export class ConductorService {
     if (userRole === UserRole.INSTRUCTOR && sessionInstance.instructorId !== userId) {
       throw new ForbiddenException('Instructors can only launch their own assigned class sessions.');
     }
+    if (userRole === UserRole.INSTRUCTOR && sequenceVersionId && sequenceVersionId !== sessionInstance.attachedSequenceVersionId) {
+      throw new ForbiddenException('Instructors can only conduct the sequence attached to their class.');
+    }
 
     // 3. Check if ConductorSession already exists
     const existingConductorSession = await prisma.conductorSession.findUnique({

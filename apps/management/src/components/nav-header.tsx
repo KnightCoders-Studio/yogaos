@@ -48,10 +48,10 @@ const operations = [
 ] as const;
 const teaching = [
   ['Instructor dashboard', '/instructor', LayoutDashboard],
+  ['Assigned sequences', '/instructor/sequences', Layers],
   ['Assigned courses', '/teaching', GraduationCap],
   ['Schedule', '/classes/schedule', Calendar],
   ['Asana Library', '/asana-library', BookOpen],
-  ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
   ['Class history', '/conductor/history', ClipboardCheck],
 ] as const;
@@ -62,8 +62,8 @@ const operationSections = [
   { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/settings'] },
 ] as const;
 const teachingSections = [
-  { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/teaching', '/classes/schedule', '/conductor/history'] },
-  { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences-v2', '/media-library'] },
+  { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/instructor/sequences', '/teaching', '/classes/schedule', '/conductor/history'] },
+  { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/media-library'] },
 ] as const;
 export function NavHeader() {
   const { user, activeRole, activeTenantId, memberships, switchTenant, logout, isLoading } = useAuth();

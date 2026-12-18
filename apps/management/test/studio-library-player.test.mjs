@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {calculatePreviewScale} from '../src/lib/preview-scale.ts';
 import {loadStudioComposition} from '../src/lib/studio-library-composition.ts';
-import {createStudioPlayerState,formatPlayerTime,getAdjacentAsanaStart,getMasterVolume,PLAYBACK_RATES,shouldAutoHidePlayerControls,shouldClosePlayerOnEscape,studioPlayerReducer} from '../src/lib/studio-player-state.ts';
+import {createStudioPlayerState,formatPlayerTime,getAdjacentAsanaStart,getAdjacentClipStart,getMasterVolume,PLAYBACK_RATES,shouldAutoHidePlayerControls,shouldClosePlayerOnEscape,studioPlayerReducer} from '../src/lib/studio-player-state.ts';
 
 const tick=(state,elapsedMs,playbackRate=1,durationMs=10000)=>studioPlayerReducer(state,{type:'TICK',elapsedMs,playbackRate,durationMs});
 const document=(width,height)=>({schemaVersion:2,canvas:{width,height},groups:[],items:[],totalDurationMs:0});
@@ -70,6 +70,17 @@ test('Asana navigation jumps to adjacent Asana starts and clamps to class bounda
  assert.equal(getAdjacentAsanaStart(blocks,0,-1,5000),0);
  assert.equal(getAdjacentAsanaStart([],1200,-1,5000),0);
  assert.equal(getAdjacentAsanaStart([],1200,1,5000),5000);
+});
+
+test('Skip moves through each saved visual clip and stops at the timeline end',()=>{
+ const clips=[{startMs:20000,durationMs:10000},{startMs:0,durationMs:10000},{startMs:10000,durationMs:10000}];
+ assert.equal(getAdjacentClipStart(clips,0,1,30000),10000);
+ assert.equal(getAdjacentClipStart(clips,10000,1,30000),20000);
+ assert.equal(getAdjacentClipStart(clips,20000,1,30000),30000);
+ assert.equal(getAdjacentClipStart(clips,15000,-1,30000),10000);
+ assert.equal(getAdjacentClipStart(clips,10000,-1,30000),0);
+ assert.equal(getAdjacentClipStart(clips,0,-1,30000),0);
+ assert.equal(getAdjacentClipStart([{startMs:0,durationMs:10000}],0,1,60000),10000);
 });
 
 test('Sequence and Asana players load their saved timeline and status',()=>{

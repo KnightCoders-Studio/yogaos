@@ -2,16 +2,19 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
-import { getApiClient } from '@yogaos/api-client';
+import { getApiClient, type AssignedBatchSequence } from '@yogaos/api-client';
 import type { InstructorHubResponse, MyInstructorPayrollResponse } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
 import { Calendar, Clock, Play, Users, Award, CheckCircle2, Wallet, Video } from 'lucide-react';
+import { StudioLibraryPlayer } from '../../components/studio-library-player';
 
 export default function InstructorHubPage() {
   const { user, activeTenantId, token } = useAuth();
   const [hub, setHub] = useState<InstructorHubResponse | null>(null);
   const [payroll, setPayroll] = useState<MyInstructorPayrollResponse | null>(null);
+  const [assignedFlows, setAssignedFlows] = useState<AssignedBatchSequence[]>([]);
+  const [playingFlow, setPlayingFlow] = useState<AssignedBatchSequence['sequence']>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,12 +34,14 @@ export default function InstructorHubPage() {
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      const [data, myPay] = await Promise.all([
+      const [data, myPay, flows] = await Promise.all([
         client.getInstructorHub(),
         client.getMyInstructorPayroll().catch(() => null),
+        client.getMyAssignedSequences().catch(() => [] as AssignedBatchSequence[]),
       ]);
       setHub(data);
       setPayroll(myPay);
+      setAssignedFlows(flows);
       setDisplayName(data.profile?.displayName || user?.fullName || '');
       setBio(data.profile?.bio || '');
       setCertificationsText((data.profile?.certifications || []).join(', '));
@@ -103,8 +108,8 @@ export default function InstructorHubPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/sequences-v2">
-            <Button variant="outline" size="sm">My Sequences</Button>
+          <Link href="/instructor/sequences">
+            <Button variant="outline" size="sm">Assigned Sequences</Button>
           </Link>
           <Link href="/conductor/history">
             <Button variant="outline" size="sm">Conductor History</Button>
@@ -161,7 +166,7 @@ export default function InstructorHubPage() {
             <CardHeader>
               <CardTitle className="text-lg">My Upcoming Classes</CardTitle>
               <CardDescription className="text-xs">
-                Review student rosters (with injury notes) or launch the Automated Class Conductor.
+                Review student rosters and play the published flow assigned to your batch.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -203,12 +208,7 @@ export default function InstructorHubPage() {
                             Roster
                           </Button>
                         </Link>
-                        <Link href={`/conductor/${s.id}`}>
-                          <Button variant="outline" size="sm" className="h-8 text-xs">
-                            <Play className="h-3.5 w-3.5 mr-1" />
-                            Conductor
-                          </Button>
-                        </Link>
+                        {assignedFlows.find(flow => flow.batchId === s.batchId)?.sequence && <button type="button" onClick={() => setPlayingFlow(assignedFlows.find(flow => flow.batchId === s.batchId)!.sequence)} className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800"><Play size={14} fill="currentColor"/>Play flow</button>}
                       </div>
                     </div>
                   ))}
@@ -345,6 +345,7 @@ export default function InstructorHubPage() {
           </Card>
         </div>
       </div>
+      {playingFlow && <StudioLibraryPlayer key={playingFlow.versionId} assigned={playingFlow} onClose={() => setPlayingFlow(null)}/>}
     </div>
   );
 }

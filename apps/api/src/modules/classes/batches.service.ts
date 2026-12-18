@@ -30,6 +30,62 @@ export class BatchesService {
     private readonly audit: AuditService
   ) {}
 
+  async getMyAssignedSequences(tenantId: string, instructorId: string, branchScope?: BranchScopeContext) {
+    const batches = await prisma.classBatch.findMany({
+      where: {
+        tenantId,
+        instructorId,
+        deletedAt: null,
+        status: { in: ['ACTIVE', 'PAUSED'] },
+        ...applyBranchFilter('branchId', undefined, branchScope),
+      },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        daysOfWeek: true,
+        startTime: true,
+        endTime: true,
+        deliveryMode: true,
+        classType: { select: { name: true } },
+        branch: { select: { name: true } },
+        defaultSequenceVersion: {
+          select: {
+            id: true,
+            status: true,
+            versionNumber: true,
+            totalEstimatedDurationSecs: true,
+            timelineSnapshot: true,
+            sequence: { select: { title: true, deletedAt: true } },
+          },
+        },
+      },
+      orderBy: [{ startTime: 'asc' }, { name: 'asc' }],
+    });
+
+    return batches.map(batch => {
+      const version = batch.defaultSequenceVersion;
+      return {
+        batchId: batch.id,
+        batchName: batch.name,
+        status: batch.status,
+        classTypeName: batch.classType.name,
+        branchName: batch.branch.name,
+        daysOfWeek: batch.daysOfWeek,
+        startTime: batch.startTime,
+        endTime: batch.endTime,
+        deliveryMode: batch.deliveryMode,
+        sequence: version && version.status === 'PUBLISHED' && !version.sequence.deletedAt && version.timelineSnapshot ? {
+          versionId: version.id,
+          title: version.sequence.title,
+          versionNumber: version.versionNumber,
+          durationSeconds: version.totalEstimatedDurationSecs,
+          timeline: version.timelineSnapshot,
+        } : null,
+      };
+    });
+  }
+
   async getBatches(
     tenantId: string,
     query: BatchListQuery = { page: 1, limit: 50 },
@@ -115,7 +171,8 @@ export class BatchesService {
   async getBatch(
     tenantId: string,
     id: string,
-    branchScope?: BranchScopeContext
+    branchScope?: BranchScopeContext,
+    allowedInstructorId?: string,
   ): Promise<BatchDetails> {
     const b = await prisma.classBatch.findUnique({
       where: { id },
@@ -129,7 +186,7 @@ export class BatchesService {
       },
     });
 
-    if (!b || b.tenantId !== tenantId || b.deletedAt) {
+    if (!b || b.tenantId !== tenantId || b.deletedAt || (allowedInstructorId && b.instructorId !== allowedInstructorId)) {
       throw new NotFoundException('Batch not found');
     }
 

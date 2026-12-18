@@ -21,7 +21,6 @@ const teachingRoutes = [
   '/bookings/roster',
   '/conductor',
   '/live',
-  '/sequences',
   '/asana-library',
   '/media-library',
 ];

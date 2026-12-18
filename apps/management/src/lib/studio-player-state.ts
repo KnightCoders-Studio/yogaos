@@ -107,6 +107,33 @@ export function getAdjacentAsanaStart(
     : durationMs;
 }
 
+export function getAdjacentClipStart(
+  clips: readonly { startMs: number; durationMs: number }[],
+  positionMs: number,
+  direction: -1 | 1,
+  durationMs: number,
+): number {
+  const starts = [...new Set(clips
+    .filter(clip => clip.durationMs > 0 && clip.startMs >= 0 && clip.startMs < durationMs)
+    .map(clip => clip.startMs))].sort((a, b) => a - b);
+
+  if (direction > 0) {
+    const nextStart = starts.find(start => start > positionMs);
+    if (nextStart !== undefined) return nextStart;
+    const activeEnds = clips
+      .filter(clip => positionMs >= clip.startMs && positionMs < clip.startMs + clip.durationMs)
+      .map(clip => clip.startMs + clip.durationMs);
+    return activeEnds.length ? clamp(Math.max(...activeEnds), 0, durationMs) : durationMs;
+  }
+
+  // A back click while partway through a clip restarts it; a click at its
+  // start moves to the preceding clip.
+  const currentStart = starts.filter(start => start < positionMs).at(-1);
+  if (currentStart === undefined) return 0;
+  if (positionMs - currentStart > 1000) return currentStart;
+  return starts.filter(start => start < currentStart).at(-1) ?? 0;
+}
+
 export function shouldAutoHidePlayerControls(state: {
   isPlaying: boolean;
   scrubbing: boolean;

@@ -43,15 +43,30 @@ export class BatchesController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = BatchListQuerySchema.parse(query);
+    const teaching = user.activeRole === 'INSTRUCTOR' || user.activeRole === 'THERAPIST';
     const result = await this.batchesService.getBatches(
       user.activeTenantId,
-      validated,
-      extractUserBranchScope(user)
+      teaching ? { ...validated, instructorId: user.id } : validated,
+      extractUserBranchScope(user),
     );
     return {
       success: true,
       data: result,
       timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get('my-sequences')
+  @RequireRoles('INSTRUCTOR', 'THERAPIST')
+  async mySequences(@CurrentUser() user: AuthenticatedUser) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    return {
+      success: true,
+      data: await this.batchesService.getMyAssignedSequences(
+        user.activeTenantId,
+        user.id,
+        extractUserBranchScope(user),
+      ),
     };
   }
 
@@ -66,7 +81,8 @@ export class BatchesController {
     const batch = await this.batchesService.getBatch(
       user.activeTenantId,
       id,
-      extractUserBranchScope(user)
+      extractUserBranchScope(user),
+      user.activeRole === 'INSTRUCTOR' || user.activeRole === 'THERAPIST' ? user.id : undefined,
     );
     return {
       success: true,
