@@ -4,6 +4,8 @@ import {
   ForbiddenException,
   ConflictException,
   BadRequestException,
+  BadGatewayException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { prisma, LeadStatus, LeadSource, StudentStatus } from '@yogaos/database';
 import {
@@ -12,6 +14,9 @@ import {
   ConvertLeadRequest,
   LeadListQuery,
   LeadDetails,
+  LeadActivity,
+  SendLeadEmailRequest,
+  LogLeadCallRequest,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import {
@@ -23,6 +28,109 @@ import {
 @Injectable()
 export class LeadsService {
   constructor(private readonly audit: AuditService) {}
+
+  async getActivities(tenantId: string, leadId: string, branchScope?: BranchScopeContext): Promise<LeadActivity[]> {
+    await this.getLead(tenantId, leadId, branchScope);
+    const events = await prisma.auditLog.findMany({
+      where: { tenantId, resourceType: 'Lead', resourceId: leadId },
+      include: { user: { select: { fullName: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return events.map((event) => ({
+      id: event.id,
+      action: event.action,
+      actorName: event.user?.fullName ?? null,
+      details: event.details && typeof event.details === 'object' && !Array.isArray(event.details)
+        ? event.details as Record<string, unknown> : null,
+      createdAt: event.createdAt.toISOString(),
+    }));
+  }
+
+  async sendEmail(
+    tenantId: string,
+    leadId: string,
+    data: SendLeadEmailRequest,
+    callerUserId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<{ message: string; providerId: string }> {
+    const lead = await this.getLead(tenantId, leadId, branchScope);
+    if (!lead.email) throw new BadRequestException('Add an email address to this lead before sending');
+    const apiKey = process.env.BREVO_API_KEY;
+    const from = process.env.LEADS_EMAIL_FROM;
+    if (!apiKey || !from) {
+      throw new ServiceUnavailableException('Lead email is not configured. Set BREVO_API_KEY and LEADS_EMAIL_FROM on the API server.');
+    }
+
+    const organization = await prisma.organization.findUnique({ where: { id: tenantId }, select: { name: true } });
+    const studioName = organization?.name ?? 'Yoga Studio';
+    const subject = data.subject ?? `Your yoga enquiry at ${studioName}`;
+    const text = data.text ?? `Namaste ${lead.fullName},\n\nThank you for your interest in ${lead.interestedProgram || 'our yoga classes'} at ${studioName}. We would be happy to help you choose a suitable class and answer your questions. Please reply to this email and our team will get back to you.\n\nWarm regards,\n${studioName}`;
+    let response: Response;
+    try {
+      response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': apiKey,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { email: from, name: studioName },
+          to: [{ email: lead.email, name: lead.fullName }],
+          subject,
+          textContent: text,
+        }),
+        signal: AbortSignal.timeout(12000),
+      });
+    } catch {
+      throw new BadGatewayException('Email provider could not be reached. Please try again.');
+    }
+    if (!response.ok) {
+      throw new BadGatewayException(`Email provider rejected the message (${response.status}). Check sender domain and provider settings.`);
+    }
+    const result = await response.json() as { messageId?: string };
+    if (!result.messageId) throw new BadGatewayException('Email provider did not confirm the message. Please check provider logs.');
+
+    let statusUpdated = true;
+    if (lead.status === 'NEW') {
+      try {
+        await prisma.lead.update({ where: { id: leadId }, data: { status: 'CONTACTED' } });
+      } catch {
+        statusUpdated = false;
+      }
+    }
+    await this.audit.log({
+      tenantId, branchId: lead.branchId, userId: callerUserId,
+      action: 'LEAD_EMAIL_SENT', resourceType: 'Lead', resourceId: leadId,
+      details: { to: lead.email, subject, providerId: result.messageId },
+    });
+    return {
+      message: statusUpdated
+        ? `Email sent to ${lead.email}`
+        : `Email sent to ${lead.email}, but status could not update. Please change it manually.`,
+      providerId: result.messageId,
+    };
+  }
+
+  async logCall(
+    tenantId: string,
+    leadId: string,
+    data: LogLeadCallRequest,
+    callerUserId: string,
+    branchScope?: BranchScopeContext
+  ): Promise<{ message: string }> {
+    const lead = await this.getLead(tenantId, leadId, branchScope);
+    if (lead.status === 'NEW') {
+      await prisma.lead.update({ where: { id: leadId }, data: { status: 'CONTACTED' } });
+    }
+    await this.audit.log({
+      tenantId, branchId: lead.branchId, userId: callerUserId,
+      action: 'LEAD_CALL_LOGGED', resourceType: 'Lead', resourceId: leadId,
+      details: { note: data.note },
+    });
+    return { message: 'Call added to lead history' };
+  }
 
   async getLeads(
     tenantId: string,
@@ -212,6 +320,12 @@ export class LeadsService {
     }
 
     assertBranchAllowed(lead.branchId, branchScope, false);
+    if (data.status === 'CONVERTED' && lead.status !== 'CONVERTED') {
+      throw new BadRequestException('Use Convert to Student to mark this lead as converted');
+    }
+    if (lead.status === 'CONVERTED' && data.status && data.status !== 'CONVERTED') {
+      throw new BadRequestException('Converted leads cannot move back into the enquiry pipeline');
+    }
     if (data.branchId !== undefined) {
       assertBranchAllowed(data.branchId, branchScope, false);
     }
@@ -243,15 +357,27 @@ export class LeadsService {
       },
     });
 
-    await this.audit.log({
-      tenantId,
-      branchId: updated.branchId,
-      userId: callerUserId,
-      action: 'LEAD_UPDATE',
-      resourceType: 'Lead',
-      resourceId: leadId,
-      details: data,
-    });
+    const changes: Record<string, unknown> = {};
+    if (updated.fullName !== lead.fullName) changes.fullName = updated.fullName;
+    if (updated.phone !== lead.phone) changes.phone = updated.phone;
+    if (updated.email !== lead.email) changes.email = updated.email;
+    if (updated.status !== lead.status) changes.status = updated.status;
+    if (updated.source !== lead.source) changes.source = updated.source;
+    if (updated.interestedProgram !== lead.interestedProgram) changes.interestedProgram = updated.interestedProgram;
+    if (updated.branchId !== lead.branchId) changes.branchId = updated.branchId;
+    if ((updated.followUpDate?.toISOString() ?? null) !== (lead.followUpDate?.toISOString() ?? null)) changes.followUpDate = updated.followUpDate?.toISOString() ?? null;
+    if (updated.notes !== lead.notes) changes.notes = updated.notes;
+    if (Object.keys(changes).length > 0) {
+      await this.audit.log({
+        tenantId,
+        branchId: updated.branchId,
+        userId: callerUserId,
+        action: 'LEAD_UPDATE',
+        resourceType: 'Lead',
+        resourceId: leadId,
+        details: changes,
+      });
+    }
 
     return {
       id: updated.id,

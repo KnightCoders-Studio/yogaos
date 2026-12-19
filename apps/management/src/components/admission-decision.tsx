@@ -15,48 +15,28 @@ type Application = {
   fullName: string;
   checkoutInvoice: { id: string; invoiceNumber: string; status: string; balanceDue: number | string } | null;
 };
-export type PaidInvoice = {
-  id: string;
-  studentId: string;
-  invoiceNumber: string;
-  currency: string;
-  amountPaid: number | string;
-  balanceDue: number | string;
-  academyCourseApplicationId: string | null;
-};
-
 const amount = (rupees: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(rupees);
 
 export function AdmissionDecision({
   application,
-  paidInvoices,
   reload,
+  compact = false,
 }: {
   application: Application;
-  paidInvoices: PaidInvoice[];
   reload: () => Promise<void>;
+  compact?: boolean;
 }) {
   const { memberships, activeTenantId, token } = useAuth();
   const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
   const router = useRouter();
-  const [selection, setSelection] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { id, status, feeMinor, checkoutInvoice } = application;
   const linked = checkoutInvoice?.status === 'VOID' ? null : checkoutInvoice;
   const approved = status === 'APPROVED';
-  const eligible = paidInvoices.filter(
-    (i) =>
-      i.studentId === application.studentId &&
-      i.currency === 'INR' &&
-      Number(i.balanceDue) === 0 &&
-      Math.round(Number(i.amountPaid) * 100) >= feeMinor &&
-      (!i.academyCourseApplicationId || i.academyCourseApplicationId === id) &&
-      (!linked || linked.id === i.id),
-  );
-  const invoiceId = eligible.find((i) => i.id === (linked?.id || selection))?.id;
+  const invoiceId = linked?.status === 'PAID' && Number(linked.balanceDue) === 0 ? linked.id : undefined;
   const canConfirm = feeMinor === 0 || (access.collect && !!invoiceId);
   const path = '/management/admissions/course/' + id;
   useEffect(() => {
@@ -112,8 +92,8 @@ export function AdmissionDecision({
               ) : (
                 <p>
                   {checkoutInvoice
-                    ? 'Invoice voided. Review any replacement with Billing.'
-                    : 'Use a paid invoice or generate the course invoice for the student.'}
+                    ? 'Invoice voided. Generate a replacement training invoice.'
+                    : 'Generate this training application’s invoice for the student.'}
                 </p>
               )}
               {linked && access.invoices && (
@@ -124,32 +104,14 @@ export function AdmissionDecision({
                   {Number(linked.balanceDue) > 0 ? 'Review & collect fees' : 'View paid invoice'}
                 </Link>
               )}
-              {!checkoutInvoice && access.collect && (
+              {(!checkoutInvoice || checkoutInvoice.status === 'VOID') && access.collect && (
                 <button
-                  disabled={busy || !!selection}
+                  disabled={busy}
                   className={buttonStyle}
                   onClick={() => void act('INVOICE')}
                 >
-                  Generate fee invoice
+                  {checkoutInvoice?.status === 'VOID' ? 'Generate replacement invoice' : 'Generate training invoice'}
                 </button>
-              )}
-              {!linked && !!eligible.length && (
-                <label className="block">
-                  Already paid at the studio?
-                  <select
-                    aria-label={'Paid invoice for ' + application.fullName}
-                    className={inputStyle}
-                    value={selection}
-                    onChange={(e) => setSelection(e.target.value)}
-                  >
-                    <option value="">Choose a matching paid invoice</option>
-                    {eligible.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.invoiceNumber} · {amount(Number(i.amountPaid))}
-                      </option>
-                    ))}
-                  </select>
-                </label>
               )}
               <p>
                 {canConfirm
@@ -160,7 +122,7 @@ export function AdmissionDecision({
           )}
         </div>
       )}
-      <label className="block">
+      {!compact && <label className="block">
         Review note (optional)
         <input
           className={inputStyle}
@@ -169,12 +131,14 @@ export function AdmissionDecision({
           disabled={busy}
           onChange={(e) => setNote(e.target.value)}
         />
-      </label>
+      </label>}
       <div className="flex flex-wrap gap-2">
         {approved ? (
           <button className={buttonStyle} disabled={busy || !canConfirm} onClick={() => void act('CONFIRM')}>
             Confirm &amp; enroll
           </button>
+        ) : compact ? (
+          <button className={buttonStyle} disabled={busy} onClick={() => void act('APPROVE')}>Approve application</button>
         ) : (
           [
             ['APPROVE', 'Approve application'],
@@ -191,12 +155,20 @@ export function AdmissionDecision({
             </button>
           ))
         )}
-        {!linked && (
+        {!compact && !linked && (
           <button disabled={busy} className={secondaryStyle} onClick={() => void act('REJECT')}>
             Reject
           </button>
         )}
       </div>
+      {compact && <details className="rounded-lg border border-stone-200 p-3 dark:border-stone-700">
+        <summary className="cursor-pointer font-medium">More review options</summary>
+        <label className="mt-3 block">Review note (optional)<input className={inputStyle} value={note} maxLength={500} disabled={busy} onChange={(e) => setNote(e.target.value)} /></label>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {!approved && <><button type="button" disabled={busy} className={secondaryStyle} onClick={() => void act('REVIEW')}>Mark in review</button><button type="button" disabled={busy} className={secondaryStyle} onClick={() => void act('WAITLIST')}>Waitlist</button></>}
+          {!linked && <button type="button" disabled={busy} className={secondaryStyle} onClick={() => void act('REJECT')}>Reject</button>}
+        </div>
+      </details>}
       {error && (
         <p role="alert" className="text-red-700 dark:text-red-300">
           {error}

@@ -17,6 +17,11 @@ export class InstituteController{
  @Post('inventory/bulk') async inventoryBulk(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.inventoryBulk(u,body));}
  @Get('reports') async reports(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.reports(u));}
  @Get('teaching') async teaching(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.teaching(u));}
+ @Get('academics/workspace') async academicsWorkspace(@CurrentUser() u:AuthenticatedUser,@Query('courseId') courseId?:string){return ok(await this.service.academicsWorkspace(u,courseId));}
+ @Get('academics/training-invoices') async trainingInvoices(@CurrentUser() u:AuthenticatedUser,@Query('courseId') courseId:string,@Query('studentId') studentId:string){return ok(await this.service.trainingInvoices(u,courseId,studentId));}
+ @Post('academics/courses/:courseId/invoices') async createTrainingInvoice(@CurrentUser() u:AuthenticatedUser,@Param('courseId') courseId:string,@Body() body:{studentId?:string}){return ok(await this.service.createTrainingInvoice(u,courseId,String(body?.studentId??'')));}
+ @Get('events/workspace') async eventsWorkspace(@CurrentUser() u:AuthenticatedUser,@Query('programId') programId?:string,@Query('studentId') studentId?:string){return ok(await this.service.eventsWorkspace(u,programId,studentId));}
+ @Post('events/:programId/invoices') async createProgramInvoice(@CurrentUser() u:AuthenticatedUser,@Param('programId') programId:string,@Body() body:{studentId?:string}){return ok(await this.service.createProgramInvoice(u,programId,String(body?.studentId??'')));}
  @Get('yttc/progress') async yttcProgress(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.yttcProgress(u));}
  @Post('yttc/progress/:id/sync') async syncYttcProgress(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string,@Body() body:{replaceExisting?:boolean}){return ok(await this.service.syncYttcProgress(u,id,body?.replaceExisting===true));}
  @Post('teaching/:action') async teach(@CurrentUser() u:AuthenticatedUser,@Param('action') action:string,@Body() body:unknown){return ok(await this.service.teach(u,action,body));}

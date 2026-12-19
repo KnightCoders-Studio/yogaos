@@ -4,11 +4,41 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
-import type { LeadDetails, BranchDetails } from '@yogaos/contracts';
+import { Card, CardContent, Button, Badge } from '@yogaos/ui';
+import type { LeadDetails, BranchDetails, LeadActivity, LeadStatusType } from '@yogaos/contracts';
+
+const STAGES: { value: LeadStatusType; label: string }[] = [
+  { value: 'NEW', label: 'New enquiry' },
+  { value: 'CONTACTED', label: 'Contacted' },
+  { value: 'TRIAL_BOOKED', label: 'Trial booked' },
+  { value: 'CONVERTED', label: 'Converted' },
+  { value: 'LOST', label: 'Lost' },
+];
+
+function activityLabel(event: LeadActivity): string {
+  const details = event.details ?? {};
+  if (event.action === 'LEAD_CREATE') return 'Enquiry created';
+  if (event.action === 'LEAD_EMAIL_SENT') return `Email sent to ${String(details.to ?? 'lead')} · ${String(details.subject ?? '')}`;
+  if (event.action === 'LEAD_CALL_LOGGED') return `Call logged · ${String(details.note ?? '')}`;
+  if (event.action === 'LEAD_CONVERTED') return 'Converted to student';
+  if (event.action === 'LEAD_UPDATE') {
+    const changes: string[] = [];
+    if (details.status) changes.push(`Status: ${String(details.status).replaceAll('_', ' ')}`);
+    if (details.phone) changes.push('Phone updated');
+    if ('email' in details) changes.push('Email updated');
+    if ('followUpDate' in details) changes.push('Follow-up updated');
+    if ('notes' in details) changes.push('Notes updated');
+    if ('fullName' in details) changes.push('Name updated');
+    if ('interestedProgram' in details) changes.push('Program updated');
+    if ('source' in details) changes.push('Source updated');
+    if ('branchId' in details) changes.push('Branch updated');
+    return changes.join(' · ') || 'Lead updated';
+  }
+  return event.action.replaceAll('_', ' ').toLowerCase();
+}
 
 export default function LeadsPipelinePage() {
-  const { activeTenantId, activeRole, token } = useAuth();
+  const { activeTenantId, token } = useAuth();
   const [leads, setLeads] = useState<LeadDetails[]>([]);
   const [branches, setBranches] = useState<BranchDetails[]>([]);
   const [total, setTotal] = useState(0);
@@ -19,6 +49,20 @@ export default function LeadsPipelinePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [selectedLead, setSelectedLead] = useState<LeadDetails | null>(null);
+  const [activities, setActivities] = useState<LeadActivity[]>([]);
+  const [detailPhone, setDetailPhone] = useState('');
+  const [detailEmail, setDetailEmail] = useState('');
+  const [detailStatus, setDetailStatus] = useState<LeadStatusType>('NEW');
+  const [detailFollowUp, setDetailFollowUp] = useState('');
+  const [detailNotes, setDetailNotes] = useState('');
+  const [callNote, setCallNote] = useState('');
+  const [customEmail, setCustomEmail] = useState(false);
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailText, setEmailText] = useState('');
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
 
   // New Lead Modal state
   const [showLeadModal, setShowLeadModal] = useState(false);
@@ -125,6 +169,97 @@ export default function LeadsPipelinePage() {
     }
   };
 
+  const openLead = async (lead: LeadDetails) => {
+    setSelectedLead(lead);
+    setDetailPhone(lead.phone);
+    setDetailEmail(lead.email ?? '');
+    setDetailStatus(lead.status);
+    setDetailFollowUp(lead.followUpDate ? lead.followUpDate.slice(0, 10) : '');
+    setDetailNotes(lead.notes ?? '');
+    setCallNote('');
+    setCustomEmail(false);
+    setEmailSubject('');
+    setEmailText('');
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      setActivities(await client.getLeadActivities(lead.id));
+    } catch (err: any) {
+      setDetailError(err.message || 'Could not load lead history');
+    }
+  };
+
+  const refreshSelectedLead = async (leadId: string) => {
+    const [fresh, history] = await Promise.all([client.getLead(leadId), client.getLeadActivities(leadId)]);
+    setSelectedLead(fresh);
+    setDetailStatus(fresh.status);
+    setActivities(history);
+    await loadLeads();
+  };
+
+  const saveLeadDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedLead) return;
+    setDetailBusy(true);
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      await client.updateLead(selectedLead.id, {
+        phone: detailPhone.trim(),
+        email: detailEmail.trim() || null,
+        status: detailStatus,
+        followUpDate: detailFollowUp ? new Date(`${detailFollowUp}T12:00:00`).toISOString() : null,
+        notes: detailNotes.trim() || null,
+      });
+      setMessage('Lead details saved');
+      setDetailSuccess('Lead details saved');
+      try { await refreshSelectedLead(selectedLead.id); } catch { setDetailError('Saved, but the lead history could not refresh. Reopen this lead to reload it.'); }
+    } catch (err: any) {
+      setDetailError(err.message || 'Could not save lead');
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const sendLeadEmail = async (useCustomMessage: boolean) => {
+    if (!selectedLead) return;
+    if (!selectedLead.email || detailEmail.trim().toLowerCase() !== selectedLead.email.toLowerCase()) {
+      setDetailError('Save the lead email address first, then send.');
+      return;
+    }
+    setDetailBusy(true);
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      const result = await client.sendLeadEmail(selectedLead.id, useCustomMessage ? { subject: emailSubject, text: emailText } : {});
+      setMessage(result.message);
+      setDetailSuccess(result.message);
+      try { await refreshSelectedLead(selectedLead.id); } catch { setDetailError('Email sent, but the lead history could not refresh. Reopen this lead to reload it.'); }
+    } catch (err: any) {
+      setDetailError(err.message || 'Email could not be sent');
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const logCall = async () => {
+    if (!selectedLead || !callNote.trim()) return;
+    setDetailBusy(true);
+    setDetailError(null);
+    setDetailSuccess(null);
+    try {
+      await client.logLeadCall(selectedLead.id, { note: callNote.trim() });
+      setCallNote('');
+      setMessage('Call logged in lead history');
+      setDetailSuccess('Call logged in lead history');
+      try { await refreshSelectedLead(selectedLead.id); } catch { setDetailError('Call logged, but the lead history could not refresh. Reopen this lead to reload it.'); }
+    } catch (err: any) {
+      setDetailError(err.message || 'Could not log call');
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
   const handleConvertLead = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!convertingLead) return;
@@ -179,14 +314,18 @@ export default function LeadsPipelinePage() {
         <CardContent className="pt-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div className="sm:col-span-2">
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && loadLeads()}
-                placeholder="Search leads by name, phone or email..."
-                className="w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-              />
+              <div className="flex gap-2">
+                <input
+                  type="search"
+                  aria-label="Search leads"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { setPage(1); void loadLeads(); } }}
+                  placeholder="Search name, phone or email"
+                  className="min-w-0 flex-1 rounded border border-stone-300 px-3 py-1.5 text-sm"
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => { setPage(1); loadLeads(); }}>Search</Button>
+              </div>
             </div>
             <div>
               <select
@@ -198,11 +337,7 @@ export default function LeadsPipelinePage() {
                 className="w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
               >
                 <option value="">All Pipeline Stages</option>
-                <option value="NEW">NEW</option>
-                <option value="CONTACTED">CONTACTED</option>
-                <option value="TRIAL_BOOKED">TRIAL_BOOKED</option>
-                <option value="CONVERTED">CONVERTED</option>
-                <option value="LOST">LOST</option>
+                {STAGES.map((stage) => <option key={stage.value} value={stage.value}>{stage.label}</option>)}
               </select>
             </div>
             <div>
@@ -236,7 +371,16 @@ export default function LeadsPipelinePage() {
               No enquiries found. Click "+ New Enquiry" to log a lead.
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div>
+              <div className="space-y-3 md:hidden">
+                {leads.map((lead) => <article key={lead.id} className="rounded-xl border border-stone-200 p-4">
+                  <div className="flex items-start justify-between gap-3"><button type="button" onClick={() => openLead(lead)} className="text-left font-semibold text-emerald-700">{lead.fullName}</button><span className="rounded-full bg-stone-100 px-2 py-1 text-xs text-stone-700">{STAGES.find((stage) => stage.value === lead.status)?.label}</span></div>
+                  <p className="mt-1 text-xs text-stone-500">{lead.interestedProgram || 'General yoga'} · {lead.source.replaceAll('_', ' ')}</p>
+                  <p className="mt-2 text-xs text-stone-600">Follow-up: {lead.followUpDate ? new Date(lead.followUpDate).toLocaleDateString() : 'Not set'}</p>
+                  <div className="mt-3 flex gap-2"><a href={`tel:${lead.phone.replace(/[^+\d]/g, '')}`} className="flex-1 rounded-md border border-emerald-700 px-3 py-2 text-center text-sm text-emerald-800">Call</a><button type="button" onClick={() => openLead(lead)} className="flex-1 rounded-md bg-emerald-700 px-3 py-2 text-sm text-white">Open CRM</button></div>
+                </article>)}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-stone-200 text-xs font-semibold text-stone-600 uppercase">
@@ -252,12 +396,12 @@ export default function LeadsPipelinePage() {
                   {leads.map((l) => (
                     <tr key={l.id} className="hover:bg-stone-50 transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-medium text-stone-900">{l.fullName}</div>
+                        <button type="button" onClick={() => openLead(l)} className="font-medium text-emerald-700 hover:underline text-left">{l.fullName}</button>
                         {l.notes && <p className="text-xs text-stone-500 line-clamp-1 mt-0.5">{l.notes}</p>}
                       </td>
                       <td className="py-3 px-4 text-xs text-stone-600">
-                        <div>📞 {l.phone}</div>
-                        {l.email && <div className="text-stone-500">✉️ {l.email}</div>}
+                        <div><a href={`tel:${l.phone.replace(/[^+\d]/g, '')}`} className="text-emerald-700 hover:underline">Call {l.phone}</a></div>
+                        {l.email && <button type="button" onClick={() => openLead(l)} className="text-stone-500 hover:underline">✉ {l.email}</button>}
                       </td>
                       <td className="py-3 px-4 text-xs text-stone-600">
                         <span className="font-medium text-stone-800">{l.interestedProgram || 'General Yoga'}</span>
@@ -269,11 +413,7 @@ export default function LeadsPipelinePage() {
                           onChange={(e) => handleUpdateStatus(l.id, e.target.value)}
                           className="rounded border border-stone-200 bg-white px-2 py-0.5 text-xs font-medium text-stone-800 focus:outline-none"
                         >
-                          <option value="NEW">NEW</option>
-                          <option value="CONTACTED">CONTACTED</option>
-                          <option value="TRIAL_BOOKED">TRIAL_BOOKED</option>
-                          <option value="CONVERTED">CONVERTED</option>
-                          <option value="LOST">LOST</option>
+                          {STAGES.filter((stage) => stage.value !== 'CONVERTED' || l.status === 'CONVERTED').map((stage) => <option key={stage.value} value={stage.value}>{stage.label}</option>)}
                         </select>
                       </td>
                       <td className="py-3 px-4 text-xs text-stone-600">
@@ -292,6 +432,7 @@ export default function LeadsPipelinePage() {
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">
+                        <button type="button" onClick={() => openLead(l)} className="mr-3 text-emerald-700 font-medium hover:underline">Open CRM</button>
                         {l.status === 'CONVERTED' && l.convertedStudentId ? (
                           <Link href={`/students/${l.convertedStudentId}`}>
                             <Badge variant="success">View Student →</Badge>
@@ -313,6 +454,7 @@ export default function LeadsPipelinePage() {
                   ))}
                 </tbody>
               </table>
+              </div>
 
               {/* Pagination */}
               <div className="flex items-center justify-between border-t border-stone-200 pt-4 mt-4 text-xs text-stone-500">
@@ -342,6 +484,55 @@ export default function LeadsPipelinePage() {
           )}
         </CardContent>
       </Card>
+
+      {selectedLead && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedLead(null); }}>
+          <section role="dialog" aria-modal="true" aria-label={`Lead details for ${selectedLead.fullName}`} className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-stone-200 p-4 sm:p-6">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Lead CRM</p>
+                <h2 className="text-xl font-bold text-stone-900">{selectedLead.fullName}</h2>
+                <p className="text-sm text-stone-500">{selectedLead.interestedProgram || 'General yoga'} · {selectedLead.branchName || 'Any branch'}</p>
+              </div>
+              <button type="button" aria-label="Close lead details" onClick={() => setSelectedLead(null)} className="rounded-md border border-stone-300 px-3 py-1.5 text-sm text-stone-700">Close</button>
+            </div>
+            <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
+              {detailError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{detailError}</div>}
+              {detailSuccess && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{detailSuccess}</div>}
+              <div className="grid grid-cols-2 gap-2">
+                <a href={`tel:${selectedLead.phone.replace(/[^+\d]/g, '')}`} className="rounded-lg bg-emerald-700 px-3 py-3 text-center text-sm font-semibold text-white">Call lead</a>
+                <button type="button" disabled={detailBusy || !selectedLead.email} onClick={() => sendLeadEmail(false)} className="rounded-lg border border-emerald-700 px-3 py-3 text-sm font-semibold text-emerald-800 disabled:opacity-50">Send follow-up email</button>
+              </div>
+              {!selectedLead.email && <p className="text-xs text-amber-700">Add and save an email address to enable one-click email.</p>}
+              <form onSubmit={saveLeadDetails} className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
+                <div className="flex items-center justify-between"><h3 className="font-semibold text-stone-900">Contact & follow-up</h3><span className="text-xs text-stone-500">Edit and save</span></div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs font-medium text-stone-700">Phone number<input type="tel" required minLength={6} value={detailPhone} onChange={(e) => setDetailPhone(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-700">Email<input type="email" value={detailEmail} onChange={(e) => setDetailEmail(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-700">Status<select value={detailStatus} onChange={(e) => setDetailStatus(e.target.value as LeadStatusType)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm">{STAGES.filter((stage) => stage.value !== 'CONVERTED' || selectedLead.status === 'CONVERTED').map((stage) => <option key={stage.value} value={stage.value}>{stage.label}</option>)}</select></label>
+                  <label className="text-xs font-medium text-stone-700">Next follow-up<input type="date" value={detailFollowUp} onChange={(e) => setDetailFollowUp(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
+                </div>
+                <label className="block text-xs font-medium text-stone-700">Notes<textarea rows={3} maxLength={2000} value={detailNotes} onChange={(e) => setDetailNotes(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
+                <Button type="submit" variant="primary" size="sm" disabled={detailBusy}>Save lead details</Button>
+              </form>
+              <div className="rounded-xl border border-stone-200 p-4">
+                <h3 className="font-semibold text-stone-900">After a phone call</h3>
+                <p className="mt-1 text-xs text-stone-500">Opening the dialer does not confirm a call. Add the outcome here.</p>
+                <textarea rows={2} maxLength={1000} value={callNote} onChange={(e) => setCallNote(e.target.value)} placeholder="Spoke about trial class, call back Friday…" className="mt-3 w-full rounded-md border border-stone-300 px-3 py-2 text-sm" />
+                <Button type="button" variant="outline" size="sm" disabled={detailBusy || callNote.trim().length < 2} onClick={logCall}>Log call</Button>
+              </div>
+              <div className="rounded-xl border border-stone-200 p-4">
+                <label className="flex items-center gap-2 text-sm font-medium text-stone-800"><input type="checkbox" checked={customEmail} onChange={(e) => setCustomEmail(e.target.checked)} /> Write a custom email</label>
+                {customEmail ? <div className="mt-3 space-y-3"><input value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} maxLength={160} placeholder="Subject" className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm" /><textarea value={emailText} onChange={(e) => setEmailText(e.target.value)} maxLength={5000} rows={5} placeholder="Email message" className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm" /><Button type="button" variant="primary" size="sm" disabled={detailBusy || emailSubject.trim().length < 3 || emailText.trim().length < 10 || !selectedLead.email} onClick={() => sendLeadEmail(true)}>Send custom email</Button></div> : <p className="mt-1 text-xs text-stone-500">The one-click button sends a personalised enquiry follow-up from your configured studio email.</p>}
+              </div>
+              <div className="rounded-xl border border-stone-200 p-4">
+                <h3 className="font-semibold text-stone-900">Activity history</h3>
+                {activities.length === 0 ? <p className="mt-3 text-sm text-stone-500">No activity recorded yet.</p> : <ol className="mt-3 space-y-3">{activities.map((event) => <li key={event.id} className="border-l-2 border-emerald-200 pl-3"><p className="text-sm text-stone-800">{activityLabel(event)}</p><p className="text-xs text-stone-500">{new Date(event.createdAt).toLocaleString()} {event.actorName ? `· ${event.actorName}` : ''}</p></li>)}</ol>}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* New Enquiry Modal */}
       {showLeadModal && (

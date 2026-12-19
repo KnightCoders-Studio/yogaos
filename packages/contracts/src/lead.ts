@@ -34,6 +34,25 @@ export const UpdateLeadSchema = z.object({
 
 export type UpdateLeadRequest = z.input<typeof UpdateLeadSchema>;
 
+export const SendLeadEmailSchema = z.object({
+  subject: z.string().trim().min(3).max(160).optional(),
+  text: z.string().trim().min(10).max(5000).optional(),
+});
+export type SendLeadEmailRequest = z.input<typeof SendLeadEmailSchema>;
+
+export const LogLeadCallSchema = z.object({
+  note: z.string().trim().min(2).max(1000),
+});
+export type LogLeadCallRequest = z.input<typeof LogLeadCallSchema>;
+
+export type LeadActivity = {
+  id: string;
+  action: string;
+  actorName: string | null;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+};
+
 export const ConvertLeadSchema = z.object({
   homeBranchId: z.string().uuid('Home branch ID is required for converted student'),
   emergencyContactName: z.string().min(2, 'Emergency contact name is required').max(150),

@@ -19,6 +19,10 @@ import {
   ConvertLeadRequest,
   ConvertLeadSchema,
   LeadListQuerySchema,
+  SendLeadEmailSchema,
+  SendLeadEmailRequest,
+  LogLeadCallSchema,
+  LogLeadCallRequest,
 } from '@yogaos/contracts';
 import { LeadsService } from './leads.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
@@ -34,6 +38,7 @@ export class LeadsController {
   constructor(private readonly leadsService: LeadsService) {}
 
   @Get()
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
   async list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: any
@@ -55,6 +60,7 @@ export class LeadsController {
   }
 
   @Get(':id')
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
   async get(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -72,6 +78,32 @@ export class LeadsController {
       data: lead,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @Get(':id/activities')
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  async activities(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    const data = await this.leadsService.getActivities(user.activeTenantId, id, extractUserBranchScope(user));
+    return { success: true, data, timestamp: new Date().toISOString() };
+  }
+
+  @Post(':id/email')
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  async sendEmail(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: SendLeadEmailRequest) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    const validated = SendLeadEmailSchema.parse(body ?? {});
+    const data = await this.leadsService.sendEmail(user.activeTenantId, id, validated, user.id, extractUserBranchScope(user));
+    return { success: true, data, timestamp: new Date().toISOString() };
+  }
+
+  @Post(':id/call')
+  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST')
+  async logCall(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: LogLeadCallRequest) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    const validated = LogLeadCallSchema.parse(body);
+    const data = await this.leadsService.logCall(user.activeTenantId, id, validated, user.id, extractUserBranchScope(user));
+    return { success: true, data, timestamp: new Date().toISOString() };
   }
 
   @Post()

@@ -7,6 +7,8 @@ import { instituteResources, InstituteResource } from '@yogaos/contracts';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 import { assertAllBranchesAccess, extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
+import { InvoicesService } from '../billing/invoices.service.js';
+import { isProgramInstructorParticipant } from './event-eligibility.js';
 import { yttcProgress } from './yttc-progress.js';
 
 const external: Record<string, { model: string; label: string; filter: Record<string, unknown> }> = {
@@ -53,7 +55,7 @@ export function validateInstituteInput(spec:InstituteResource, raw:unknown, prev
 }
 @Injectable()
 export class InstituteService {
-  constructor(private readonly crypto:CryptoService){}
+  constructor(private readonly crypto:CryptoService,private readonly invoices:InvoicesService){}
   private context(user:AuthenticatedUser,key?:string){
     if(!user.activeTenantId||!user.activeRole)throw new ForbiddenException('Select an institute');
     assertAllBranchesAccess(extractUserBranchScope(user),'Institute-wide management');
@@ -61,6 +63,111 @@ export class InstituteService {
     return user.activeTenantId;
   }
   resources(user:AuthenticatedUser){this.context(user);return Object.entries(instituteResources).filter(([,s])=>user.effectivePermissions?.some(p=>p===s.permission)).map(([key,s])=>({key,...s}));}
+  async academicsWorkspace(user:AuthenticatedUser,courseId?:string){
+    const tenantId=this.context(user,'courses');
+    const permissions=user.effectivePermissions??[];
+    const [categories,courses]=await Promise.all([
+      prisma.instituteCourseCategory.findMany({where:{tenantId},orderBy:{name:'asc'}}),
+      prisma.instituteCourse.findMany({where:{tenantId},orderBy:{createdAt:'desc'}}),
+    ]);
+    const course=courseId?courses.find(item=>item.id===courseId):undefined;
+    if(courseId&&!course)throw new NotFoundException('Course not found');
+    if(!course)return {categories,courses,course:null,enrollments:[],assignments:[],submissions:[],exams:[],results:[],practice:[],certificates:[],canBill:permissions.includes('institute:admissions_manage')&&permissions.includes('billing:record_payment')};
+    const canManageAdmissions=permissions.includes('institute:admissions_manage');
+    const canViewCertificates=permissions.includes('institute:certificates_issue');
+    const [enrollments,assignments,exams]=await Promise.all([
+      prisma.instituteEnrollment.findMany({where:{tenantId,courseId:course.id},orderBy:{createdAt:'desc'}}),
+      prisma.instituteAssignment.findMany({where:{tenantId,courseId:course.id},orderBy:{createdAt:'desc'}}),
+      prisma.instituteExam.findMany({where:{tenantId,courseId:course.id},orderBy:{createdAt:'desc'}}),
+    ]);
+    const enrollmentIds=enrollments.map(row=>row.id);
+    const [students,batches,linkedInvoices,submissions,results,practice,certificates]=await Promise.all([
+      prisma.student.findMany({where:{tenantId,id:{in:enrollments.map(row=>row.studentId)}},select:{id:true,fullName:true}}),
+      prisma.classBatch.findMany({where:{tenantId,id:{in:enrollments.flatMap(row=>row.batchId?[row.batchId]:[])}},select:{id:true,name:true}}),
+      canManageAdmissions?prisma.taxInvoice.findMany({where:{tenantId,id:{in:enrollments.flatMap(row=>row.invoiceId?[row.invoiceId]:[])}},select:{id:true,invoiceNumber:true,status:true}}):Promise.resolve([]),
+      prisma.instituteSubmission.findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}},orderBy:{createdAt:'desc'}}),
+      prisma.instituteResult.findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}},orderBy:{createdAt:'desc'}}),
+      prisma.institutePractice.findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}},orderBy:{createdAt:'desc'}}),
+      canViewCertificates?prisma.instituteCertificate.findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}},orderBy:{createdAt:'desc'}}):Promise.resolve([]),
+    ]);
+    const studentNames=new Map(students.map(row=>[row.id,row.fullName]));
+    const batchNames=new Map(batches.map(row=>[row.id,row.name]));
+    const invoiceLabels=new Map(linkedInvoices.map(row=>[row.id,{number:row.invoiceNumber,status:row.status}]));
+    return {
+      categories,courses,course,
+      enrollments:enrollments.map(row=>{
+        const summary={id:row.id,courseId:row.courseId,studentName:studentNames.get(row.studentId)??'Student',batchName:row.batchId?batchNames.get(row.batchId)??null:null,trainingMinutes:row.trainingMinutes,attendancePercent:row.attendancePercent,status:row.status};
+        return canManageAdmissions?{...row,...summary,invoiceNumber:row.invoiceId?invoiceLabels.get(row.invoiceId)?.number??null:null,invoiceStatus:row.invoiceId?invoiceLabels.get(row.invoiceId)?.status??null:null}:summary;
+      }),
+      assignments,submissions,exams,results,practice,certificates,
+      canBill:permissions.includes('institute:admissions_manage')&&permissions.includes('billing:record_payment'),
+    };
+  }
+  async trainingInvoices(user:AuthenticatedUser,courseId:string,studentId:string){
+    const tenantId=this.context(user,'enrollments');
+    const [course,student]=await Promise.all([prisma.instituteCourse.findFirst({where:{tenantId,id:courseId},select:{id:true}}),prisma.student.findFirst({where:{tenantId,id:studentId,deletedAt:null},select:{id:true}})]);
+    if(!course||!student)throw new NotFoundException('Course or student not found');
+    const invoices=await prisma.taxInvoice.findMany({where:{tenantId,studentId,membershipPlanId:null,studentMembershipId:null,academyCourseApplicationId:null,status:{notIn:['VOID','CREDITED']},lineItems:{some:{metadata:{path:['courseId'],equals:courseId}}}},select:{id:true,invoiceNumber:true,status:true,totalAmount:true,balanceDue:true},orderBy:{createdAt:'desc'}});
+    return invoices.map(row=>({...row,totalAmount:Number(row.totalAmount),balanceDue:Number(row.balanceDue)}));
+  }
+  async createTrainingInvoice(user:AuthenticatedUser,courseId:string,studentId:string){
+    const tenantId=this.context(user,'enrollments');
+    if(!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required');
+    const [course,student]=await Promise.all([prisma.instituteCourse.findFirst({where:{tenantId,id:courseId}}),prisma.student.findFirst({where:{tenantId,id:studentId,deletedAt:null,status:'ACTIVE'}})]);
+    if(!course||!student)throw new NotFoundException('Course or student not found');
+    if(course.status!=='OPEN')bad('Course admissions are closed');
+    if(course.feeMinor<=0)bad('This course is free and does not need an invoice');
+    if(await prisma.instituteEnrollment.count({where:{tenantId,courseId,studentId,status:{not:'WITHDRAWN'}}}))bad('Student is already enrolled');
+    if(await prisma.courseApplication.findFirst({where:{tenantId,studentId,status:{in:['APPROVED','CONFIRMED']},offering:{courseId},checkoutInvoice:{is:{status:{not:'VOID'}}}},select:{id:true}}))bad('This student already has an admission invoice for this course. Complete the payment in Admissions.');
+    if(await prisma.instituteEnrollment.count({where:{tenantId,courseId,status:{not:'WITHDRAWN'}}})>=course.capacity)bad('Course is full');
+    return this.invoices.createInvoice(tenantId,{studentId,branchId:student.homeBranchId,discountAmount:0,notes:`Training fee · ${course.name}`,lineItems:[{description:`Training: ${course.name}`,quantity:1,unitPrice:course.feeMinor/100,discountAmount:0}]},user.id,undefined,undefined,undefined,course.id);
+  }
+  private eventsAccess(user:AuthenticatedUser){
+    const tenantId=this.context(user);
+    const permissions=user.effectivePermissions??[];
+    if(!permissions.includes('institute:programs_manage')&&!permissions.includes('institute:admissions_manage'))throw new ForbiddenException('Events permission required');
+    return {tenantId,permissions};
+  }
+  async eventsWorkspace(user:AuthenticatedUser,programId?:string,studentId?:string){
+    const {tenantId,permissions}=this.eventsAccess(user);
+    const programs=await prisma.instituteProgram.findMany({where:{tenantId},include:{rel_instructorId:{select:{userId:true,displayName:true,user:{select:{email:true,phone:true}}}}},orderBy:{startDate:'desc'}});
+    const selected=programId?programs.find(row=>row.id===programId):undefined;
+    if(programId&&!selected)throw new NotFoundException('Program not found');
+    const canBook=permissions.includes('institute:admissions_manage');
+    const [bookings,students,invoices,instructors,activeBookingCount,totalBookingCount]=await Promise.all([
+      selected&&canBook?prisma.instituteProgramBooking.findMany({where:{tenantId,programId:selected.id},include:{rel_studentId:{select:{fullName:true}},rel_invoiceId:{select:{invoiceNumber:true,status:true}}},orderBy:{createdAt:'desc'}}):Promise.resolve([]),
+      selected&&canBook?prisma.student.findMany({where:{tenantId,deletedAt:null,status:'ACTIVE'},select:{id:true,fullName:true,academyUserId:true,email:true,mobilePhone:true},orderBy:{fullName:'asc'}}):Promise.resolve([]),
+      selected&&studentId&&canBook&&permissions.includes('billing:record_payment')?prisma.taxInvoice.findMany({where:{tenantId,studentId,membershipPlanId:null,studentMembershipId:null,academyCourseApplicationId:null,status:{notIn:['VOID','CREDITED']},lineItems:{some:{metadata:{path:['programId'],equals:selected.id}}}},select:{id:true,invoiceNumber:true,status:true,totalAmount:true,balanceDue:true},orderBy:{createdAt:'desc'}}):Promise.resolve([]),
+      permissions.includes('institute:programs_manage')?prisma.instructorProfile.findMany({where:{tenantId,isActive:true},select:{id:true,displayName:true},orderBy:{displayName:'asc'}}):Promise.resolve([]),
+      selected?prisma.instituteProgramBooking.count({where:{tenantId,programId:selected.id,status:{not:'CANCELLED'}}}):Promise.resolve(0),
+      selected?prisma.instituteProgramBooking.count({where:{tenantId,programId:selected.id}}):Promise.resolve(0),
+    ]);
+    return {
+      programs:programs.map(({rel_instructorId,...row})=>({...row,instructorName:rel_instructorId?.displayName??null})),
+      program:selected?((({rel_instructorId,...row})=>({...row,instructorName:rel_instructorId?.displayName??null}))(selected)):null,
+      bookings:bookings.map(({rel_studentId,rel_invoiceId,...row})=>({...row,studentName:rel_studentId.fullName,invoiceNumber:rel_invoiceId?.invoiceNumber??null,invoiceStatus:rel_invoiceId?.status??null})),
+      students:students.filter(row=>!isProgramInstructorParticipant(row,selected?.rel_instructorId)).map(({id,fullName,mobilePhone})=>({id,name:fullName,phoneHint:mobilePhone?.slice(-4)??''})),
+      invoices:invoices.map(row=>({...row,totalAmount:Number(row.totalAmount),balanceDue:Number(row.balanceDue)})),
+      instructors,
+      canBill:canBook&&permissions.includes('billing:record_payment'),
+      activeBookingCount,totalBookingCount,
+    };
+  }
+  async createProgramInvoice(user:AuthenticatedUser,programId:string,studentId:string){
+    const {tenantId,permissions}=this.eventsAccess(user);
+    if(!permissions.includes('institute:admissions_manage')||!permissions.includes('billing:record_payment'))throw new ForbiddenException('Admissions and billing permissions required');
+    const [program,student]=await Promise.all([
+      prisma.instituteProgram.findFirst({where:{tenantId,id:programId},include:{rel_instructorId:{select:{userId:true,displayName:true,user:{select:{email:true,phone:true}}}}}}),
+      prisma.student.findFirst({where:{tenantId,id:studentId,deletedAt:null,status:'ACTIVE'}}),
+    ]);
+    if(!program||!student)throw new NotFoundException('Program or participant not found');
+    if(isProgramInstructorParticipant(student,program.rel_instructorId))bad('The assigned instructor cannot join as a participant');
+    if(program.status!=='OPEN'||program.endDate<new Date().toISOString().slice(0,10))bad('Program bookings closed');
+    if(program.feeMinor<=0)bad('This program is free and does not need an invoice');
+    if(await prisma.instituteProgramBooking.count({where:{tenantId,programId,studentId,status:{not:'CANCELLED'}}}))bad('Participant is already booked');
+    if(await prisma.instituteProgramBooking.count({where:{tenantId,programId,status:{not:'CANCELLED'}}})>=program.capacity)bad('Program is full');
+    return this.invoices.createInvoice(tenantId,{studentId,branchId:student.homeBranchId,discountAmount:0,notes:`Event fee · ${program.name}`,lineItems:[{description:`${program.kind}: ${program.name}`,quantity:1,unitPrice:program.feeMinor/100,discountAmount:0}]},user.id,undefined,undefined,program.id);
+  }
   async inventoryCategories(user:AuthenticatedUser){
     const tenantId=this.context(user,'products');
     const categories=await prisma.instituteProductCategory.findMany({where:{tenantId},orderBy:[{sortOrder:'asc'},{name:'asc'}],include:{_count:{select:{products:true}}}});
@@ -211,7 +318,7 @@ export class InstituteService {
   async list(user:AuthenticatedUser,key:string,page:number){const tenantId=this.context(user,key);if(key==='orders'){const orders=await prisma.instituteStoreOrder.findMany({where:{tenantId},orderBy:{createdAt:'desc'},skip:(page-1)*100,take:100,include:{rel_studentId:{select:{fullName:true}}}});return orders.map(order=>({...order,customerName:order.rel_studentId?.fullName??'Walk-in customer'}));}return table(prisma,key).findMany({where:{tenantId},orderBy:{createdAt:'desc'},skip:(page-1)*100,take:100});}
   async options(user:AuthenticatedUser,key:string,fieldKey:string){
     const tenantId=this.context(user,key);const field=getSpec(key).fields.find(f=>f.key===fieldKey&&f.ref);if(!field?.ref)throw new NotFoundException('Unknown reference');
-    const ext=external[field.ref];if(field.ref==='invoices'){if(!user.effectivePermissions?.includes('billing:record_payment')&&!user.effectivePermissions?.includes('billing:view_financials'))return [];const rows=await prisma.taxInvoice.findMany({where:{tenantId,status:{notIn:['VOID','CREDITED']}},select:{id:true,invoiceNumber:true,customerName:true},orderBy:{createdAt:'desc'},take:1000});return rows.map(r=>({id:r.id,label:`${r.invoiceNumber} — ${r.customerName}`}));}if(field.ref==='products'){const products=await prisma.instituteProduct.findMany({where:{tenantId,...(key==='orders'?{status:'ACTIVE'}:{})},select:{id:true,name:true,sku:true},orderBy:{name:'asc'},take:1000});const balances=await prisma.instituteStockMovement.groupBy({by:['productId','kind'],where:{tenantId,productId:{in:products.map(p=>p.id)}},_sum:{quantity:true}});const stock=new Map<string,number>();for(const row of balances)stock.set(row.productId,(stock.get(row.productId)??0)+(row.kind==='IN'?1:-1)*(row._sum.quantity??0));return products.map(p=>({id:p.id,label:`${p.name} · ${p.sku} · ${stock.get(p.id)??0} in stock`}));}if(ext)return (prisma as any)[ext.model].findMany({where:{tenantId,...ext.filter},select:{id:true,[ext.label]:true},orderBy:{[ext.label]:'asc'},take:1000}).then((rows:any[])=>rows.map(r=>({id:r.id,label:r[ext.label]})));
+    const ext=external[field.ref];if(field.ref==='invoices'){if(!user.effectivePermissions?.includes('billing:record_payment')&&!user.effectivePermissions?.includes('billing:view_financials'))return [];const rows=await prisma.taxInvoice.findMany({where:{tenantId,status:{notIn:['VOID','CREDITED']},...(key==='programBookings'?{membershipPlanId:null,studentMembershipId:null,academyCourseApplicationId:null,lineItems:{some:{metadata:{path:['kind'],equals:'INSTITUTE_PROGRAM'}}}}:key==='enrollments'?{membershipPlanId:null,studentMembershipId:null,academyCourseApplicationId:null,lineItems:{some:{metadata:{path:['kind'],equals:'INSTITUTE_TRAINING'}}}}:{})},select:{id:true,invoiceNumber:true,customerName:true},orderBy:{createdAt:'desc'},take:1000});return rows.map(r=>({id:r.id,label:`${r.invoiceNumber} — ${r.customerName}`}));}if(field.ref==='products'){const products=await prisma.instituteProduct.findMany({where:{tenantId,...(key==='orders'?{status:'ACTIVE'}:{})},select:{id:true,name:true,sku:true},orderBy:{name:'asc'},take:1000});const balances=await prisma.instituteStockMovement.groupBy({by:['productId','kind'],where:{tenantId,productId:{in:products.map(p=>p.id)}},_sum:{quantity:true}});const stock=new Map<string,number>();for(const row of balances)stock.set(row.productId,(stock.get(row.productId)??0)+(row.kind==='IN'?1:-1)*(row._sum.quantity??0));return products.map(p=>({id:p.id,label:`${p.name} · ${p.sku} · ${stock.get(p.id)??0} in stock`}));}if(ext)return (prisma as any)[ext.model].findMany({where:{tenantId,...ext.filter},select:{id:true,[ext.label]:true},orderBy:{[ext.label]:'asc'},take:1000}).then((rows:any[])=>rows.map(r=>({id:r.id,label:r[ext.label]})));
     const fields=getSpec(field.ref).fields;const label=fields.find(f=>['name','title','subject','sku'].includes(f.key))?.key;
     const rows=await table(prisma,field.ref).findMany({where:{tenantId},take:1000,orderBy:{createdAt:'desc'}});
     if(field.ref==='enrollments'){
@@ -227,14 +334,33 @@ export class InstituteService {
   private async rules(db:any,tenantId:string,key:string,data:Record<string,any>,previous?:any){
     const spec=getSpec(key);for(const f of spec.fields)if(f.ref&&data[f.key])await this.byId(db,tenantId,f.ref,data[f.key]);
     if(key==='products'&&data.category!==previous?.category){const category=await db.instituteProductCategory.findUnique({where:{tenantId_code:{tenantId,code:data.category}}});if(!category||category.status!=='ACTIVE')bad('Choose an active inventory category');}
-    if(['enrollments','programBookings'].includes(key)&&data.invoiceId){const invoice=await this.byId(db,tenantId,'invoices',data.invoiceId);if(data.invoiceId!==previous?.invoiceId&&['VOID','CREDITED'].includes(invoice.status))bad('Cannot link a void or credited invoice');if(invoice.studentId!==data.studentId)bad('Invoice belongs to a different student');const other=key==='enrollments'?'programBookings':'enrollments';if(await table(db,other).count({where:{tenantId,invoiceId:data.invoiceId}}))bad('Invoice is already linked to another booking or enrollment');}
+    if(['enrollments','programBookings'].includes(key)&&data.invoiceId){const invoice=await this.byId(db,tenantId,'invoices',data.invoiceId);if(data.invoiceId!==previous?.invoiceId&&['VOID','CREDITED'].includes(invoice.status))bad('Cannot link a void or credited invoice');if(invoice.studentId!==data.studentId)bad('Invoice belongs to a different student');const other=key==='enrollments'?'programBookings':'enrollments';if(await table(db,other).count({where:{tenantId,invoiceId:data.invoiceId}}))bad('Invoice is already linked to another booking or enrollment');if(key==='programBookings'){
+      if(invoice.membershipPlanId||invoice.studentMembershipId||invoice.academyCourseApplicationId)bad('Use an invoice created for this event, not a membership or course invoice');
+      const tagged=await db.invoiceLineItem.count({where:{tenantId,invoiceId:data.invoiceId,metadata:{path:['programId'],equals:data.programId}}});
+      if(!tagged)bad('Invoice does not belong to this event. Create an event invoice first');
+    }else{
+      if(invoice.membershipPlanId||invoice.studentMembershipId)bad('Membership invoice cannot pay for training');
+      if(invoice.academyCourseApplicationId){
+        if(!previous)bad('Confirm this applicant through Admissions using the paid admission invoice');
+        const application=await db.courseApplication.findFirst({where:{tenantId,id:invoice.academyCourseApplicationId,studentId:data.studentId,offering:{courseId:data.courseId}},select:{id:true}});
+        if(!application)bad('Admission invoice belongs to another training course');
+      }else{
+        const tagged=await db.invoiceLineItem.count({where:{tenantId,invoiceId:data.invoiceId,metadata:{path:['courseId'],equals:data.courseId}}});
+        if(!tagged)bad('Invoice does not belong to this training course. Create a training invoice first');
+      }
+    }}
     if(key==='courses'){
       if(data.kind==='YTTC'&&![50,100,200,300,500].includes(data.hours))bad('YTTC hours must be 50, 100, 200, 300 or 500');
       if(previous&&await table(db,'enrollments').count({where:{tenantId,courseId:previous.id,status:{not:'WITHDRAWN'}}})>data.capacity)bad('Capacity below current enrollment count');
+      if(previous&&data.feeMinor!==previous.feeMinor){
+        const [enrollments,invoices]=await Promise.all([db.instituteEnrollment.count({where:{tenantId,courseId:previous.id}}),db.taxInvoice.count({where:{tenantId,status:{notIn:['VOID','CREDITED']},OR:[{lineItems:{some:{metadata:{path:['courseId'],equals:previous.id}}}},{academyCourseApplication:{offering:{courseId:previous.id}}}]}})]);
+        if(enrollments||invoices)bad('Training fee cannot change after enrollments or invoices exist');
+      }
     }
     if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:data.courseId}}}))bad('Assessment requirements cannot change after certification');
     if(key==='enrollments'){
       const c=await this.byId(db,tenantId,'courses',data.courseId);
+      if(c.feeMinor===0&&data.invoiceId)bad('Free training does not need an invoice');
       if(!previous&&c.status!=='OPEN')bad('Admissions are not open');
       if(!previous&&data.status!=='ACTIVE')bad('New enrollments must be active');
       if(!previous&&c.feeMinor>0){const inv=data.invoiceId?await this.byId(db,tenantId,'invoices',data.invoiceId):null;if(!inv||inv.status!=='PAID'||inv.currency!=='INR'||Number(inv.balanceDue)!==0||Math.round(Number(inv.amountPaid)*100)<c.feeMinor||inv.membershipPlanId||inv.studentMembershipId)bad('Paid course requires a verified course invoice');}
@@ -268,9 +394,19 @@ export class InstituteService {
     if(key==='programs'){
       if(data.endDate<data.startDate)bad('End date precedes start date');
       if(previous&&await table(db,'programBookings').count({where:{tenantId,programId:previous.id,status:{not:'CANCELLED'}}})>data.capacity)bad('Capacity below booking count');
+      if(previous&&data.feeMinor!==previous.feeMinor){
+        const [bookings,invoices]=await Promise.all([db.instituteProgramBooking.count({where:{tenantId,programId:previous.id,status:{not:'CANCELLED'}}}),db.taxInvoice.count({where:{tenantId,status:{notIn:['VOID','CREDITED']},lineItems:{some:{metadata:{path:['programId'],equals:previous.id}}}}})]);
+        if(bookings||invoices)bad('Event fee cannot change after bookings or invoices exist');
+      }
+      if(data.instructorId&&data.instructorId!==previous?.instructorId&&previous){
+        const instructor=await db.instructorProfile.findFirst({where:{tenantId,id:data.instructorId},select:{userId:true,displayName:true,user:{select:{email:true,phone:true}}}});
+        const booked=await db.instituteProgramBooking.findMany({where:{tenantId,programId:previous.id,status:{not:'CANCELLED'}},include:{rel_studentId:{select:{academyUserId:true,fullName:true,email:true,mobilePhone:true}}}});
+        if(booked.some((row:any)=>isProgramInstructorParticipant(row.rel_studentId,instructor)))bad('This instructor is already booked as a participant. Cancel that booking first');
+      }
     }
     if(key==='programBookings'&&data.status!=='CANCELLED'){
       const p=await this.byId(db,tenantId,'programs',data.programId);
+      if(p.instructorId){const [instructor,participant]=await Promise.all([db.instructorProfile.findFirst({where:{tenantId,id:p.instructorId},select:{userId:true,displayName:true,user:{select:{email:true,phone:true}}}}),db.student.findFirst({where:{tenantId,id:data.studentId},select:{academyUserId:true,fullName:true,email:true,mobilePhone:true}})]);if(isProgramInstructorParticipant(participant,instructor))bad('The assigned instructor cannot join as a participant');}
       if((!previous||previous.status==='CANCELLED')&&(p.status!=='OPEN'||p.endDate<new Date().toISOString().slice(0,10)))bad('Program bookings closed');
       if(!previous&&data.status!=='CONFIRMED')bad('New booking must be confirmed');
       if((!previous||previous.status==='CANCELLED')&&p.feeMinor>0){const inv=data.invoiceId?await this.byId(db,tenantId,'invoices',data.invoiceId):null;if(!inv||inv.status!=='PAID'||inv.currency!=='INR'||Number(inv.balanceDue)!==0||Math.round(Number(inv.amountPaid)*100)<p.feeMinor||inv.membershipPlanId||inv.studentMembershipId)bad('Paid event requires a verified invoice. Contact the institute to confirm booking');}
@@ -295,12 +431,12 @@ export class InstituteService {
     const tenantId=this.context(user,key);const spec=getSpec(key);if(id&&spec.createOnly)bad('This record is immutable');
     return this.transaction(async db=>{const previous=id?await this.byId(db,tenantId,key,id):undefined;const data=validateInstituteInput(spec,body,previous);if(key==='products'&&!id)data.sku=`YOS-${randomUUID().replaceAll('-','').slice(0,12).toUpperCase()}`;if(['enrollments','programBookings'].includes(key)&&data.invoiceId!==(previous?.invoiceId??null)&&!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required to change invoice link');if(key==='enrollments'&&!user.effectivePermissions?.includes('institute:academics_manage')){if(data.trainingMinutes!==(previous?.trainingMinutes??0)||data.attendancePercent!==(previous?.attendancePercent??0)||(data.status==='COMPLETED'&&previous?.status!=='COMPLETED'))throw new ForbiddenException('Academic permission required for progress or completion');}await this.rules(db,tenantId,key,data,previous);const record=id?await table(db,key).update({where:{id,tenantId},data}):await table(db,key).create({data:{...data,tenantId}});if(key==='orders')await table(db,'stock').create({data:{tenantId,productId:data.productId,kind:'OUT',quantity:data.quantity,reason:`Store sale · ${record.id}`}});await db.auditLog.create({data:{tenantId,userId:user.id,action:id?'INSTITUTE_UPDATE':'INSTITUTE_CREATE',resourceType:spec.model,resourceId:record.id}});return record;});
   }
-  async remove(user:AuthenticatedUser,key:string,id:string){const tenantId=this.context(user,key);if(getSpec(key).createOnly||['products','orders','staffSalaries','enrollments','programBookings','submissions','results','practice'].includes(key))bad('Historical records cannot be deleted; retire products by marking them inactive');return this.transaction(async db=>{const previous=await this.byId(db,tenantId,key,id);if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:previous.courseId}}}))bad('Assessment requirements cannot change after certification');await table(db,key).delete({where:{id,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_DELETE',resourceType:getSpec(key).model,resourceId:id}});return {deleted:true};});}
+  async remove(user:AuthenticatedUser,key:string,id:string){const tenantId=this.context(user,key);if(getSpec(key).createOnly||['products','orders','staffSalaries','enrollments','programBookings','submissions','results','practice'].includes(key))bad('Historical records cannot be deleted; retire products by marking them inactive');return this.transaction(async db=>{const previous=await this.byId(db,tenantId,key,id);if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:previous.courseId}}}))bad('Assessment requirements cannot change after certification');if(key==='programs'&&await db.taxInvoice.count({where:{tenantId,lineItems:{some:{metadata:{path:['programId'],equals:id}}}}}))bad('Event has invoices; close it instead of deleting');await table(db,key).delete({where:{id,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_DELETE',resourceType:getSpec(key).model,resourceId:id}});return {deleted:true};});}
   async reports(user:AuthenticatedUser){const tenantId=this.context(user);if(!user.effectivePermissions?.includes('billing:view_financials'))throw new ForbiddenException('Financial reports permission required');const where={tenantId};const [courses,enrollments,programs,bookings,certificates,products,orders,expenses,salaries]=await Promise.all(['courses','enrollments','programs','programBookings','certificates','products','orders','expenses','staffSalaries'].map(key=>table(prisma,key).count({where})));const [sales,cost,payroll,items]=await Promise.all([table(prisma,'orders').aggregate({where,_sum:{totalMinor:true}}),table(prisma,'expenses').aggregate({where,_sum:{amountMinor:true}}),table(prisma,'staffSalaries').aggregate({where:{...where,status:'PAID'},_sum:{amountMinor:true}}),table(prisma,'products').findMany({where,select:{id:true,name:true,sku:true,reorderLevel:true}})]);const inventory=await Promise.all(items.map(async(p:any)=>({...p,onHand:await this.stockBalance(prisma,tenantId,p.id)})));return {courses,enrollments,programs,bookings,certificates,products,orders,expenses,salaries,storeSalesMinor:sales._sum.totalMinor??0,recordedExpensesMinor:cost._sum.amountMinor??0,paidStaffSalaryMinor:payroll._sum.amountMinor??0,inventory};}
   async verify(number:string){if(!/^[0-9a-f-]{36}$/i.test(number))throw new NotFoundException('Certificate not found');const c=await table(prisma,'certificates').findFirst({where:{number,organization:{deletedAt:null}},select:{number:true,studentName:true,courseName:true,trainingHours:true,instituteName:true,signatureName:true,completionDate:true}});if(!c)throw new NotFoundException('Certificate not found');return c;}
   async publicSite(slug:string){const org=await prisma.organization.findFirst({where:{slug,deletedAt:null},select:{id:true,name:true,slug:true,currency:true}});if(!org)throw new NotFoundException('Institute not found');const tenantId=org.id;const [pages,courses,programs]=await Promise.all([table(prisma,'pages').findMany({where:{tenantId,status:'PUBLISHED'},select:{slug:true,title:true,content:true,imageUrl:true}}),table(prisma,'courses').findMany({where:{tenantId,status:'OPEN'},select:{name:true,kind:true,hours:true,syllabus:true,feeMinor:true,imageUrl:true}}),table(prisma,'programs').findMany({where:{tenantId,status:'OPEN'},select:{name:true,kind:true,location:true,startDate:true,endDate:true,feeMinor:true,imageUrl:true}})]);return {name:org.name,slug:org.slug,currency:org.currency,pages,courses,programs};}
   private async portal(auth?:string){if(!auth?.startsWith('Bearer '))throw new UnauthorizedException('Student sign-in required');const session=await prisma.studentPortalSession.findUnique({where:{tokenHash:this.crypto.hashToken(auth.slice(7))},include:{student:true,organization:true}});if(!session||session.revokedAt||session.expiresAt<new Date()||session.student.deletedAt||session.student.status!=='ACTIVE'||session.organization.deletedAt||session.student.tenantId!==session.tenantId)throw new UnauthorizedException('Student session expired or inactive');await assertStudentSessionOrigin(session);return session;}
-  async studentOverview(auth?:string){const session=await this.portal(auth);const tenantId=session.tenantId;const studentId=session.studentId;const enrollments=await table(prisma,'enrollments').findMany({where:{tenantId,studentId,status:{not:'WITHDRAWN'},rel_courseId:{kind:journeyCourseFilter(session.academyJourney)}}});const ids=enrollments.map((e:any)=>e.id),courseIds=enrollments.map((e:any)=>e.courseId);const [courses,assignments,submissions,exams,results,certificates,programs,bookings,practices]=await Promise.all([table(prisma,'courses').findMany({where:{tenantId,id:{in:courseIds}}}),table(prisma,'assignments').findMany({where:{tenantId,courseId:{in:courseIds}}}),table(prisma,'submissions').findMany({where:{tenantId,enrollmentId:{in:ids}}}),table(prisma,'exams').findMany({where:{tenantId,courseId:{in:courseIds}}}),table(prisma,'results').findMany({where:{tenantId,enrollmentId:{in:ids}}}),table(prisma,'certificates').findMany({where:{tenantId,enrollmentId:{in:ids}}}),table(prisma,'programs').findMany({where:{tenantId,status:'OPEN'}}),table(prisma,'programBookings').findMany({where:{tenantId,studentId}}),table(prisma,'practice').findMany({where:{tenantId,enrollmentId:{in:ids}}})]);return {enrollments,courses,assignments,submissions,exams,results,certificates,programs,bookings,practices};}
+  async studentOverview(auth?:string){const session=await this.portal(auth);const tenantId=session.tenantId;const studentId=session.studentId;const enrollments=await table(prisma,'enrollments').findMany({where:{tenantId,studentId,status:{not:'WITHDRAWN'},rel_courseId:{kind:journeyCourseFilter(session.academyJourney)}}});const ids=enrollments.map((e:any)=>e.id),courseIds=enrollments.map((e:any)=>e.courseId);const [courses,assignments,submissions,exams,results,certificates,programs,bookings,practices]=await Promise.all([table(prisma,'courses').findMany({where:{tenantId,id:{in:courseIds}}}),table(prisma,'assignments').findMany({where:{tenantId,courseId:{in:courseIds}}}),table(prisma,'submissions').findMany({where:{tenantId,enrollmentId:{in:ids}}}),table(prisma,'exams').findMany({where:{tenantId,courseId:{in:courseIds}}}),table(prisma,'results').findMany({where:{tenantId,enrollmentId:{in:ids}}}),table(prisma,'certificates').findMany({where:{tenantId,enrollmentId:{in:ids}}}),prisma.instituteProgram.findMany({where:{tenantId,status:'OPEN'},include:{rel_instructorId:{select:{userId:true,displayName:true,user:{select:{email:true,phone:true}}}}}}),table(prisma,'programBookings').findMany({where:{tenantId,studentId}}),table(prisma,'practice').findMany({where:{tenantId,enrollmentId:{in:ids}}})]);return {enrollments,courses,assignments,submissions,exams,results,certificates,programs:programs.map(({rel_instructorId,...row})=>({...row,isInstructor:isProgramInstructorParticipant(session.student,rel_instructorId)})),bookings,practices};}
   async submit(auth:string|undefined,body:any){const session=await this.portal(auth);const tenantId=session.tenantId;return this.transaction(async db=>{const data=validateInstituteInput(getSpec('submissions'),{assignmentId:body?.assignmentId,enrollmentId:body?.enrollmentId,answer:body?.answer,score:0,status:'SUBMITTED'});const e=await this.byId(db,tenantId,'enrollments',data.enrollmentId);if(e.studentId!==session.studentId||e.status!=='ACTIVE')throw new ForbiddenException('Enrollment not available');const course=await this.byId(db,tenantId,'courses',e.courseId);if(!allowsCourse(session.academyJourney,course.kind))throw new ForbiddenException('Course not available for this account type');await this.rules(db,tenantId,'submissions',data);const previous=await table(db,'submissions').findFirst({where:{tenantId,assignmentId:data.assignmentId,enrollmentId:e.id}});if(previous&&previous.status!=='NEEDS_REVISION')bad('Submission already recorded');const record=previous?await table(db,'submissions').update({where:{id:previous.id,tenantId},data}):await table(db,'submissions').create({data:{...data,tenantId}});await db.auditLog.create({data:{tenantId,action:'STUDENT_SUBMISSION',resourceType:'InstituteSubmission',resourceId:record.id}});return record;});}
   async bookProgram(auth:string|undefined,body:any){const s=await this.portal(auth);return this.transaction(async db=>{const data=validateInstituteInput(getSpec('programBookings'),{programId:body?.programId,studentId:s.studentId,status:'CONFIRMED'});const previous=await table(db,'programBookings').findFirst({where:{tenantId:s.tenantId,programId:data.programId,studentId:s.studentId}});if(previous&&previous.status!=='CANCELLED')bad('Already booked');if(previous?.invoiceId)data.invoiceId=previous.invoiceId;await this.rules(db,s.tenantId,'programBookings',data,previous);const result=previous?await table(db,'programBookings').update({where:{id:previous.id,tenantId:s.tenantId},data}):await table(db,'programBookings').create({data:{...data,tenantId:s.tenantId}});await db.auditLog.create({data:{tenantId:s.tenantId,action:'STUDENT_PROGRAM_BOOKING',resourceType:'InstituteProgramBooking',resourceId:result.id}});return result;});}
   async studentFeedback(auth:string|undefined,body:any){const session=await this.portal(auth);const data=validateInstituteInput(getSpec('feedback'),{studentId:session.studentId,subject:body?.subject,rating:body?.rating,message:body?.message});return this.transaction(async db=>{const record=await table(db,'feedback').create({data:{...data,tenantId:session.tenantId}});await db.auditLog.create({data:{tenantId:session.tenantId,action:'STUDENT_FEEDBACK',resourceType:'InstituteFeedback',resourceId:record.id}});return {id:record.id};});}

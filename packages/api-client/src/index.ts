@@ -46,6 +46,9 @@ import {
   CreateLeadRequest,
   UpdateLeadRequest,
   LeadDetails,
+  LeadActivity,
+  SendLeadEmailRequest,
+  LogLeadCallRequest,
   ConvertLeadRequest,
   LeadListQuery,
   CreateClassTypeRequest,
@@ -723,6 +726,18 @@ export class ApiClient {
 
   async getLead(id: string): Promise<LeadDetails> {
     return this.request<LeadDetails>(`/leads/${id}`);
+  }
+
+  async getLeadActivities(id: string): Promise<LeadActivity[]> {
+    return this.request<LeadActivity[]>(`/leads/${id}/activities`);
+  }
+
+  async sendLeadEmail(id: string, data: SendLeadEmailRequest = {}): Promise<{ message: string; providerId: string }> {
+    return this.request(`/leads/${id}/email`, { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async logLeadCall(id: string, data: LogLeadCallRequest): Promise<{ message: string }> {
+    return this.request(`/leads/${id}/call`, { method: 'POST', body: JSON.stringify(data) });
   }
 
   async createLead(data: CreateLeadRequest): Promise<LeadDetails> {

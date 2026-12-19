@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeTimeline,evaluateTimelineAt,importAsanaTimeline,getAsanaTimelineBlocks,timelineGroupMembers,moveAsanaGroup,instantiateActivityTimeline,extractTimelineRange,serializeTimeline,deserializeTimeline,recordTimelineEdit,undoTimelineEdit,redoTimelineEdit} from '../dist/index.js';
+import {normalizeTimeline,evaluateTimelineAt,importAsanaTimeline,getAsanaTimelineBlocks,timelineGroupMembers,moveAsanaGroup,fitAsanaMediaToDuration,instantiateActivityTimeline,extractTimelineRange,serializeTimeline,deserializeTimeline,recordTimelineEdit,undoTimelineEdit,redoTimelineEdit} from '../dist/index.js';
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const ids=(start=100)=>{let n=start;return()=>uuid(n++)};
 const blank=()=>normalizeTimeline({schemaVersion:2,canvas:{width:1920,height:1080},groups:[],items:[],totalDurationMs:0});
@@ -57,4 +57,31 @@ test('a 30-second video fragment keeps its exact duration and source position af
  const shorter=extractTimelineRange(restored,5000,15000,ids(920));
  assert.equal(shorter.totalDurationMs,10000);
  assert.equal(shorter.items[0].config.sourceStartMs,15000);
+});
+
+test('two images and one video can be cut into an exact 20-second Asana slot',()=>{
+ const pack={id:uuid(950),title:'Three media pack',timeline:normalizeTimeline({schemaVersion:2,groups:[],items:[
+  {id:uuid(951),track:'visuals',type:'VISUAL',startMs:0,durationMs:10000,config:{title:'Front pose',mediaAssetId:uuid(961),mediaType:'IMAGE'}},
+  {id:uuid(952),track:'visuals',type:'VISUAL',startMs:10000,durationMs:10000,config:{title:'Side pose',mediaAssetId:uuid(962),mediaType:'IMAGE'}},
+  {id:uuid(953),track:'visuals',type:'VISUAL',startMs:20000,durationMs:10000,config:{title:'Movement',mediaAssetId:uuid(963),mediaType:'VIDEO',sourceStartMs:3000}}
+ ],totalDurationMs:0})};
+ const imported=importAsanaTimeline(blank(),pack,5000,ids(1000));
+ const after=normalizeTimeline({...imported,items:[...imported.items,{id:uuid(980),track:'visuals',type:'VISUAL',startMs:35000,durationMs:5000,config:{title:'Next Asana',mediaAssetId:uuid(981),mediaType:'IMAGE'}}]});
+ const block=getAsanaTimelineBlocks(after)[0];
+ let fitted=fitAsanaMediaToDuration(after,block.id,20000);
+ let clips=timelineGroupMembers(fitted,block.id).sort((a,b)=>a.startMs-b.startMs);
+ assert.equal(getAsanaTimelineBlocks(fitted)[0].durationMs,20000);
+ assert.deepEqual(clips.map(clip=>clip.startMs),[5000,5000+clips[0].durationMs,5000+clips[0].durationMs+clips[1].durationMs]);
+ assert.equal(clips.reduce((sum,clip)=>sum+clip.durationMs,0),20000);
+ assert.equal(fitted.items.find(item=>item.id===uuid(980)).startMs,25000);
+ fitted=fitAsanaMediaToDuration(fitted,block.id,20000,{id:clips[0].id,durationMs:5000});
+ clips=timelineGroupMembers(fitted,block.id).sort((a,b)=>a.startMs-b.startMs);
+ fitted=fitAsanaMediaToDuration(fitted,block.id,20000,{id:clips[1].id,durationMs:5000});
+ clips=timelineGroupMembers(fitted,block.id).sort((a,b)=>a.startMs-b.startMs);
+ assert.deepEqual(clips.map(clip=>clip.durationMs),[5000,5000,10000]);
+ assert.equal(clips[2].config.sourceStartMs,3000);
+ assert.equal(evaluateTimelineAt(fitted,24000).activeVisual?.config.title,'Movement');
+ assert.equal(evaluateTimelineAt(fitted,25000).activeVisual?.config.title,'Next Asana');
+ assert.equal(getAsanaTimelineBlocks(deserializeTimeline(serializeTimeline(fitted)))[0].durationMs,20000);
+ assert.equal(pack.timeline.totalDurationMs,30000);
 });

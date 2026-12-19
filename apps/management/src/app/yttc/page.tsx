@@ -1,22 +1,43 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { AdmissionDecision, type PaidInvoice } from '../../components/admission-decision';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { AdmissionDecision } from '../../components/admission-decision';
 import { useAuth } from '../../context/auth-context';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../../lib/institute-api';
 
 type Course = { id: string; name: string; kind: string; feeMinor: number };
 type Batch = { id: string; name: string; startDate: string; endDate: string | null };
-type Offering = { id: string; status: string; opensAt: string; closesAt: string; course: { name: string; kind: string; hours: number }; batch: { name: string } };
-type Application = { id: string; status: string; fullName: string; phone: string; experience: string; emergencyName: string; emergencyPhone: string; feeMinor: number; studentId: string | null; enrollmentId: string | null; reviewNote: string | null; user: { email: string }; offering: { course: { name: string; kind: string; hours: number }; batch: { name: string } }; checkoutInvoice: { id: string; invoiceNumber: string; status: string; balanceDue: number | string } | null };
-type Admissions = { courses: Course[]; batches: Batch[]; offerings: Offering[]; applications: Application[]; paidInvoices: PaidInvoice[] };
+type Offering = {
+  id: string; status: string; opensAt: string; closesAt: string;
+  course: { name: string; kind: string; hours: number }; batch: { name: string };
+};
+type Application = {
+  id: string; status: string; fullName: string; phone: string; experience: string;
+  emergencyName: string; emergencyPhone: string; feeMinor: number;
+  studentId: string | null; enrollmentId: string | null; reviewNote: string | null;
+  user: { email: string };
+  offering: { courseId: string; course: { name: string; kind: string; hours: number }; batch: { name: string } };
+  checkoutInvoice: { id: string; invoiceNumber: string; status: string; balanceDue: number | string } | null;
+};
+type Admissions = { courses: Course[]; batches: Batch[]; offerings: Offering[]; applications: Application[] };
 type Enrollment = { id: string; trainingMinutes: number; attendancePercent: number; status: string };
-type YttcProgress = { enrollmentId: string; requiredMinutes: number; requiredAttendance: number; recordedMinutes: number; recordedAttendance: number; classMinutes: number; classAttendance: number; completedClasses: number; attendedClasses: number; hasClassEvidence: boolean; pending: string[]; readyToCertify: boolean };
+type YttcProgress = {
+  enrollmentId: string; requiredMinutes: number; requiredAttendance: number;
+  recordedMinutes: number; recordedAttendance: number; classMinutes: number;
+  classAttendance: number; completedClasses: number; attendedClasses: number;
+  hasClassEvidence: boolean; pending: string[]; readyToCertify: boolean;
+};
+type View = 'setup' | 'admissions' | 'training';
 
 const money = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(minor / 100);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Request failed';
-const institute = (section: string) => `/institute?section=${section}`;
+const institute = (section: string, courseId?: string, enrollmentId?: string) => {
+  const query = new URLSearchParams({ section });
+  if (courseId) query.set('courseId', courseId);
+  if (enrollmentId) query.set('enrollmentId', enrollmentId);
+  return `/institute?${query}`;
+};
 
 export default function YttcManagement() {
   const { token, activeTenantId, memberships, isLoading } = useAuth();
@@ -24,80 +45,158 @@ export default function YttcManagement() {
   const [data, setData] = useState<Admissions | null>(null);
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [progress, setProgress] = useState<YttcProgress[]>([]);
+  const [view, setView] = useState<View>('admissions');
+  const [showPublish, setShowPublish] = useState(false);
+  const [openApplicationId, setOpenApplicationId] = useState<string | null>(null);
+  const [showRejected, setShowRejected] = useState(false);
+  const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+  const [trainingError, setTrainingError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState('');
+  const initializedView = useRef(false);
+
   const load = useCallback(async () => {
     if (!token || !activeTenantId) return;
     try {
       const result = await instituteRequest<Admissions>('/management/admissions', token, activeTenantId);
       setData(result);
       setError('');
-      const [rows, liveProgress] = await Promise.all([
-        instituteRequest<Enrollment[]>('/institute/enrollments?page=1', token, activeTenantId).catch(() => []),
-        instituteRequest<YttcProgress[]>('/institute/yttc/progress', token, activeTenantId).catch(() => []),
+      const [enrollmentResult, progressResult] = await Promise.allSettled([
+        instituteRequest<Enrollment[]>('/institute/enrollments?page=1', token, activeTenantId),
+        instituteRequest<YttcProgress[]>('/institute/yttc/progress', token, activeTenantId),
       ]);
-      setEnrollments(rows);
-      setProgress(liveProgress);
-    } catch (cause) { setData(null); setError(errorText(cause)); }
+      setEnrollments(enrollmentResult.status === 'fulfilled' ? enrollmentResult.value : []);
+      setProgress(progressResult.status === 'fulfilled' ? progressResult.value : []);
+      setTrainingError(progressResult.status === 'rejected' ? 'Training progress could not load. Refresh to retry.' : '');
+    } catch (cause) {
+      setData(null);
+      setError(errorText(cause));
+    }
   }, [token, activeTenantId]);
+
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!data || initializedView.current) return;
+    initializedView.current = true;
+    const applicationId = window.location.hash.match(/^#application-(.+)$/)?.[1];
+    if (applicationId) {
+      setView('admissions');
+      setOpenApplicationId(applicationId);
+      if (data.applications.find(row => row.id === applicationId)?.status === 'REJECTED') setShowRejected(true);
+    } else if (data.applications.some(row => row.offering.course.kind === 'YTTC' && ['SUBMITTED', 'UNDER_REVIEW', 'WAITLISTED', 'APPROVED'].includes(row.status))) {
+      setView('admissions');
+    } else if (data.applications.some(row => row.offering.course.kind === 'YTTC' && row.status === 'CONFIRMED')) {
+      setView('training');
+    } else {
+      setView('setup');
+    }
+  }, [data]);
+
   const offerings = useMemo(() => data?.offerings.filter(row => row.course.kind === 'YTTC') ?? [], [data]);
-  const applications = useMemo(() => data?.applications.filter(row => row.offering.course.kind === 'YTTC' && `${row.fullName} ${row.user.email} ${row.offering.course.name} ${row.status}`.toLowerCase().includes(query.toLowerCase())) ?? [], [data, query]);
-  const update = async (path: string, method: 'POST' | 'PATCH', body: unknown, success: string) => {
-    if (!token || !activeTenantId) return;
-    setBusy(true); setError(''); setMessage('');
-    try { await instituteRequest(path, token, activeTenantId, method, body); setMessage(success); await load(); }
-    catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
+  const allApplications = useMemo(() => data?.applications.filter(row => row.offering.course.kind === 'YTTC') ?? [], [data]);
+  const applications = useMemo(() => allApplications.filter(row => row.status !== 'CONFIRMED' && (showRejected || row.status !== 'REJECTED') && `${row.fullName} ${row.user.email} ${row.offering.course.name} ${row.status}`.toLowerCase().includes(query.toLowerCase())), [allApplications, query, showRejected]);
+  const trainees = useMemo(() => allApplications.filter(row => row.status === 'CONFIRMED' && `${row.fullName} ${row.user.email} ${row.offering.course.name}`.toLowerCase().includes(query.toLowerCase())), [allApplications, query]);
+  const pendingCount = allApplications.filter(row => ['SUBMITTED', 'UNDER_REVIEW', 'WAITLISTED', 'APPROVED'].includes(row.status)).length;
+  const confirmedCount = allApplications.filter(row => row.status === 'CONFIRMED').length;
+  const hasCourse = data?.courses.some(course => course.kind === 'YTTC') ?? false;
+  const hasBatch = Boolean(data?.batches.length);
+
+  const update = async (path: string, method: 'POST' | 'PATCH', body: unknown, success: string): Promise<boolean> => {
+    if (!token || !activeTenantId) return false;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await instituteRequest(path, token, activeTenantId, method, body);
+      setMessage(success);
+      await load();
+      return true;
+    } catch (cause) {
+      setError(errorText(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
-  const publish = (event: FormEvent<HTMLFormElement>) => {
+
+  const publish = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    void update('/management/admissions/offerings', 'POST', {
+    const saved = await update('/management/admissions/offerings', 'POST', {
       courseId: fields.get('courseId'), batchId: fields.get('batchId'),
       opensAt: new Date(String(fields.get('opensAt'))).toISOString(),
       closesAt: new Date(String(fields.get('closesAt'))).toISOString(), status: fields.get('status'),
     }, 'YTTC offering saved.');
+    if (saved) setShowPublish(false);
   };
+
   if (isLoading) return <p>Verifying session…</p>;
   if (!token || !activeTenantId) return <div className={cardStyle}>Sign in and select an institute. <Link href="/login" className="underline">Sign in</Link></div>;
-  return <main className="mx-auto max-w-6xl space-y-6 pb-10 [&_input]:min-w-0 [&_select]:min-w-0 [&_label]:min-w-0">
-    <header className="rounded-2xl bg-emerald-950 p-6 text-white sm:p-8"><p className="text-xs font-semibold uppercase tracking-widest text-emerald-200">Institute management</p><h1 className="mt-2 text-3xl font-bold">YTTC management</h1><p className="mt-2 text-sm text-emerald-100">Publish teacher training, review applicants, verify fees and track academic completion.</p></header>
-    <nav aria-label="YTTC workflow" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {[
-        ['1. Set up course', institute('courses'), 'Course, hours, fee and requirements'],
-        ['2. Set up batch', '/classes', 'Dates, instructor and timetable'],
-        ['3. Publish & admit', '#admissions', 'Applications and paid confirmation'],
-        ['4. Track & certify', institute('enrollments'), 'Progress, exams and certificate'],
-      ].map(([title, href, detail]) => <Link key={title} href={href} className={`${cardStyle} block hover:border-emerald-500`}><span className="font-semibold">{title}</span><span className="mt-1 block text-xs text-stone-500">{detail}</span></Link>)}
+
+  const views: { id: View; label: string; count: number; hint: string }[] = [
+    { id: 'setup', label: '1 · Batches', count: offerings.length, hint: 'Publish training' },
+    { id: 'admissions', label: '2 · Admissions', count: pendingCount, hint: 'Review and collect fees' },
+    { id: 'training', label: '3 · Trainees', count: confirmedCount, hint: 'Track and certify' },
+  ];
+
+  return <main className="mx-auto max-w-6xl space-y-5 pb-10 [&_input]:min-w-0 [&_select]:min-w-0 [&_label]:min-w-0">
+    <header className="rounded-2xl bg-emerald-950 p-5 text-white sm:p-7">
+      <p className="text-xs font-semibold uppercase tracking-widest text-emerald-200">Teacher training</p>
+      <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+        <div><h1 className="text-2xl font-bold sm:text-3xl">YTTC management</h1><p className="mt-1 text-sm text-emerald-100">Run your batch from admission to certificate in one place.</p></div>
+        <button type="button" onClick={() => void load()} className="rounded-lg border border-emerald-300 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-900" disabled={busy}>Refresh</button>
+      </div>
+    </header>
+
+    <nav aria-label="YTTC workflow" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      {views.map(item => <button key={item.id} type="button" onClick={() => { setView(item.id); setQuery(''); }} aria-current={view === item.id ? 'step' : undefined} className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${view === item.id ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100' : 'border-stone-200 bg-white hover:border-emerald-400 dark:border-stone-800 dark:bg-stone-900'}`}>
+        <span><span className="block font-semibold">{item.label}</span><span className="block text-xs text-stone-500">{item.hint}</span></span>
+        <span className="rounded-full bg-white px-2 py-1 text-xs font-bold text-emerald-800 dark:bg-stone-800 dark:text-emerald-200">{item.count}</span>
+      </button>)}
     </nav>
+
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
     {message && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">{message}</p>}
     {!data ? <p>{error ? 'YTTC data unavailable. Refresh to retry.' : 'Loading YTTC records…'}</p> : <>
-      <div className="flex justify-end"><button onClick={() => void load()} className={secondaryStyle} disabled={busy}>Refresh records</button></div>
-      <section className="grid gap-3 sm:grid-cols-3">
-        {[['Published YTTC batches', offerings.filter(row => row.status === 'PUBLISHED').length], ['Awaiting review', applications.filter(row => ['SUBMITTED', 'UNDER_REVIEW', 'WAITLISTED'].includes(row.status)).length], ['Confirmed trainees', applications.filter(row => row.status === 'CONFIRMED').length]].map(([label, value]) => <div key={label} className={cardStyle}><p className="text-sm text-stone-500">{label}</p><p className="mt-2 text-3xl font-bold">{value}</p></div>)}
-      </section>
-      <section id="admissions" className={`${cardStyle} scroll-mt-32`}><h2 className="text-xl font-bold">Publish a YTTC batch</h2><p className="mt-1 text-sm text-stone-500">Create an open YTTC course and an active class batch first. The course fee is collected through its admission invoice.</p>
-        <form onSubmit={publish} className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="text-sm">YTTC course<select name="courseId" className={`${inputStyle} mt-1`} required><option value="">Select course</option>{data.courses.filter(course => course.kind === 'YTTC').map(course => <option key={course.id} value={course.id}>{course.name} · {money(course.feeMinor)}</option>)}</select></label>
-          <label className="text-sm">Active batch<select name="batchId" className={`${inputStyle} mt-1`} required><option value="">Select batch</option>{data.batches.map(batch => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select></label>
-          <label className="text-sm">Applications open<input name="opensAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
-          <label className="text-sm">Applications close<input name="closesAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
-          <label className="text-sm">Status<select name="status" className={`${inputStyle} mt-1`}><option value="DRAFT">Draft</option><option value="PUBLISHED">Publish now</option></select></label>
-          <button className={`${buttonStyle} self-end`} disabled={busy || !data.courses.some(course => course.kind === 'YTTC') || !data.batches.length}>Save YTTC offering</button>
-        </form>
-        {(!data.courses.some(course => course.kind === 'YTTC') || !data.batches.length) && <p className="mt-3 text-sm text-amber-700">Add a YTTC course in <Link className="underline" href={institute('courses')}>Academics</Link> and an active batch in <Link className="underline" href="/classes">Classes</Link> before publishing.</p>}
-      </section>
-      <section className={cardStyle}><h2 className="text-xl font-bold">YTTC offerings</h2>{offerings.length ? offerings.map(offering => <article key={offering.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-4"><div><h3 className="font-semibold">{offering.course.name} · {offering.course.hours} hours</h3><p className="text-sm text-stone-500">{offering.batch.name} · {new Date(offering.opensAt).toLocaleDateString('en-IN')}–{new Date(offering.closesAt).toLocaleDateString('en-IN')} · {offering.status}</p></div><div className="flex flex-wrap gap-2">{offering.status === 'PUBLISHED' && slug && <a href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/site/${slug}/apply/course/${offering.id}`} target="_blank" rel="noreferrer" className={secondaryStyle}>Open application ↗</a>}<button disabled={busy} className={secondaryStyle} onClick={() => void update(`/management/admissions/offerings/${offering.id}`, 'PATCH', { status: offering.status === 'PUBLISHED' ? 'CLOSED' : 'PUBLISHED' }, 'Offering status updated.')}>{offering.status === 'PUBLISHED' ? 'Close admissions' : 'Publish'}</button></div></article>) : <p className="mt-3 text-sm text-stone-500">No YTTC offering yet. Create a course and batch, then publish an offering above.</p>}</section>
-      <section className={cardStyle}><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-bold">YTTC applications</h2><input aria-label="Search YTTC applications" placeholder="Search trainee, course or status" value={query} onChange={event => setQuery(event.target.value)} className={`${inputStyle} sm:w-72`} /></div>
-        {applications.length ? applications.map(application => { const enrollment = enrollments.find(row => row.id === application.enrollmentId); const traineeProgress = progress.find(row => row.enrollmentId === application.enrollmentId); return <article key={application.id} id={`application-${application.id}`} className="mt-4 scroll-mt-32 break-words rounded-xl border p-4 dark:border-stone-700"><div className="flex flex-wrap justify-between gap-2"><h3 className="font-bold">{application.fullName} · {application.offering.course.name}</h3><span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-800">{application.status.replaceAll('_', ' ')}</span></div><p className="mt-1 text-sm text-stone-500">{application.user.email} · {application.phone} · {application.offering.batch.name} · {application.offering.course.hours} hours</p><p className="mt-1 text-sm">Experience: {application.experience || 'Not provided'} · Emergency contact: {application.emergencyName} ({application.emergencyPhone})</p><p className="mt-1 text-sm">Quoted fee: {money(application.feeMinor)}</p>{application.reviewNote && <p className="mt-2 text-sm">Review: {application.reviewNote}</p>}
-          <AdmissionDecision application={application} paidInvoices={data.paidInvoices} reload={load} />
-          {application.status === 'CONFIRMED' && <div className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950"><p className="font-semibold">Trainee enrolled{enrollment ? ` · ${enrollment.status} · ${Math.round(enrollment.trainingMinutes / 60)} verified hours · ${enrollment.attendancePercent}% attendance` : ''}</p>{traineeProgress && <div className="mt-3 rounded-lg border border-emerald-200 bg-white p-3"><p className="font-semibold">Class attendance → academic progress</p><p className="mt-1">Completed classes: {traineeProgress.attendedClasses}/{traineeProgress.completedClasses} · Class hours: {(traineeProgress.classMinutes / 60).toFixed(1)}/{(traineeProgress.requiredMinutes / 60).toFixed(0)} · Attendance: {traineeProgress.classAttendance}%/{traineeProgress.requiredAttendance}%</p><p className="mt-1 text-xs text-stone-600">Academics record: {(traineeProgress.recordedMinutes / 60).toFixed(1)} hours · {traineeProgress.recordedAttendance}% attendance. Only finalized class attendance is counted.</p>{traineeProgress.hasClassEvidence && (traineeProgress.classMinutes !== traineeProgress.recordedMinutes || traineeProgress.classAttendance !== traineeProgress.recordedAttendance) && <button type="button" disabled={busy} className={`${secondaryStyle} mt-2`} onClick={() => { if ((traineeProgress.recordedMinutes || traineeProgress.recordedAttendance) && !window.confirm('Replace the verified academic hours and attendance with finalized class attendance?')) return; void update(`/institute/yttc/progress/${traineeProgress.enrollmentId}/sync`, 'POST', { replaceExisting: true }, 'YTTC progress synced from finalized classes.'); }}>Sync class progress</button>}<p className="mt-2 text-xs font-semibold">{traineeProgress.readyToCertify ? 'Certificate requirements met' : `Still needed: ${traineeProgress.pending.join(', ')}`}</p></div>}<div className="mt-2 flex flex-wrap gap-3"><Link href={institute('enrollments')} className="underline">Progress</Link><Link href={institute('assignments')} className="underline">Assignments</Link><Link href={institute('exams')} className="underline">Exams</Link><Link href={institute('practice')} className="underline">Teaching practice</Link><Link href={institute('certificates')} className="underline">Certificates</Link></div></div>}
-        </article>; }) : <p className="mt-4 text-sm text-stone-500">No matching YTTC applications.</p>}
-      </section>
+      {view === 'setup' && <section className={`${cardStyle} space-y-5`}>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">YTTC batches</h2><p className="mt-1 text-sm text-stone-500">Choose a course and class batch, then open applications.</p></div><button type="button" onClick={() => setShowPublish(value => !value)} className={buttonStyle}>{showPublish ? 'Close form' : '+ Add YTTC batch'}</button></div>
+        {(!hasCourse || !hasBatch) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Before publishing: {!hasCourse && <Link className="font-semibold underline" href={institute('courses')}>create a YTTC course</Link>}{!hasCourse && !hasBatch ? ' and ' : ''}{!hasBatch && <Link className="font-semibold underline" href="/classes">create an active class batch</Link>}.</div>}
+        {showPublish && <form onSubmit={event => void publish(event)} className="grid gap-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 sm:grid-cols-2 dark:border-emerald-900 dark:bg-emerald-950/20">
+          <label className="text-sm font-medium">YTTC course<select name="courseId" className={`${inputStyle} mt-1`} required><option value="">Select course</option>{data.courses.filter(course => course.kind === 'YTTC').map(course => <option key={course.id} value={course.id}>{course.name} · {money(course.feeMinor)}</option>)}</select></label>
+          <label className="text-sm font-medium">Class batch<select name="batchId" className={`${inputStyle} mt-1`} required><option value="">Select batch</option>{data.batches.map(batch => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select></label>
+          <label className="text-sm font-medium">Applications open<input name="opensAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
+          <label className="text-sm font-medium">Applications close<input name="closesAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
+          <label className="text-sm font-medium">Save as<select name="status" className={`${inputStyle} mt-1`}><option value="PUBLISHED">Publish now</option><option value="DRAFT">Draft</option></select></label>
+          <button type="submit" className={`${buttonStyle} self-end`} disabled={busy || !hasCourse || !hasBatch}>Save batch</button>
+        </form>}
+        {offerings.length ? <div className="divide-y divide-stone-200 dark:divide-stone-800">{offerings.map(offering => <article key={offering.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><h3 className="font-semibold">{offering.course.name} · {offering.batch.name}</h3><p className="text-xs text-stone-500">{offering.course.hours} hours · {new Date(offering.opensAt).toLocaleDateString('en-IN')}–{new Date(offering.closesAt).toLocaleDateString('en-IN')} · {offering.status.replaceAll('_', ' ')}</p></div><div className="flex flex-wrap gap-2">{offering.status === 'PUBLISHED' && slug && <a href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/site/${slug}/apply/course/${offering.id}`} target="_blank" rel="noreferrer" className={secondaryStyle}>Application link ↗</a>}<button type="button" disabled={busy} className={secondaryStyle} onClick={() => void update(`/management/admissions/offerings/${offering.id}`, 'PATCH', { status: offering.status === 'PUBLISHED' ? 'CLOSED' : 'PUBLISHED' }, 'Offering status updated.')}>{offering.status === 'PUBLISHED' ? 'Close admissions' : 'Publish'}</button></div></article>)}</div> : <p className="text-sm text-stone-500">No YTTC batches published yet.</p>}
+      </section>}
+
+      {view === 'admissions' && <section className={`${cardStyle} space-y-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Applications</h2><p className="mt-1 text-sm text-stone-500">Open one applicant to review, invoice and confirm enrollment.</p></div><input aria-label="Search YTTC applications" placeholder="Search applicants" value={query} onChange={event => setQuery(event.target.value)} className={`${inputStyle} sm:w-64`} /></div>
+        {allApplications.some(row => row.status === 'REJECTED') && <button type="button" className="text-sm font-medium text-emerald-700 underline" onClick={() => setShowRejected(value => !value)}>{showRejected ? 'Hide rejected applications' : 'Show rejected applications'}</button>}
+        {applications.length ? <div className="space-y-2">{applications.map(application => <article key={application.id} id={`application-${application.id}`} className="scroll-mt-32 rounded-xl border border-stone-200 dark:border-stone-800">
+          <button type="button" aria-expanded={openApplicationId === application.id} onClick={() => setOpenApplicationId(openApplicationId === application.id ? null : application.id)} className="flex w-full flex-wrap items-center justify-between gap-2 p-4 text-left"><span><span className="block font-semibold">{application.fullName}</span><span className="block text-xs text-stone-500">{application.offering.course.name} · {application.offering.batch.name}</span></span><span className="flex items-center gap-2"><span className="rounded-full bg-stone-100 px-2 py-1 text-xs font-medium text-stone-700">{application.status.replaceAll('_', ' ')}</span><span aria-hidden="true">{openApplicationId === application.id ? '−' : '+'}</span></span></button>
+          {openApplicationId === application.id && <div className="border-t border-stone-200 p-4 text-sm dark:border-stone-800"><p><a className="font-medium text-emerald-700 underline" href={`mailto:${application.user.email}`}>{application.user.email}</a> · <a className="font-medium text-emerald-700 underline" href={`tel:${application.phone.replace(/[^+\d]/g, '')}`}>{application.phone}</a></p><p className="mt-1 text-stone-500">Experience: {application.experience || 'Not provided'} · Emergency: {application.emergencyName} ({application.emergencyPhone})</p><p className="mt-1">Course fee: {money(application.feeMinor)}</p>{application.reviewNote && <p className="mt-2">Review: {application.reviewNote}</p>}<AdmissionDecision application={application} reload={load} compact /></div>}
+        </article>)}</div> : <p className="py-6 text-center text-sm text-stone-500">No matching applications. Confirmed trainees are under Trainees.</p>}
+      </section>}
+
+      {view === 'training' && <section className={`${cardStyle} space-y-4`}>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Trainees & certification</h2><p className="mt-1 text-sm text-stone-500">Class attendance feeds progress; finish assessments before issuing a certificate.</p></div><input aria-label="Search YTTC trainees" placeholder="Search trainees" value={query} onChange={event => setQuery(event.target.value)} className={`${inputStyle} sm:w-64`} /></div>
+        {trainingError && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{trainingError}</p>}
+        {trainees.length ? <div className="space-y-3">{trainees.map(application => {
+          const enrollment = enrollments.find(row => row.id === application.enrollmentId);
+          const traineeProgress = progress.find(row => row.enrollmentId === application.enrollmentId);
+          const needsSync = traineeProgress?.hasClassEvidence && (traineeProgress.classMinutes !== traineeProgress.recordedMinutes || traineeProgress.classAttendance !== traineeProgress.recordedAttendance);
+          return <article key={application.id} className="rounded-xl border border-stone-200 p-4 dark:border-stone-800"><div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{application.fullName}</h3><p className="text-xs text-stone-500">{application.offering.course.name} · {application.offering.batch.name}</p></div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${traineeProgress?.readyToCertify ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{traineeProgress?.readyToCertify ? 'Ready to certify' : 'In training'}</span></div>
+            <p className="mt-3 text-sm">{enrollment ? `${Math.round(enrollment.trainingMinutes / 60)} verified hours · ${enrollment.attendancePercent}% attendance` : 'Academic enrollment pending'}{traineeProgress && !traineeProgress.readyToCertify ? ` · Still needed: ${traineeProgress.pending.join(', ')}` : ''}</p>
+            <div className="mt-3 flex flex-wrap gap-2">{needsSync && traineeProgress && <button type="button" disabled={busy} className={buttonStyle} onClick={() => { if ((traineeProgress.recordedMinutes || traineeProgress.recordedAttendance) && !window.confirm('Replace the verified academic hours and attendance with finalized class attendance?')) return; void update(`/institute/yttc/progress/${traineeProgress.enrollmentId}/sync`, 'POST', { replaceExisting: true }, 'YTTC progress synced from finalized classes.'); }}>Sync class progress</button>}<Link href={institute('enrollments', application.offering.courseId, application.enrollmentId ?? undefined)} className={secondaryStyle}>Open academic record</Link></div>
+            {traineeProgress && <details className="mt-3 text-xs text-stone-600"><summary className="cursor-pointer font-medium">Class attendance details</summary><p className="mt-2">Finalized classes: {traineeProgress.attendedClasses}/{traineeProgress.completedClasses} · Class hours: {(traineeProgress.classMinutes / 60).toFixed(1)}/{(traineeProgress.requiredMinutes / 60).toFixed(0)} · Class attendance: {traineeProgress.classAttendance}%/{traineeProgress.requiredAttendance}%</p><p className="mt-1">Academic record: {(traineeProgress.recordedMinutes / 60).toFixed(1)} hours · {traineeProgress.recordedAttendance}% attendance.</p></details>}
+          </article>;
+        })}</div> : <p className="py-6 text-center text-sm text-stone-500">No confirmed trainees yet. Confirm a paid application under Admissions.</p>}
+        <Link href={institute('courses')} className={`${secondaryStyle} w-full justify-between`}>Open Academics workspace <span aria-hidden="true">→</span></Link>
+      </section>}
     </>}
   </main>;
 }

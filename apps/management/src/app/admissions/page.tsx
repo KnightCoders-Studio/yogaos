@@ -324,7 +324,7 @@ function AdmissionsView() {
                     )}
                   </p>
                   {a.reviewNote && <p className="text-sm">Review: {a.reviewNote}</p>}
-                  <AdmissionDecision application={a} paidInvoices={data.paidInvoices} reload={load} />
+                  <AdmissionDecision application={a} reload={load} />
                 </article>
               ))}
             {!data.applications.length && <p>No applications received.</p>}

@@ -35,6 +35,8 @@ export class InvoicesService {
     userId: string,
     branchScope?: BranchScopeContext,
     academyCourseApplicationId?: string,
+    eventProgramId?: string,
+    trainingCourseId?: string,
   ): Promise<TaxInvoiceDetails> {
     const student = await prisma.student.findFirst({
       where: { id: data.studentId, tenantId, deletedAt: null },
@@ -144,6 +146,20 @@ export class InvoicesService {
 
     const invoice = await prisma.$transaction(async (tx) => {
       const membershipTermsSnapshot = await membershipTerms(tx);
+      if(eventProgramId){
+        if(data.membershipPlanId||data.studentMembershipId||academyCourseApplicationId)throw new BadRequestException('Event invoice cannot be linked to a membership or course admission');
+        const program=await tx.instituteProgram.findFirst({where:{tenantId,id:eventProgramId}});
+        if(!program||program.status!=='OPEN'||program.endDate<now.toISOString().slice(0,10)||program.feeMinor<=0)throw new BadRequestException('Paid event is unavailable');
+        if(data.lineItems.length!==1||data.lineItems[0]?.quantity!==1||Math.round(data.lineItems[0]!.unitPrice*100)!==program.feeMinor||data.discountAmount!==0)throw new BadRequestException('Event invoice amount must match the program fee');
+        if(await tx.taxInvoice.findFirst({where:{tenantId,studentId:student.id,status:{notIn:['VOID','CREDITED']},lineItems:{some:{metadata:{path:['programId'],equals:eventProgramId}}}}}))throw new BadRequestException('Event invoice already exists for this participant. Use the existing invoice.');
+      }
+      if(trainingCourseId){
+        if(data.membershipPlanId||data.studentMembershipId||academyCourseApplicationId||eventProgramId)throw new BadRequestException('Training invoice cannot be linked to a membership, event or course application');
+        const course=await tx.instituteCourse.findFirst({where:{tenantId,id:trainingCourseId}});
+        if(!course||course.status!=='OPEN'||course.feeMinor<=0)throw new BadRequestException('Paid training course is unavailable');
+        if(data.lineItems.length!==1||data.lineItems[0]?.quantity!==1||Math.round(data.lineItems[0]!.unitPrice*100)!==course.feeMinor||data.discountAmount!==0)throw new BadRequestException('Training invoice amount must match the course fee');
+        if(await tx.taxInvoice.findFirst({where:{tenantId,studentId:student.id,status:{notIn:['VOID','CREDITED']},lineItems:{some:{metadata:{path:['courseId'],equals:trainingCourseId}}}}}))throw new BadRequestException('Training invoice already exists for this student. Use the existing invoice.');
+      }
       if(data.membershipPlanId){
         const scope={tenantId,studentId:student.id,membershipPlanId:data.membershipPlanId};
         if(await tx.studentMembership.findFirst({where:{...scope,...ownedPlanWhere(now)}}))throw new BadRequestException('This package is already owned. Renew after expiry.');
@@ -210,6 +226,7 @@ export class InvoicesService {
               sgstAmount: item.sgstAmount,
               igstAmount: item.igstAmount,
               totalAmount: item.totalAmount,
+              ...(eventProgramId?{metadata:{kind:'INSTITUTE_PROGRAM',programId:eventProgramId}}:trainingCourseId?{metadata:{kind:'INSTITUTE_TRAINING',courseId:trainingCourseId}}:{}),
             })),
           },
         },
