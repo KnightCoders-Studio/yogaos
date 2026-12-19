@@ -44,55 +44,6 @@ export const NotificationDeliveryStatusEnum = z.enum([
 ]);
 export type NotificationDeliveryStatus = z.infer<typeof NotificationDeliveryStatusEnum>;
 
-export const MembershipRenewalStatusEnum = z.enum([
-  'UPCOMING',
-  'RENEWED',
-  'LAPSED',
-  'OPTED_OUT',
-]);
-export type MembershipRenewalStatus = z.infer<typeof MembershipRenewalStatusEnum>;
-
-// ----------------------------------------------------------------------------
-// Membership Renewal Schemas
-// ----------------------------------------------------------------------------
-export const UpcomingRenewalsQuerySchema = z.object({
-  daysAhead: z.coerce.number<number>().int().min(0).max(90).default(7).optional(),
-  status: MembershipRenewalStatusEnum.optional(),
-  branchId: z.string().uuid().optional(),
-  includeExpired: z.coerce.boolean<boolean>().default(true).optional(),
-  page: z.coerce.number<number>().int().min(1).default(1).optional(),
-  limit: z.coerce.number<number>().int().min(1).max(100).default(20).optional(),
-});
-export type UpcomingRenewalsQuery = z.infer<typeof UpcomingRenewalsQuerySchema>;
-
-export const RenewMembershipSchema = z.object({
-  studentMembershipId: z.string().uuid(),
-  targetPlanId: z.string().uuid().optional(),
-  startDate: z.string().datetime().optional(),
-  customPrice: z.number().min(0).optional(),
-  collectPaymentNow: z.boolean().default(false).optional(),
-  paymentMode: z.enum(['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'ONLINE']).default('UPI').optional(),
-  utrReference: z.string().max(100).optional(),
-  notes: z.string().max(500).optional(),
-  autoRenewConsent: z.boolean().optional(),
-  idempotencyKey: z.string().max(100).optional(),
-});
-export type RenewMembershipInput = z.infer<typeof RenewMembershipSchema>;
-
-export const MembershipRenewalResultSchema = z.object({
-  newMembershipId: z.string().uuid(),
-  previousMembershipId: z.string().uuid(),
-  studentId: z.string().uuid(),
-  membershipPlanId: z.string().uuid(),
-  startDate: z.date().or(z.string()),
-  expiryDate: z.date().or(z.string()),
-  totalCredits: z.number(),
-  invoiceId: z.string().uuid().optional(),
-  paymentTransactionId: z.string().uuid().optional(),
-  status: z.string(),
-});
-export type MembershipRenewalResult = z.infer<typeof MembershipRenewalResultSchema>;
-
 // ----------------------------------------------------------------------------
 // Billing Reminders & Notifications Schemas
 // ----------------------------------------------------------------------------

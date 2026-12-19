@@ -10,7 +10,6 @@ const publicRoutes = [
   '/register',
   '/forgot-password',
   '/reset-password',
-  '/accept-invite',
   '/unauthorized',
 ];
 const teachingRoutes = [
@@ -20,9 +19,9 @@ const teachingRoutes = [
   '/classes',
   '/classes/sessions',
   '/bookings/roster',
-  '/conductor',
+  '/conductor-v2',
   '/live',
-  '/sequences',
+  '/sequences-v2',
   '/asana-library',
   '/media-library',
 ];
@@ -60,11 +59,6 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
       {teaching && (
         <Link className="block underline" href="/instructor">
           Return to instructor dashboard
-        </Link>
-      )}
-      {!activeRole && (
-        <Link className="block underline" href="/accept-invite">
-          Accept a staff invitation
         </Link>
       )}
       {memberships

@@ -15,9 +15,6 @@ import { InvoicesService } from '../src/modules/billing/invoices.service.js';
 import { PaymentsService } from '../src/modules/billing/payments.service.js';
 import { RefundsService } from '../src/modules/billing/refunds.service.js';
 import { CollectionsSummaryService } from '../src/modules/billing/collections-summary.service.js';
-import { CreditLedgerService } from '../src/modules/student-plans/credit-ledger.service.js';
-import { StudentMembershipsService } from '../src/modules/student-plans/student-memberships.service.js';
-import { PlansService } from '../src/modules/student-plans/plans.service.js';
 import { AuditService } from '../src/common/services/audit.service.js';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
@@ -29,9 +26,6 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
   let paymentsService: PaymentsService;
   let refundsService: RefundsService;
   let collectionsSummaryService: CollectionsSummaryService;
-  let creditLedgerService: CreditLedgerService;
-  let studentMembershipsService: StudentMembershipsService;
-  let plansService: PlansService;
 
   // Cleanup tracking
   const createdOrgIds: string[] = [];
@@ -50,18 +44,13 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
   let studentA2: string;
   let studentB1: string;
 
-  let membershipA1Id: string;
-
   beforeAll(async () => {
     auditService = new AuditService();
     taxSettingsService = new TaxSettingsService(auditService);
     numberingService = new NumberingService();
-    creditLedgerService = new CreditLedgerService(auditService);
-    studentMembershipsService = new StudentMembershipsService(auditService, creditLedgerService);
-    plansService = new PlansService(auditService);
     invoicesService = new InvoicesService(numberingService, taxSettingsService, auditService);
     paymentsService = new PaymentsService(numberingService, auditService);
-    refundsService = new RefundsService(numberingService, creditLedgerService, auditService);
+    refundsService = new RefundsService(numberingService, auditService);
     collectionsSummaryService = new CollectionsSummaryService();
 
     // 1. Create Tenant A
@@ -221,29 +210,6 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
     });
     studentB1 = stB1.id;
     createdStudentIds.push(studentB1);
-
-    // 6. Create a class pack plan & membership for Student A1 to test credit adjustments on refund
-    const plan = await plansService.createPlan(
-      tenantA,
-      {
-        name: '10 Class Pass Pack',
-        planType: 'CLASS_PACK',
-        price: 3500,
-        validityDays: 30,
-        creditCount: 10,
-      },
-      staffA
-    );
-
-    const mem = await studentMembershipsService.assignMembership(
-      tenantA,
-      {
-        studentId: studentA1,
-        planId: plan.id,
-      },
-      staffA
-    );
-    membershipA1Id = mem.id;
   });
 
   afterAll(async () => {
@@ -254,8 +220,6 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
     await prisma.invoiceLineItem.deleteMany({ where: { tenantId: { in: createdOrgIds } } });
     await prisma.taxInvoice.deleteMany({ where: { tenantId: { in: createdOrgIds } } });
     await prisma.membershipCreditLedger.deleteMany({ where: { tenantId: { in: createdOrgIds } } });
-    await prisma.studentMembership.deleteMany({ where: { tenantId: { in: createdOrgIds } } });
-    await prisma.membershipPlan.deleteMany({ where: { tenantId: { in: createdOrgIds } } });
     await prisma.studentActivity.deleteMany({ where: { studentId: { in: createdStudentIds } } });
     await prisma.student.deleteMany({ where: { id: { in: createdStudentIds } } });
     await prisma.room.deleteMany({ where: { tenantId: { in: createdOrgIds } } });
@@ -402,9 +366,8 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
         tenantA,
         {
           studentId: studentA1,
-          studentMembershipId: membershipA1Id,
           customerStateCode: 'DL',
-          lineItems: [{ description: '10 Class Pass Renewal', unitPrice: 3000, quantity: 1 }], // 3000 + 540 tax = 3540
+          lineItems: [{ description: 'Batch Tuition Fee', unitPrice: 3000, quantity: 1 }], // 3000 + 540 tax = 3540
         },
         staffA
       );
@@ -416,7 +379,6 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
         {
           invoiceId: invoiceToPay.id,
           studentId: studentA1,
-          studentMembershipId: membershipA1Id,
           amount: 2000,
           paymentMode: PaymentMode.UPI,
           utrReference: 'UPI123456789012',
@@ -520,7 +482,6 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
         tenantA,
         {
           studentId: studentA1,
-          studentMembershipId: membershipA1Id,
           customerStateCode: 'DL',
           lineItems: [{ description: 'Drop-in Weekend Special', unitPrice: 2000, quantity: 1 }], // 2000 + 360 tax = 2360
         },
@@ -532,7 +493,6 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
         {
           invoiceId: refundInvoice.id,
           studentId: studentA1,
-          studentMembershipId: membershipA1Id,
           amount: 2360,
           paymentMode: PaymentMode.UPI,
         },
@@ -610,44 +570,24 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
       expect(duplicate.refundNumber).toBe(first.refundNumber);
     });
 
-    it('processes full remaining refund with entitlement credit restoration', async () => {
-      // Check current pass balance before refund
-      const memBefore = await prisma.studentMembership.findUnique({
-        where: { id: membershipA1Id },
-      });
-      const creditsBefore = memBefore?.remainingCredits ?? 0;
-
+    it('processes full remaining refund', async () => {
       // Current refunded: 1000 + 200 = 1200. Remaining: 2360 - 1200 = 1160
       const refund = await refundsService.processRefund(
         tenantA,
         {
           paymentTransactionId: refundPayment.id,
           amount: 1160,
-          reason: 'Full cancellation and pass credit adjustment',
-          restoreMembershipCredit: true,
+          reason: 'Full cancellation refund',
         },
         staffA
       );
 
       expect(refund.status).toBe(RefundStatus.COMPLETED);
-      expect(refund.creditRestored).toBe(true);
 
       // Verify payment transitions to fully REFUNDED
       const updatedPayment = await paymentsService.getPayment(tenantA, refundPayment.id);
       expect(updatedPayment.status).toBe(PaymentStatus.REFUNDED);
       expect(updatedPayment.refundedAmount).toBe(2360);
-
-      // Verify credit ledger recorded the restoration
-      const ledger = await prisma.membershipCreditLedger.findFirst({
-        where: { studentMembershipId: membershipA1Id, entryType: 'REFUND_RESTORE' },
-      });
-      expect(ledger).toBeDefined();
-      expect(ledger?.creditsDelta).toBe(1);
-
-      const memAfter = await prisma.studentMembership.findUnique({
-        where: { id: membershipA1Id },
-      });
-      expect(memAfter?.remainingCredits).toBe(creditsBefore + 1);
     });
   });
 

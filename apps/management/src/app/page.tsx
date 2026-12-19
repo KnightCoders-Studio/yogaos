@@ -29,7 +29,7 @@ export default function Home() {
         </h1>
         <p className="max-w-2xl text-stone-600">
           Run your yoga studio end-to-end: multi-branch scheduling, student CRM &amp; encrypted health safety notes,
-          waitlist-aware attendance, and the deterministic offline-first Automated Class Conductor.
+          attendance tracking, and the Studio V3 Conductor &amp; Sequence Builder.
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-2">
           <Link href="/register">
@@ -40,11 +40,6 @@ export default function Home() {
           <Link href="/login">
             <Button variant="outline" size="md">
               Sign In
-            </Button>
-          </Link>
-          <Link href="/accept-invite">
-            <Button variant="outline" size="md">
-              Join with Invite Token
             </Button>
           </Link>
         </div>
@@ -61,7 +56,7 @@ export default function Home() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-stone-600">
-              Manage physical branches, shala capacities, staff invitations, leads, and role-filtered health notes.
+              Manage physical branches, direct staff onboarding, leads, and role-filtered health notes.
             </p>
             <Link href="/login" className="block">
               <Button variant="outline" size="sm" className="w-full">
@@ -77,11 +72,11 @@ export default function Home() {
               <CardTitle>Schedules &amp; Attendance</CardTitle>
               <Badge variant="success">Live</Badge>
             </div>
-            <CardDescription>Batches, FIFO waitlists, rapid roster, and kiosk check-in.</CardDescription>
+            <CardDescription>Batches, rapid roster, and kiosk check-in.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-stone-600">
-              Check instructor availability across studios, manage waitlists, and check in walk-ins.
+              Check instructor availability across studios, track sessions, and check in walk-ins.
             </p>
             <Link href="/login" className="block">
               <Button variant="outline" size="sm" className="w-full">

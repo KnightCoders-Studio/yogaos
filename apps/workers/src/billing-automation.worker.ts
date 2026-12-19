@@ -1,4 +1,4 @@
-import { prisma, NotificationDeliveryStatus, MembershipRenewalStatus } from '@yogaos/database';
+import { prisma, NotificationDeliveryStatus } from '@yogaos/database';
 import { getLogger } from '@yogaos/logger';
 import {
   buildWorkerBranchContext,
@@ -70,65 +70,6 @@ export class BillingAutomationWorker {
             });
           }
         });
-      }
-
-      // 2. Mark lapsed memberships (expired > 30 days ago, not renewed) per isolated (tenantId, branchId) context
-      const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      const lapsedCandidates = await prisma.studentMembership.findMany({
-        where: {
-          status: 'ACTIVE',
-          renewalStatus: MembershipRenewalStatus.UPCOMING,
-          expiryDate: { lte: thirtyDaysAgo },
-        },
-        select: {
-          id: true,
-          tenantId: true,
-          homeBranchId: true,
-        },
-      });
-
-      const groups = new Map<
-        string,
-        { tenantId: string; branchId: string | null; ids: string[] }
-      >();
-      for (const item of lapsedCandidates) {
-        const branchId = item.homeBranchId ?? null;
-        const key = `${item.tenantId}::${branchId ?? 'ALL'}`;
-        const existing = groups.get(key);
-        if (existing) {
-          existing.ids.push(item.id);
-        } else {
-          groups.set(key, { tenantId: item.tenantId, branchId, ids: [item.id] });
-        }
-      }
-
-      let totalLapsed = 0;
-      for (const group of groups.values()) {
-        const ctx = buildWorkerBranchContext(group.tenantId, group.branchId);
-        await workerContext.run(ctx, async () => {
-          const activeCtx = workerContext.get()!;
-          options?.onContextEnter?.(activeCtx);
-
-          const res = await prisma.studentMembership.updateMany({
-            where: {
-              tenantId: activeCtx.tenantId,
-              homeBranchId: activeCtx.branchId,
-              id: { in: group.ids },
-              status: 'ACTIVE',
-              renewalStatus: MembershipRenewalStatus.UPCOMING,
-              expiryDate: { lte: thirtyDaysAgo },
-            },
-            data: {
-              renewalStatus: MembershipRenewalStatus.LAPSED,
-              status: 'EXPIRED',
-            },
-          });
-          totalLapsed += res.count;
-        });
-      }
-
-      if (totalLapsed > 0) {
-        logger.info({ lapsedCount: totalLapsed }, 'Marked expired memberships as lapsed');
       }
 
       logger.info('Billing automation cycle completed successfully');

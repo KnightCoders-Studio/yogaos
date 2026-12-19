@@ -456,8 +456,8 @@ export default function LoginPage() {
 
               <p className="text-center text-xs text-stone-500 mt-3">
                 Class passes open the specific class, not your account.{' '}
-                <Link href="/portal" className="text-emerald-700 font-medium hover:underline dark:text-emerald-400">
-                  Open Student Portal
+                <Link href="/student" className="text-emerald-700 font-medium hover:underline dark:text-emerald-400">
+                  Open Student Dashboard
                 </Link>
               </p>
             </div>

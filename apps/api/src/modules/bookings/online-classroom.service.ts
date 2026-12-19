@@ -113,7 +113,7 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     const [booking, portal] = await Promise.all([
       prisma.booking.findUnique({
         where: { joinToken },
-        include: { session: true, attendance: true, studentMembership: true,
+        include: { session: true, attendance: true,
           student: { select: { status: true, deletedAt: true, academyUserId: true, fullName: true } },
           organization: { select: { deletedAt: true } } },
       }),
@@ -131,14 +131,6 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     await assertStudentSessionOrigin({ ...portal, student: booking.student });
     if (booking.attendanceMode !== 'ONLINE' || booking.session.deliveryMode === 'OFFLINE') {
       throw new ForbiddenException('Studio bookings use front-desk check-in and check-out');
-    }
-    const membership = booking.studentMembership;
-    if (!checkout && membership && (membership.deletedAt || membership.status !== 'ACTIVE' ||
-        membership.startDate > booking.session.startTimestamp || membership.expiryDate <= now ||
-        (membership.attendanceModeSnapshot && membership.attendanceModeSnapshot !== 'ONLINE') ||
-        (membership.batchIdSnapshot && membership.batchIdSnapshot !== booking.session.batchId) ||
-        (!membership.isMultiBranchSnapshot && membership.homeBranchId !== booking.session.branchId))) {
-      throw new ForbiddenException('Your membership no longer covers this online booking');
     }
     if (booking.session.status === 'CANCELLED' || (!checkout && !onlineClassIsOpen(booking.session, now))) {
       throw new BadRequestException('Online class access is available during the scheduled class only');

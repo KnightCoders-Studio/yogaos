@@ -27,8 +27,7 @@ export function NavHeader() {
     const sync = () => setActiveHref(window.location.pathname + window.location.search + window.location.hash);
     sync();
     window.addEventListener('popstate', sync);
-    window.addEventListener('yogaos-portal-section', sync);
-    return () => { window.removeEventListener('popstate', sync); window.removeEventListener('yogaos-portal-section', sync); };
+    return () => { window.removeEventListener('popstate', sync); };
   }, [path]);
 
   useEffect(() => {
@@ -44,10 +43,7 @@ export function NavHeader() {
   const navigate = (href: string) => {
     setOpen(false);
     setActiveHref(href);
-    if (path === '/portal' && href.startsWith('/portal?')) {
-      window.history.pushState({}, '', href);
-      window.dispatchEvent(new CustomEvent('yogaos-portal-section', { detail: href.split('section=')[1] }));
-    } else router.push(href);
+    router.push(href);
   };
 
   const signOut = async () => {

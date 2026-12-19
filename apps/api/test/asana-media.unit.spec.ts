@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { MediaService } from '../src/modules/media/media.service.js';
-import { CreateAsanaSchema, CreateMediaAssetSchema } from '@yogaos/contracts';
+import { CreateMediaAssetSchema } from '@yogaos/contracts';
 import { MediaType } from '@yogaos/database';
 
-describe('P14 Asana & Media Management Unit Tests', () => {
+describe('Media Management Unit Tests', () => {
   const dummyAuditService = { log: () => Promise.resolve() } as any;
   const mediaService = new MediaService(dummyAuditService);
 
@@ -89,42 +89,6 @@ describe('P14 Asana & Media Management Unit Tests', () => {
   });
 
   describe('Contract Schema Validations', () => {
-    it('validates a complete, valid Asana creation contract', () => {
-      const validPayload = {
-        sanskritName: 'ताड़ासन',
-        sanskritNameIast: 'Tāḍāsana',
-        englishName: 'Mountain Pose',
-        commonName: 'Samasthiti',
-        description: 'Foundational standing posture',
-        instructions: 'Stand tall with big toes touching',
-        alignmentCues: 'Root feet down, lift kneecaps, relax shoulders',
-        category: 'STANDING',
-        difficulty: 'BEGINNER',
-        anatomicalFocus: ['Spine', 'Thighs', 'Ankles'],
-        benefits: ['Improves posture', 'Strengthens thighs'],
-        contraindications: ['Headache', 'Insomnia'],
-        tags: ['foundational', 'standing'],
-      };
-
-      const parsed = CreateAsanaSchema.safeParse(validPayload);
-      expect(parsed.success).toBe(true);
-      if (parsed.success) {
-        expect(parsed.data.category).toBe('STANDING');
-        expect(parsed.data.difficulty).toBe('BEGINNER');
-      }
-    });
-
-    it('rejects invalid Asana categories', () => {
-      const invalidCategoryPayload = {
-        sanskritName: 'ताड़ासन',
-        englishName: 'Mountain Pose',
-        category: 'AERIAL_DANCE', // Invalid
-      };
-
-      const parsed = CreateAsanaSchema.safeParse(invalidCategoryPayload);
-      expect(parsed.success).toBe(false);
-    });
-
     it('validates a complete Media Asset creation contract', () => {
       const validMediaPayload = {
         title: 'Masterclass Flow Demo',

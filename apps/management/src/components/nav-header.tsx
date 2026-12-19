@@ -31,7 +31,6 @@ const operations = [
   ['Payments & invoices', '/billing/invoices', Wallet],
   ['YTTC management', '/yttc', GraduationCap],
   ['Schedule', '/classes/schedule', Calendar],
-  ['Membership plans', '/memberships/plans', Wallet],
   ['Admissions & recruitment', '/admissions', GraduationCap],
   ['Classes & batches', '/classes', BookOpen],
   ['Institute Management', '/institute', Building2],
@@ -51,16 +50,15 @@ const teaching = [
   ['Asana Library', '/asana-library', BookOpen],
   ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
-  ['Class history', '/conductor/history', ClipboardCheck],
 ] as const;
 const operationSections = [
   { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes'] },
-  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/memberships/plans', '/yttc', '/admissions', '/teachers', '/leads'] },
+  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/billing/invoices', '/billing', '/payroll'] },
   { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/settings'] },
 ] as const;
 const teachingSections = [
-  { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/teaching', '/classes/schedule', '/conductor/history'] },
+  { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/teaching', '/classes/schedule'] },
   { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences-v2', '/media-library'] },
 ] as const;
 export function NavHeader() {
@@ -260,9 +258,6 @@ export function NavHeader() {
                   Set up studio
                 </Link>
               )}
-              <Link className="block border-t border-stone-200 px-3 pt-3 text-sm text-stone-600 hover:text-emerald-700 dark:border-stone-700 dark:text-stone-300" href="/accept-invite" onClick={() => setOpen(false)}>
-                Accept invitation
-              </Link>
             </>
           ) : (
             <>

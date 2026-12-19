@@ -6,7 +6,6 @@ import {
   UserRole,
   MemberStatus,
   NotificationDeliveryStatus,
-  MembershipRenewalStatus,
 } from '@yogaos/database';
 import { CryptoService } from '../src/common/services/crypto.service.js';
 import { AuditService } from '../src/common/services/audit.service.js';
@@ -20,19 +19,14 @@ import { CollectionsSummaryService } from '../src/modules/billing/collections-su
 import { InvoicesService } from '../src/modules/billing/invoices.service.js';
 import { PaymentsService } from '../src/modules/billing/payments.service.js';
 import { RefundsService } from '../src/modules/billing/refunds.service.js';
-import { CreditLedgerService } from '../src/modules/student-plans/credit-ledger.service.js';
 import { RemindersService } from '../src/modules/billing/reminders.service.js';
-import { RenewalsService } from '../src/modules/billing/renewals.service.js';
 import { GatewaysService } from '../src/modules/billing/gateways.service.js';
 import { PayrollService } from '../src/modules/payroll/payroll.service.js';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service.js';
-import { ConductorService } from '../src/modules/conductor/conductor.service.js';
 import { ClassTypesService } from '../src/modules/classes/class-types.service.js';
 import { BatchesService } from '../src/modules/classes/batches.service.js';
 import { ConflictValidationService } from '../src/modules/classes/conflict-validation.service.js';
 import { StudentsService } from '../src/modules/students/students.service.js';
-import { PlansService } from '../src/modules/student-plans/plans.service.js';
-import { StudentMembershipsService } from '../src/modules/student-plans/student-memberships.service.js';
 import { BillingAutomationWorker } from '../../workers/src/billing-automation.worker.js';
 import {
   workerContext,
@@ -40,28 +34,23 @@ import {
 } from '../../workers/src/worker-context.js';
 import { randomUUID } from 'crypto';
 
-describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor) + Workers', () => {
+describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard) + Workers', () => {
   const crypto = new CryptoService();
   const audit = new AuditService();
   const numbering = new NumberingService();
   const taxSettings = new TaxSettingsService(audit);
   const collectionsSummary = new CollectionsSummaryService();
-  const creditLedger = new CreditLedgerService(audit);
   const invoicesService = new InvoicesService(numbering, taxSettings, audit);
   const paymentsService = new PaymentsService(numbering, audit);
-  const refundsService = new RefundsService(numbering, creditLedger, audit);
+  const refundsService = new RefundsService(numbering, audit);
   const remindersService = new RemindersService(audit);
-  const renewalsService = new RenewalsService(invoicesService, paymentsService, audit);
   const gatewaysService = new GatewaysService(audit);
   const payrollService = new PayrollService(audit, invoicesService, paymentsService);
   const dashboardService = new DashboardService();
-  const conductorService = new ConductorService(audit);
   const conflicts = new ConflictValidationService();
   const classTypesService = new ClassTypesService(audit);
   const batchesService = new BatchesService(conflicts, audit);
   const studentsService = new StudentsService(crypto, audit);
-  const plansService = new PlansService(audit);
-  const studentMembershipsService = new StudentMembershipsService(audit);
 
   const createdOrgIds: string[] = [];
   const createdUserIds: string[] = [];
@@ -82,11 +71,6 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
   let studentBId: string;
   let studentOtherId: string;
 
-  let planId: string;
-  let otherPlanId: string;
-  let membershipAId: string;
-  let membershipBId: string;
-
   let invoiceAId: string;
   let invoiceBId: string;
   let paymentAId: string;
@@ -96,7 +80,6 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
 
   let sessionAId: string;
   let sessionBId: string;
-  let sequenceVersionId: string;
 
   beforeAll(async () => {
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -259,7 +242,7 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
       ),
     ]);
 
-    // Also add today's sessions (for dashboard and multi-branch instructor payroll aggregation)
+    // Add today's sessions (for dashboard and multi-branch instructor payroll aggregation)
     const todayStartA = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0, 0);
     const todayEndA = new Date(todayStartA.getTime() + 60 * 60 * 1000);
     const todayStartB = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 11, 0, 0);
@@ -270,45 +253,6 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
       prisma.classSessionInstance.findFirstOrThrow({ where: { tenantId, batchId: batchB.id } }),
     ]);
 
-    // Create published sequence & attach to sessionA and sessionB
-    const asana = await prisma.asana.create({
-      data: {
-        tenantId,
-        sanskritName: 'Tadasana',
-        englishName: 'Mountain Pose',
-        category: 'STANDING',
-      },
-    });
-    const seq = await prisma.sequence.create({
-      data: {
-        tenantId,
-        creatorUserId: ownerUserId,
-        title: 'Foundations Flow',
-        status: 'PUBLISHED',
-      },
-    });
-    const seqVer = await prisma.sequenceVersion.create({
-      data: {
-        tenantId,
-        sequenceId: seq.id,
-        versionNumber: 1,
-        status: 'PUBLISHED',
-        totalEstimatedDurationSecs: 60,
-        publishedAt: now,
-      },
-    });
-    sequenceVersionId = seqVer.id;
-    await prisma.sequenceStep.create({
-      data: {
-        tenantId,
-        sequenceVersionId,
-        stepOrder: 1,
-        asanaId: asana.id,
-        asanaNameSnapshot: 'Mountain Pose',
-        durationSeconds: 60,
-      },
-    });
-
     await Promise.all([
       prisma.classSessionInstance.update({
         where: { id: sAFirst.id },
@@ -316,7 +260,6 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
           startTimestamp: todayStartA,
           endTimestamp: todayEndA,
           sessionDate: new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-          attachedSequenceVersionId: sequenceVersionId,
         },
       }),
       prisma.classSessionInstance.update({
@@ -325,7 +268,6 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
           startTimestamp: todayStartB,
           endTimestamp: todayEndB,
           sessionDate: new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-          attachedSequenceVersionId: sequenceVersionId,
         },
       }),
       // Multi-branch instructor sessions: 1 in Branch A, 2 in Branch B
@@ -424,42 +366,6 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
     studentBId = stB.id;
     studentOtherId = stOther.id;
 
-    // Plans & active memberships expiring in 3 days (for reminders + renewals)
-    const [pMain, pOther] = await Promise.all([
-      plansService.createPlan(
-        tenantId,
-        { name: 'Monthly Studio', planType: 'TIME_UNLIMITED', price: 2500, validityDays: 30, isMultiBranchValid: true },
-        ownerUserId
-      ),
-      plansService.createPlan(
-        otherTenantId,
-        { name: 'Other Monthly', planType: 'TIME_UNLIMITED', price: 3000, validityDays: 30, isMultiBranchValid: true },
-        ownerUserId
-      ),
-    ]);
-    planId = pMain.id;
-    otherPlanId = pOther.id;
-
-    const expIn3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-    const [mA, mB] = await Promise.all([
-      studentMembershipsService.assignMembership(
-        tenantId,
-        { studentId: studentAId, membershipPlanId: planId, homeBranchId: branchAId },
-        ownerUserId
-      ),
-      studentMembershipsService.assignMembership(
-        tenantId,
-        { studentId: studentBId, membershipPlanId: planId, homeBranchId: branchBId },
-        ownerUserId
-      ),
-    ]);
-    membershipAId = mA.id;
-    membershipBId = mB.id;
-    await prisma.studentMembership.updateMany({
-      where: { id: { in: [membershipAId, membershipBId] } },
-      data: { expiryDate: expIn3Days },
-    });
-
     // Leads for Dashboard
     await prisma.lead.createMany({
       data: [
@@ -505,12 +411,12 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
 
     await refundsService.processRefund(
       tenantId,
-      { paymentTransactionId: paymentAId, amount: 200, reason: 'Branch A partial refund', restoreMembershipCredit: false },
+      { paymentTransactionId: paymentAId, amount: 200, reason: 'Branch A partial refund' },
       ownerUserId
     );
     await refundsService.processRefund(
       tenantId,
-      { paymentTransactionId: paymentBId, amount: 1500, reason: 'Branch B partial refund', restoreMembershipCredit: false },
+      { paymentTransactionId: paymentBId, amount: 1500, reason: 'Branch B partial refund' },
       ownerUserId
     );
 
@@ -608,7 +514,7 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
     await expect(
       refundsService.processRefund(
         tenantId,
-        { paymentTransactionId: paymentBId, amount: 100, reason: 'Cross branch refund', restoreMembershipCredit: false },
+        { paymentTransactionId: paymentBId, amount: 100, reason: 'Cross branch refund' },
         managerAUserId,
         scopeA
       )
@@ -644,23 +550,7 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
     ).rejects.toThrow(ForbiddenException);
 
     const scanResultA = await remindersService.scanAndGenerateReminders(tenantId, scopeA);
-    expect(scanResultA.scannedExpiringMemberships).toBe(1);
-
-    // Renewals
-    const upcomingA = await renewalsService.getUpcomingRenewals(tenantId, { daysAhead: 7 }, scopeA);
-    expect(upcomingA.items.some((m) => m.id === membershipAId)).toBe(true);
-    expect(upcomingA.items.some((m) => m.id === membershipBId)).toBe(false);
-    await expect(
-      renewalsService.getUpcomingRenewals(tenantId, { branchId: branchBId }, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      renewalsService.renewMembership(
-        tenantId,
-        { studentMembershipId: membershipBId, collectPaymentNow: false },
-        managerAUserId,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
+    expect(scanResultA).toBeDefined();
 
     // Tax settings & Gateways require allBranches
     await expect(
@@ -813,146 +703,8 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('4. Conductor enforces sessionInstance.branchId across init, read, actions, sync, recovery, history, abandoned', async () => {
-    const scopeA = { allBranches: false, allowedBranchIds: [branchAId] };
-
-    // Initialize Branch B session as owner so Branch B conductor session exists
-    await conductorService.initSession(
-      tenantId,
-      { sessionInstanceId: sessionBId, sequenceVersionId },
-      ownerUserId,
-      UserRole.OWNER
-    );
-
-    // Branch A manager succeeds on Branch A
-    const cA = await conductorService.initSession(
-      tenantId,
-      { sessionInstanceId: sessionAId, sequenceVersionId },
-      managerAUserId,
-      UserRole.MANAGER,
-      scopeA
-    );
-    expect(cA.sessionInstanceId).toBe(sessionAId);
-    const manifestA = await conductorService.getMediaManifest(
-      tenantId,
-      sessionAId,
-      managerAUserId,
-      UserRole.MANAGER,
-      scopeA
-    );
-    expect(manifestA.sessionInstanceId).toBe(sessionAId);
-
-    // Branch A manager blocked on ALL Branch B conductor operations
-    await expect(
-      conductorService.initSession(
-        tenantId,
-        { sessionInstanceId: sessionBId, sequenceVersionId },
-        managerAUserId,
-        UserRole.MANAGER,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.getSession(tenantId, sessionBId, managerAUserId, UserRole.MANAGER, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.getMediaManifest(tenantId, sessionBId, managerAUserId, UserRole.MANAGER, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.submitPreparation(
-        tenantId,
-        sessionBId,
-        {
-          clientEventUuid: randomUUID(),
-          status: 'OFFLINE_READY',
-          verifiedAssetsCount: 0,
-          totalBytesVerified: 0,
-          verificationErrors: [],
-        },
-        managerAUserId,
-        UserRole.MANAGER,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.executeAction(
-        tenantId,
-        sessionBId,
-        {
-          action: 'START',
-          clientEventUuid: randomUUID(),
-          clientTimestamp: new Date().toISOString(),
-        },
-        managerAUserId,
-        UserRole.MANAGER,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.syncEvents(
-        tenantId,
-        sessionBId,
-        { events: [] },
-        managerAUserId,
-        UserRole.MANAGER,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.getRecoveryState(tenantId, sessionBId, managerAUserId, UserRole.MANAGER, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.recoverSession(
-        tenantId,
-        sessionBId,
-        { action: 'RESUME', clientEventUuid: randomUUID() },
-        managerAUserId,
-        UserRole.MANAGER,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      conductorService.getSessionEvents(tenantId, sessionBId, managerAUserId, UserRole.MANAGER, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-
-    // History hides Branch B and rejects ?branchId=branchBId
-    const histA = await conductorService.getSessionHistory(
-      tenantId,
-      { limit: 50, offset: 0 },
-      managerAUserId,
-      UserRole.MANAGER,
-      scopeA
-    );
-    expect(histA.items.every((h) => h.sessionInstanceId === sessionAId)).toBe(true);
-    await expect(
-      conductorService.getSessionHistory(
-        tenantId,
-        { branchId: branchBId, limit: 50, offset: 0 },
-        managerAUserId,
-        UserRole.MANAGER,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-
-    // Abandoned sweep scoped to Branch A leaves Branch B untouched
-    const staleDate = new Date(Date.now() - 120 * 60 * 1000);
-    await prisma.conductorSession.updateMany({
-      where: { tenantId, sessionInstanceId: { in: [sessionAId, sessionBId] } },
-      data: { lastHeartbeatAt: staleDate },
-    });
-    const abandonedCountA = await conductorService.checkAbandonedSessions(tenantId, 30, scopeA);
-    expect(abandonedCountA).toBe(1);
-    const [afterA, afterB] = await Promise.all([
-      prisma.conductorSession.findUniqueOrThrow({ where: { sessionInstanceId: sessionAId } }),
-      prisma.conductorSession.findUniqueOrThrow({ where: { sessionInstanceId: sessionBId } }),
-    ]);
-    expect(afterA.status).toBe('INTERRUPTED_ABANDONED');
-    expect(afterB.status).toBe('READY');
-  });
-
-  it('5. Worker executes each reminder and lapsed membership group in isolated { tenantId, branchId } AsyncLocalStorage context', async () => {
+  it('4. Worker executes each reminder group in isolated { tenantId, branchId } AsyncLocalStorage context', async () => {
     const pastTime = new Date(Date.now() - 5 * 60 * 1000);
-    const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
 
     // Make reminder A & B due + create 1 due reminder in otherTenantId
     await prisma.billingReminder.updateMany({
@@ -971,56 +723,6 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
         scheduledFor: pastTime,
       },
     });
-
-    // Create 3 expired memberships (> 30 days) across (tenantId, branchA), (tenantId, branchB), (otherTenantId, otherBranch)
-    const expStart = new Date(Date.now() - 75 * 24 * 60 * 60 * 1000);
-    const [expA, expB, expOther] = await Promise.all([
-      prisma.studentMembership.create({
-        data: {
-          tenantId,
-          studentId: studentAId,
-          membershipPlanId: planId,
-          homeBranchId: branchAId,
-          planNameSnapshot: 'Expired A',
-          planTypeSnapshot: 'TIME_UNLIMITED',
-          priceSnapshot: 1000,
-          startDate: expStart,
-          expiryDate: fortyDaysAgo,
-          status: 'ACTIVE',
-          renewalStatus: MembershipRenewalStatus.UPCOMING,
-        },
-      }),
-      prisma.studentMembership.create({
-        data: {
-          tenantId,
-          studentId: studentBId,
-          membershipPlanId: planId,
-          homeBranchId: branchBId,
-          planNameSnapshot: 'Expired B',
-          planTypeSnapshot: 'TIME_UNLIMITED',
-          priceSnapshot: 1000,
-          startDate: expStart,
-          expiryDate: fortyDaysAgo,
-          status: 'ACTIVE',
-          renewalStatus: MembershipRenewalStatus.UPCOMING,
-        },
-      }),
-      prisma.studentMembership.create({
-        data: {
-          tenantId: otherTenantId,
-          studentId: studentOtherId,
-          membershipPlanId: otherPlanId,
-          homeBranchId: otherBranchId,
-          planNameSnapshot: 'Expired Other',
-          planTypeSnapshot: 'TIME_UNLIMITED',
-          priceSnapshot: 1000,
-          startDate: expStart,
-          expiryDate: fortyDaysAgo,
-          status: 'ACTIVE',
-          renewalStatus: MembershipRenewalStatus.UPCOMING,
-        },
-      }),
-    ]);
 
     const observedContexts: WorkerExecutionContext[] = [];
     const worker = new BillingAutomationWorker();
@@ -1071,20 +773,14 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
       }
     }
 
-    const [rA, rB, rO, mA, mB, mO] = await Promise.all([
+    const [rA, rB, rO] = await Promise.all([
       prisma.billingReminder.findUniqueOrThrow({ where: { id: reminderAId } }),
       prisma.billingReminder.findUniqueOrThrow({ where: { id: reminderBId } }),
       prisma.billingReminder.findUniqueOrThrow({ where: { id: remOther.id } }),
-      prisma.studentMembership.findUniqueOrThrow({ where: { id: expA.id } }),
-      prisma.studentMembership.findUniqueOrThrow({ where: { id: expB.id } }),
-      prisma.studentMembership.findUniqueOrThrow({ where: { id: expOther.id } }),
     ]);
 
     expect(rA.status).toBe(NotificationDeliveryStatus.DELIVERED);
     expect(rB.status).toBe(NotificationDeliveryStatus.DELIVERED);
     expect(rO.status).toBe(NotificationDeliveryStatus.DELIVERED);
-    expect(mA.renewalStatus).toBe(MembershipRenewalStatus.LAPSED);
-    expect(mB.renewalStatus).toBe(MembershipRenewalStatus.LAPSED);
-    expect(mO.renewalStatus).toBe(MembershipRenewalStatus.LAPSED);
   });
 });

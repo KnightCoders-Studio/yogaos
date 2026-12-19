@@ -12,12 +12,8 @@ import {
 } from '@nestjs/common';
 import { FastifyRequest } from 'fastify';
 import {
-  InviteMemberRequest,
-  InviteMemberRequestSchema,
   ProvisionMemberRequest,
   ProvisionMemberRequestSchema,
-  AcceptInviteRequest,
-  AcceptInviteRequestSchema,
   UpdateMemberStatusRequest,
   UpdateMemberStatusRequestSchema,
 } from '@yogaos/contracts';
@@ -55,36 +51,6 @@ export class MembershipsController {
     };
   }
 
-  @Post('invite')
-  @RequirePermission(Permissions.STAFF_INVITE)
-  async invite(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: InviteMemberRequest,
-    @Req() req: FastifyRequest
-  ) {
-    if (!user.activeTenantId) {
-      throw new BadRequestException('Active organization context required');
-    }
-    const validated = InviteMemberRequestSchema.parse(body);
-    const result = await this.membershipsService.inviteMember(
-      user.activeTenantId,
-      user.id,
-      validated,
-      {
-        ip: req.ip,
-        userAgent: req.headers['user-agent'],
-      },
-      this.getCallerPermissions(user),
-      extractUserBranchScope(user)
-    );
-
-    return {
-      success: true,
-      data: result,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
   @Post('provision')
   @RequirePermission(Permissions.STAFF_INVITE)
   async provision(
@@ -107,25 +73,6 @@ export class MembershipsController {
       this.getCallerPermissions(user),
       extractUserBranchScope(user)
     );
-    return {
-      success: true,
-      data: result,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('accept-invite')
-  async acceptInvite(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: AcceptInviteRequest,
-    @Req() req: FastifyRequest
-  ) {
-    const validated = AcceptInviteRequestSchema.parse(body);
-    const result = await this.membershipsService.acceptInvitation(user.id, validated.token, {
-      ip: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
-
     return {
       success: true,
       data: result,

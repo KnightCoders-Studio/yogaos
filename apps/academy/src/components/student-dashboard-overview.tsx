@@ -30,9 +30,9 @@ export function StudentDashboardOverview({ dashboard, user, noStudio }: {
     { title: 'Practice time', value: stats ? `${(stats.minutes / 60).toLocaleString('en-IN', { maximumFractionDigits: 1 })} h` : noStudio ? '0 h' : '—', detail: 'Recorded in class', Icon: Clock3 },
   ];
   const quickActions = [
-    { title: 'Book a class', detail: 'Choose an available session', href: dashboard ? '/portal?section=book' : '#opportunities', Icon: CalendarDays },
-    { title: 'Plans & pricing', detail: 'Find your next membership', href: dashboard ? '/portal?section=pricing' : '#pricing', Icon: BookOpen },
-    { title: 'Fees & receipts', detail: dashboard?.feesSummary ? `₹${dashboard.feesSummary.pendingDue.toLocaleString('en-IN')} due` : 'See invoices and payments', href: dashboard ? '/portal?section=fees' : '#payment-history', Icon: Wallet },
+    { title: 'My classes', detail: 'View your booked schedule', href: '#booked-week', Icon: CalendarDays },
+    { title: 'Courses & batches', detail: 'Explore published batches', href: '#opportunities', Icon: BookOpen },
+    { title: 'Fees & receipts', detail: dashboard?.feesSummary ? `₹${dashboard.feesSummary.pendingDue.toLocaleString('en-IN')} due` : 'See invoices and payments', href: '#payment-history', Icon: Wallet },
     { title: 'Progress & rewards', detail: 'Streaks and earned badges', href: '#rewards', Icon: Award },
   ];
   return (
@@ -49,13 +49,13 @@ export function StudentDashboardOverview({ dashboard, user, noStudio }: {
               {new Date(next.startTimestamp).toLocaleDateString('en-IN', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short' })}
               {' · '}{formatTime(next.startTimestamp)}–{formatTime(next.endTimestamp)}{' · '}{next.instructorName}
             </p>
-          ) : <p className="mt-2 text-sm text-stone-600 dark:text-stone-300">Browse upcoming classes and studio memberships.</p>}
+          ) : <p className="mt-2 text-sm text-stone-600 dark:text-stone-300">Browse published courses and studio batches.</p>}
           <div className="mt-5 flex flex-wrap gap-4 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
             {next && <Link href={`/join/${encodeURIComponent(next.joinToken)}`} className="inline-flex items-center gap-2 underline-offset-4 hover:underline">
               {next.isLiveNow ? 'Open live class' : 'View class pass'} <ArrowRight size={16} aria-hidden="true" />
             </Link>}
-            <Link key={dashboard ? 'booking' : 'pricing'} className="underline-offset-4 hover:underline" href={dashboard ? '/portal?section=book' : '#pricing'}>Find a class</Link>
-            <Link className="underline-offset-4 hover:underline" href={user ? '#weekly-schedule' : '#booked-week'}>Weekly schedule</Link>
+            <Link className="underline-offset-4 hover:underline" href="#opportunities">Browse courses</Link>
+            <Link className="underline-offset-4 hover:underline" href="#booked-week">Weekly schedule</Link>
           </div>
         </article>
         <article id="student-profile" className="scroll-mt-32 rounded-3xl border border-stone-200 p-5 dark:border-stone-800 sm:p-7">
@@ -64,9 +64,8 @@ export function StudentDashboardOverview({ dashboard, user, noStudio }: {
           <p className="mt-1 break-all text-sm text-stone-600 dark:text-stone-300">{user?.email ?? dashboard?.student.email ?? dashboard?.student.mobilePhone}</p>
           {dashboard && <p className="mt-3 text-sm text-stone-600 dark:text-stone-300">{dashboard.studio.name} · {dashboard.student.homeBranchName}</p>}
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
-            {(user || dashboard) && <Link className="underline-offset-4 hover:underline" href={user ? '#my-memberships' : '#learning'}>Memberships</Link>}
-            {(user || dashboard) && <Link className="underline-offset-4 hover:underline" href={user ? '#payment-history' : '/portal?section=fees'}>Payments</Link>}
-            {dashboard && <Link className="underline-offset-4 hover:underline" href="/portal?section=history">Attendance</Link>}
+            {(user || dashboard) && <Link className="underline-offset-4 hover:underline" href="#learning">My learning</Link>}
+            {(user || dashboard) && <Link className="underline-offset-4 hover:underline" href="#payment-history">Payments</Link>}
           </div>
         </article>
       </div>
@@ -88,7 +87,7 @@ export function StudentDashboardOverview({ dashboard, user, noStudio }: {
           </div>
         ))}
       </dl>
-      <PracticeRewards stats={stats} historyHref={dashboard ? '/portal?section=history' : '#weekly-schedule'} />
+      <PracticeRewards stats={stats} historyHref="#learning" />
     </section>
   );
 }

@@ -7,5 +7,5 @@ export function portalRouteDecision(portal:string,route:string):'allow'|'forbidd
  return isAcademyRoute(route)?'forbidden':'allow';
 }
 export function managementOnboardingRoute(route:string,method:string,canCreateStudio:boolean){
- return ['/auth/me','/auth/logout','/organizations/members/accept-invite','/auth/switch-tenant'].includes(route)||(canCreateStudio&&route==='/organizations'&&['GET','POST'].includes(method));
+ return ['/auth/me','/auth/logout','/auth/switch-tenant'].includes(route)||(canCreateStudio&&route==='/organizations'&&['GET','POST'].includes(method));
 }

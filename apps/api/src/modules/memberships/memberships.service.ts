@@ -5,9 +5,8 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
-import { prisma, Prisma, UserRole, MemberStatus, InvitationStatus } from '@yogaos/database';
+import { prisma, Prisma, UserRole, MemberStatus } from '@yogaos/database';
 import {
-  InviteMemberRequest,
   ProvisionMemberRequest,
   UpdateMemberStatusRequest,
   OrganizationMemberDetails,
@@ -40,95 +39,6 @@ export class MembershipsService {
     });
 
     return members.map((m) => this.mapMemberDetails(m));
-  }
-
-  async inviteMember(
-    tenantId: string,
-    invitedByUserId: string,
-    data: InviteMemberRequest,
-    meta: { ip?: string; userAgent?: string } = {},
-    callerPermissions?: readonly PermissionType[],
-    callerBranchScope?: BranchScopeContext
-  ): Promise<{ invitationId: string; inviteToken: string; status: string }> {
-    const email = data.email.toLowerCase();
-
-    const resolvedAssignment = await this.validateRoleAssignment(
-      tenantId,
-      data.role as UserRole,
-      data.customRoleId ?? null,
-      callerPermissions
-    );
-
-    const legacyBranchIds = Array.isArray(data.branchScope) ? data.branchScope : undefined;
-    const requestedAllBranches =
-      data.allBranches !== undefined
-        ? data.allBranches
-        : legacyBranchIds && legacyBranchIds.length > 0
-          ? false
-          : true;
-    const requestedBranchIds = data.allowedBranchIds ?? legacyBranchIds ?? [];
-
-    const resolvedBranchAccess = await this.validateBranchAssignment(
-      tenantId,
-      resolvedAssignment.role,
-      requestedAllBranches,
-      requestedBranchIds,
-      callerBranchScope
-    );
-
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
-      include: {
-        memberships: {
-          where: { tenantId },
-        },
-      },
-    });
-
-    if (existingUser && existingUser.memberships.length > 0) {
-      throw new ConflictException('User is already a member of this organization');
-    }
-
-    const inviteToken = this.crypto.generateRandomToken();
-    const tokenHash = this.crypto.hashToken(inviteToken);
-    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000); // 72 hours
-
-    const invitation = await prisma.invitation.create({
-      data: {
-        tenantId,
-        email,
-        role: resolvedAssignment.role,
-        customRoleId: resolvedAssignment.customRoleId,
-        allBranches: resolvedBranchAccess.allBranches,
-        allowedBranchIds: resolvedBranchAccess.allowedBranchIds,
-        tokenHash,
-        invitedByUserId,
-        expiresAt,
-      },
-    });
-
-    await this.audit.log({
-      tenantId,
-      userId: invitedByUserId,
-      action: 'MEMBER_INVITED',
-      resourceType: 'Invitation',
-      resourceId: invitation.id,
-      ipAddress: meta.ip,
-      userAgent: meta.userAgent,
-      details: {
-        email,
-        role: resolvedAssignment.role,
-        customRoleId: resolvedAssignment.customRoleId,
-        allBranches: resolvedBranchAccess.allBranches,
-        allowedBranchIds: resolvedBranchAccess.allowedBranchIds,
-      },
-    });
-
-    return {
-      invitationId: invitation.id,
-      inviteToken,
-      status: invitation.status,
-    };
   }
 
   async provisionMember(
@@ -260,109 +170,6 @@ export class MembershipsService {
     });
 
     return this.mapMemberDetails(member);
-  }
-
-  async acceptInvitation(
-    userId: string,
-    inviteToken: string,
-    meta: { ip?: string; userAgent?: string } = {}
-  ): Promise<{ tenantId: string; role: string; customRoleId?: string | null; allBranches: boolean }> {
-    const tokenHash = this.crypto.hashToken(inviteToken);
-    const invitation = await prisma.invitation.findUnique({
-      where: { tokenHash },
-      include: { organization: true },
-    });
-
-    if (!invitation || invitation.status !== 'PENDING') {
-      throw new NotFoundException('Invitation token is invalid or has already been used');
-    }
-
-    if (invitation.expiresAt < new Date()) {
-      await prisma.invitation.update({
-        where: { id: invitation.id },
-        data: { status: 'EXPIRED' as InvitationStatus },
-      });
-      throw new BadRequestException('Invitation has expired');
-    }
-
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('User account not found');
-    }
-
-    if (user.email.toLowerCase() !== invitation.email.toLowerCase()) throw new ForbiddenException('Invitation belongs to a different email address');
-
-    const effectiveAllBranches =
-      invitation.role === UserRole.OWNER ? true : invitation.allBranches;
-
-    let validBranchIds: string[] = [];
-    if (!effectiveAllBranches && invitation.allowedBranchIds.length > 0) {
-      const branches = await prisma.branch.findMany({
-        where: {
-          tenantId: invitation.tenantId,
-          id: { in: invitation.allowedBranchIds },
-          deletedAt: null,
-        },
-        select: { id: true },
-      });
-      validBranchIds = branches.map((b) => b.id);
-    }
-
-    const finalAllBranches = effectiveAllBranches || validBranchIds.length === 0;
-
-    const member = await prisma.$transaction(async (tx) => {
-      const newMember = await tx.organizationMember.create({
-        data: {
-          tenantId: invitation.tenantId,
-          userId,
-          role: invitation.role,
-          customRoleId: invitation.role === UserRole.OWNER ? null : invitation.customRoleId,
-          allBranches: finalAllBranches,
-          branchScope: finalAllBranches ? Prisma.JsonNull : validBranchIds,
-          status: 'ACTIVE' as MemberStatus,
-          ...(finalAllBranches
-            ? {}
-            : {
-                branchAccesses: {
-                  create: validBranchIds.map((branchId) => ({ branchId })),
-                },
-              }),
-        },
-      });
-
-      await tx.invitation.update({
-        where: { id: invitation.id },
-        data: {
-          status: 'ACCEPTED' as InvitationStatus,
-          acceptedAt: new Date(),
-        },
-      });
-
-      return newMember;
-    });
-
-    await this.audit.log({
-      tenantId: invitation.tenantId,
-      userId,
-      action: 'MEMBER_JOINED',
-      resourceType: 'OrganizationMember',
-      resourceId: member.id,
-      ipAddress: meta.ip,
-      userAgent: meta.userAgent,
-      details: {
-        role: member.role,
-        customRoleId: member.customRoleId,
-        allBranches: finalAllBranches,
-        allowedBranchIds: validBranchIds,
-      },
-    });
-
-    return {
-      tenantId: member.tenantId,
-      role: member.role,
-      customRoleId: member.customRoleId,
-      allBranches: finalAllBranches,
-    };
   }
 
   async updateMemberStatus(

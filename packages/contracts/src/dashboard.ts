@@ -20,19 +20,15 @@ export const DashboardSessionOverviewSchema = z.object({
   batchName: z.string().optional(),
   branchId: z.string().uuid(),
   branchName: z.string(),
-  roomId: z.string().uuid(),
+  roomId: z.string().uuid().nullable(),
   roomName: z.string(),
   instructorId: z.string().uuid(),
   instructorName: z.string(),
   startTime: z.string(),
   endTime: z.string(),
-  capacity: z.number(),
   bookedCount: z.number(),
-  waitlistCount: z.number(),
   attendedCount: z.number(),
   status: z.string(),
-  conductorSessionId: z.string().uuid().optional().nullable(),
-  conductorStatus: z.string().optional().nullable(),
 });
 export type DashboardSessionOverview = z.infer<typeof DashboardSessionOverviewSchema>;
 
@@ -45,34 +41,6 @@ export const DashboardAttendanceSummarySchema = z.object({
   attendanceRatePercentage: z.number(),
 });
 export type DashboardAttendanceSummary = z.infer<typeof DashboardAttendanceSummarySchema>;
-
-export const DashboardCapacityUtilizationSchema = z.object({
-  totalCapacity: z.number(),
-  totalBooked: z.number(),
-  utilizationPercentage: z.number(),
-});
-export type DashboardCapacityUtilization = z.infer<typeof DashboardCapacityUtilizationSchema>;
-
-export const DashboardMembershipAlertItemSchema = z.object({
-  id: z.string().uuid(),
-  studentId: z.string().uuid(),
-  studentName: z.string(),
-  planName: z.string(),
-  endDate: z.string(),
-  status: z.string(),
-  daysRemaining: z.number(),
-});
-export type DashboardMembershipAlertItem = z.infer<typeof DashboardMembershipAlertItemSchema>;
-
-export const DashboardMembershipAlertsSchema = z.object({
-  activeCount: z.number(),
-  expiringIn7DaysCount: z.number(),
-  expiringIn3DaysCount: z.number(),
-  expiringTodayCount: z.number(),
-  expiredUnrenewedCount: z.number(),
-  recentExpiring: z.array(DashboardMembershipAlertItemSchema),
-});
-export type DashboardMembershipAlerts = z.infer<typeof DashboardMembershipAlertsSchema>;
 
 export const DashboardFinancialSummarySchema = z.object({
   totalCollectedToday: z.number(),
@@ -93,27 +61,6 @@ export const DashboardLeadPipelineSchema = z.object({
   conversionRatePercentage: z.number(),
 });
 export type DashboardLeadPipeline = z.infer<typeof DashboardLeadPipelineSchema>;
-
-export const DashboardConductorAlertItemSchema = z.object({
-  id: z.string().uuid(),
-  sessionInstanceId: z.string().uuid(),
-  classTitle: z.string(),
-  instructorName: z.string(),
-  status: z.string(),
-  currentStepIndex: z.number(),
-  totalSteps: z.number(),
-  startedAt: z.string().optional().nullable(),
-  isOfflineReady: z.boolean(),
-});
-export type DashboardConductorAlertItem = z.infer<typeof DashboardConductorAlertItemSchema>;
-
-export const DashboardConductorSummarySchema = z.object({
-  activeSessions: z.array(DashboardConductorAlertItemSchema),
-  unfinishedSessionsCount: z.number(),
-  offlineReadySessionsCount: z.number(),
-  unsyncedEventsEstimate: z.number(),
-});
-export type DashboardConductorSummary = z.infer<typeof DashboardConductorSummarySchema>;
 
 export const DashboardGatewayStatusSchema = z.object({
   provider: z.string(),
@@ -159,11 +106,8 @@ export const DashboardOperationsDataSchema = z.object({
   branchId: z.string().uuid().optional().nullable(),
   todaySessions: z.array(DashboardSessionOverviewSchema),
   attendanceSummary: DashboardAttendanceSummarySchema,
-  capacityUtilization: DashboardCapacityUtilizationSchema,
-  membershipAlerts: DashboardMembershipAlertsSchema,
   financialSummary: DashboardFinancialSummarySchema.optional().nullable(), // Nullable for restricted roles (e.g. Receptionist)
   leadPipeline: DashboardLeadPipelineSchema,
-  conductorSummary: DashboardConductorSummarySchema,
   integrations: DashboardIntegrationsSummarySchema,
 });
 export type DashboardOperationsData = z.infer<typeof DashboardOperationsDataSchema>;

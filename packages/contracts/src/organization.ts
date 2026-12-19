@@ -28,16 +28,6 @@ export const OrganizationDetailsSchema = z.object({
 });
 export type OrganizationDetails = z.infer<typeof OrganizationDetailsSchema>;
 
-export const InviteMemberRequestSchema = z.object({
-  email: z.string().email(),
-  role: UserRoleSchema,
-  customRoleId: z.string().uuid().optional().nullable(),
-  allBranches: z.boolean().optional(),
-  allowedBranchIds: z.array(z.string().uuid()).optional(),
-  branchScope: z.array(z.string()).optional(),
-});
-export type InviteMemberRequest = z.infer<typeof InviteMemberRequestSchema>;
-
 export const ProvisionMemberRequestSchema = z.object({
   fullName: z.string().min(2, 'Full name is required').max(150),
   email: z.string().email('Valid email is required'),
@@ -49,11 +39,6 @@ export const ProvisionMemberRequestSchema = z.object({
   allowedBranchIds: z.array(z.string().uuid()).optional(),
 });
 export type ProvisionMemberRequest = z.input<typeof ProvisionMemberRequestSchema>;
-
-export const AcceptInviteRequestSchema = z.object({
-  token: z.string().min(16),
-});
-export type AcceptInviteRequest = z.infer<typeof AcceptInviteRequestSchema>;
 
 export const OrganizationMemberDetailsSchema = z.object({
   id: z.string().uuid(),
@@ -126,16 +111,6 @@ export const TenantRoleDetailsSchema = z.object({
   updatedAt: z.string(),
 });
 export type TenantRoleDetails = z.infer<typeof TenantRoleDetailsSchema>;
-
-export const PublicTrialInquiryRequestSchema = z.object({
-  fullName: z.string().min(2, 'Full name is required').max(150),
-  phone: z.string().min(6, 'Valid phone number is required').max(32),
-  email: z.string().email().optional().nullable(),
-  branchId: z.string().uuid().optional().nullable(),
-  sessionInstanceId: z.string().uuid().optional().nullable(),
-  notes: z.string().max(1000).optional().nullable(),
-});
-export type PublicTrialInquiryRequest = z.input<typeof PublicTrialInquiryRequestSchema>;
 
 export const PublicStudioInfoSchema = z.object({
   id: z.string().uuid(),

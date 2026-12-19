@@ -19,16 +19,10 @@ import {
   StudentVerifyOtpSchema,
   StudentPinLoginInput,
   StudentPinLoginSchema,
-  StudentTokenLoginInput,
-  StudentTokenLoginSchema,
   StudentPortalBookInput,
   StudentPortalBookSchema,
   SetStudentPinInput,
   SetStudentPinSchema,
-  StudentRequestPlanInput,
-  StudentRequestPlanSchema,
-  StudentBuyPlanInput,
-  StudentBuyPlanSchema,
 } from '@yogaos/contracts';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 import { StudentPortalService } from './student-portal.service.js';
@@ -73,18 +67,6 @@ export class StudentAuthController {
   async pinLogin(@Body() body: StudentPinLoginInput) {
     const validated = StudentPinLoginSchema.parse(body);
     const data = await this.studentPortalService.loginWithPin(validated);
-    return {
-      success: true,
-      data,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('token-login')
-  @HttpCode(HttpStatus.OK)
-  async tokenLogin(@Body() body: StudentTokenLoginInput) {
-    const validated = StudentTokenLoginSchema.parse(body);
-    const data = await this.studentPortalService.loginWithBookingToken(validated);
     return {
       success: true,
       data,
@@ -162,47 +144,6 @@ export class StudentPortalController {
     };
   }
 
-  @Post('request-plan')
-  @HttpCode(HttpStatus.OK)
-  async requestPlan(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: StudentRequestPlanInput
-  ) {
-    const token = extractBearer(authHeader);
-    const validated = StudentRequestPlanSchema.parse(body);
-    const data = await this.studentPortalService.requestMembershipPlan(
-      token,
-      validated.membershipPlanId
-    );
-    return {
-      success: true,
-      data,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('buy-plan')
-  @HttpCode(HttpStatus.OK)
-  async buyPlan(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: StudentBuyPlanInput
-  ) {
-    const token = extractBearer(authHeader);
-    const validated = StudentBuyPlanSchema.parse(body);
-    const data = await this.studentPortalService.buyPlanAsStudent(token, validated);
-    return {
-      success: true,
-      data,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('invoice/:id/razorpay/start')
-  async startPayment(@Headers('authorization') auth:string|undefined,@Param('id') id:string){return {success:true,data:await this.studentPortalService.membershipPayment(extractBearer(auth),id,'start')};}
-  @Post('invoice/:id/razorpay/verify')
-  async verifyPayment(@Headers('authorization') auth:string|undefined,@Param('id') id:string,@Body() body:unknown){return {success:true,data:await this.studentPortalService.membershipPayment(extractBearer(auth),id,'verify',body)};}
-  @Post('invoice/:id/razorpay/refresh')
-  async refreshPayment(@Headers('authorization') auth:string|undefined,@Param('id') id:string){return {success:true,data:await this.studentPortalService.membershipPayment(extractBearer(auth),id,'refresh')};}
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Headers('authorization') authHeader?: string) {

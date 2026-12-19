@@ -21,18 +21,14 @@ import {
   AsanaStatus,
   SequenceLevel,
   SequenceStatus,
-  ConductorSessionStatus,
-  ConductorStepPhase,
   ExecutionMode,
 } from '@yogaos/database';
 import { AuditService } from '../src/common/services/audit.service.js';
-import { ConductorService } from '../src/modules/conductor/conductor.service.js';
 import { RemindersService } from '../src/modules/billing/reminders.service.js';
 import { NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 
-describe('P19 End-to-End Business Journeys (13 Critical Workflows)', () => {
+describe('P19 End-to-End Business Journeys (Critical Workflows)', () => {
   const auditService = new AuditService();
-  const conductorService = new ConductorService(auditService);
   const remindersService = new RemindersService(auditService);
 
   const createdOrgIds: string[] = [];
@@ -50,8 +46,6 @@ describe('P19 End-to-End Business Journeys (13 Critical Workflows)', () => {
   let classTypeId: string;
   let sessionInstanceId: string;
   let bookingId: string;
-  let membershipPlanId: string;
-  let studentMembershipId: string;
   let invoiceId: string;
   let paymentId: string;
   let failedReminderId: string;
@@ -59,7 +53,6 @@ describe('P19 End-to-End Business Journeys (13 Critical Workflows)', () => {
   let mediaAssetId: string;
   let sequenceId: string;
   let sequenceVersion1Id: string;
-  let conductorSessionId: string;
 
   beforeAll(async () => {
     // Initial global setup
@@ -343,74 +336,6 @@ describe('P19 End-to-End Business Journeys (13 Critical Workflows)', () => {
   });
 
   // --------------------------------------------------------------------------
-  // Journey 5: Membership assignment, freeze, and credit redemption
-  // --------------------------------------------------------------------------
-  it('Journey 5: Membership plan, student membership assignment, freeze and credit deduction', async () => {
-    // 1. Create Pack Membership Plan (10 classes, 60 days)
-    const plan = await prisma.membershipPlan.create({
-      data: {
-        tenantId: tenant1Id,
-        name: '10 Class Pass',
-        planType: PlanType.CLASS_PACK,
-        price: 4500,
-        validityDays: 60,
-        creditCount: 10,
-        maxFreezesAllowed: 2,
-        maxFreezeDays: 14,
-      },
-    });
-    membershipPlanId = plan.id;
-
-    const now = new Date();
-    const expiry = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
-
-    // 2. Assign Membership to Student 1
-    const membership = await prisma.studentMembership.create({
-      data: {
-        tenantId: tenant1Id,
-        studentId,
-        membershipPlanId,
-        planNameSnapshot: plan.name,
-        planTypeSnapshot: plan.planType,
-        priceSnapshot: plan.price,
-        startDate: now,
-        expiryDate: expiry,
-        totalCredits: 10,
-        remainingCredits: 10,
-        status: 'ACTIVE',
-      },
-    });
-    studentMembershipId = membership.id;
-    expect(membership.remainingCredits).toBe(10);
-
-    // 3. Freeze membership for medical rest (7 days)
-    const frozen = await prisma.studentMembership.update({
-      where: { id: studentMembershipId },
-      data: {
-        status: 'FROZEN',
-        frozenAt: now,
-        freezeReason: 'Sprained wrist medical recovery',
-        freezesUsed: 1,
-        totalFrozenDays: 7,
-        expiryDate: new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000), // Extended by 7 days
-      },
-    });
-    expect(frozen.status).toBe('FROZEN');
-    expect(frozen.freezesUsed).toBe(1);
-
-    // 4. Unfreeze & Deduct 1 credit for class attendance
-    const active = await prisma.studentMembership.update({
-      where: { id: studentMembershipId },
-      data: {
-        status: 'ACTIVE',
-        remainingCredits: 9,
-      },
-    });
-    expect(active.status).toBe('ACTIVE');
-    expect(active.remainingCredits).toBe(9);
-  });
-
-  // --------------------------------------------------------------------------
   // Journey 6: Invoice generation, payment, and refund
   // --------------------------------------------------------------------------
   it('Journey 6: GST invoice generation, payment transaction, and refund execution', async () => {
@@ -420,7 +345,6 @@ describe('P19 End-to-End Business Journeys (13 Critical Workflows)', () => {
         tenantId: tenant1Id,
         branchId,
         studentId,
-        studentMembershipId,
         invoiceNumber: `INV-GST-${crypto.randomUUID().slice(0, 6)}`,
         fiscalYear: '2026-2027',
         sequenceNumber: 101,
@@ -487,20 +411,19 @@ describe('P19 End-to-End Business Journeys (13 Critical Workflows)', () => {
   });
 
   // --------------------------------------------------------------------------
-  // Journey 7: Membership renewal and notification workflows
+  // Journey 7: Billing notification workflows
   // --------------------------------------------------------------------------
-  it('Journey 7: Membership renewal notification scheduling and 1-click retry dispatch', async () => {
+  it('Journey 7: Billing notification scheduling and 1-click retry dispatch', async () => {
     // 1. Create failed billing reminder
     const reminder = await prisma.billingReminder.create({
       data: {
         tenantId: tenant1Id,
         studentId,
-        studentMembershipId,
-        reminderType: ReminderType.EXPIRY_APPROACHING,
+        reminderType: ReminderType.PAYMENT_REMINDER,
         channel: NotificationChannel.EMAIL,
         recipient: 'ananya.deshmukh@example.com',
-        subject: 'Your 10 Class Pass is expiring soon',
-        messageBody: 'Namaste Ananya, renew your pass to continue practicing.',
+        subject: 'Your batch fee reminder',
+        messageBody: 'Namaste Ananya, your next payment is due.',
         status: NotificationDeliveryStatus.FAILED,
         failureReason: 'Upstream SMTP connection dropped',
         metadata: { retryCount: 0 },
@@ -645,232 +568,10 @@ describe('P19 End-to-End Business Journeys (13 Critical Workflows)', () => {
   });
 
   // --------------------------------------------------------------------------
-  // Journey 10: Conductor preparation, execution, pause/resume, and completion
-  // --------------------------------------------------------------------------
-  it('Journey 10: Conductor engine: session initialization, deterministic state transitions and completion', async () => {
-    // 1. Initialize Conductor Session
-    const conductor = await conductorService.initSession(
-      tenant1Id,
-      {
-        sessionInstanceId,
-        clientSessionUuid: crypto.randomUUID(),
-      },
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    conductorSessionId = conductor.id;
-    expect(conductor.status).toBe(ConductorSessionStatus.READY);
-
-    // 2. Transition: READY -> RUNNING
-    const running = await conductorService.executeAction(
-      tenant1Id,
-      sessionInstanceId,
-      {
-        clientEventUuid: crypto.randomUUID(),
-        action: 'START',
-        executionMode: ExecutionMode.REALTIME_AUTOMATED,
-        clientTimestamp: new Date().toISOString(),
-      },
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    expect(running.status).toBe(ConductorSessionStatus.RUNNING);
-
-    // 3. Transition: RUNNING -> PAUSED
-    const paused = await conductorService.executeAction(
-      tenant1Id,
-      sessionInstanceId,
-      {
-        clientEventUuid: crypto.randomUUID(),
-        action: 'PAUSE',
-        clientTimestamp: new Date().toISOString(),
-      },
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    expect(paused.status).toBe(ConductorSessionStatus.PAUSED);
-
-    // 4. Transition: PAUSED -> RUNNING
-    const resumed = await conductorService.executeAction(
-      tenant1Id,
-      sessionInstanceId,
-      {
-        clientEventUuid: crypto.randomUUID(),
-        action: 'RESUME',
-        clientTimestamp: new Date().toISOString(),
-      },
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    expect(resumed.status).toBe(ConductorSessionStatus.RUNNING);
-
-    // 5. Complete step -> reaching end of sequence transitions to COMPLETED
-    const completed = await conductorService.executeAction(
-      tenant1Id,
-      sessionInstanceId,
-      {
-        clientEventUuid: crypto.randomUUID(),
-        action: 'NEXT_STEP',
-        clientTimestamp: new Date().toISOString(),
-      },
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    expect(completed.status).toBe(ConductorSessionStatus.COMPLETED);
-  });
-
-  // --------------------------------------------------------------------------
-  // Journey 11: Offline media preparation and actual playback manifest resolution
-  // --------------------------------------------------------------------------
-  it('Journey 11: Offline media preparation and offline-ready playback manifest verification', async () => {
-    // 1. Create a second session to test offline preparation
-    const now = new Date();
-    const session2 = await prisma.classSessionInstance.create({
-      data: {
-        tenantId: tenant1Id,
-        branchId,
-        roomId,
-        classTypeId,
-        instructorId: instructorUser.id,
-        sessionDate: new Date(now.getTime() + 86400000),
-        startTimestamp: new Date(now.getTime() + 86400000),
-        endTimestamp: new Date(now.getTime() + 86400000 + 75 * 60 * 1000),
-        capacity: 10,
-        attachedSequenceVersionId: sequenceVersion1Id,
-      },
-    });
-
-    await conductorService.initSession(
-      tenant1Id,
-      {
-        sessionInstanceId: session2.id,
-        clientSessionUuid: crypto.randomUUID(),
-      },
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-
-    // 2. Submit offline preparation
-    const prepResult = await conductorService.submitPreparation(
-      tenant1Id,
-      session2.id,
-      {
-        clientEventUuid: crypto.randomUUID(),
-        status: 'OFFLINE_READY',
-        verifiedAssetsCount: 1,
-        totalBytesVerified: 14500000,
-        clientTimestamp: new Date().toISOString(),
-      },
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-
-    expect(prepResult.isOfflineReady).toBe(true);
-
-    // 3. Manifest verification
-    const manifest = await conductorService.getMediaManifest(
-      tenant1Id,
-      session2.id,
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    expect(manifest.assets.length).toBeGreaterThanOrEqual(1);
-    expect(manifest.assets[0].url).toContain('https://cdn.veda.yoga/media/virabhadrasana-2.mp4');
-  });
-
-  // --------------------------------------------------------------------------
-  // Journey 12: Offline event queuing, session recovery, and reconnect synchronization
-  // --------------------------------------------------------------------------
-  it('Journey 12: Offline event queuing, session recovery and idempotent batch synchronization', async () => {
-    // 1. Generate client execution events simulating offline queuing
-    const eventUuid1 = crypto.randomUUID();
-    const eventUuid2 = crypto.randomUUID();
-
-    const syncPayload = {
-      events: [
-        {
-          clientEventUuid: eventUuid1,
-          sequenceNumber: 1,
-          stepIndex: 0,
-          phase: ConductorStepPhase.POSTURE_HOLD,
-          eventType: 'STEP_STARTED' as const,
-          elapsedSeconds: 0,
-          clientTimestamp: new Date().toISOString(),
-          isRecoveryEvent: false,
-        },
-        {
-          clientEventUuid: eventUuid2,
-          sequenceNumber: 2,
-          stepIndex: 0,
-          phase: ConductorStepPhase.POSTURE_HOLD,
-          eventType: 'STEP_COMPLETED' as const,
-          elapsedSeconds: 60,
-          clientTimestamp: new Date().toISOString(),
-          isRecoveryEvent: false,
-        },
-      ],
-    };
-
-    // 2. Synchronize events batch
-    const syncRes1 = await conductorService.syncEvents(
-      tenant1Id,
-      sessionInstanceId,
-      syncPayload,
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-
-    expect(syncRes1.acknowledgedEventUuids).toContain(eventUuid1);
-    expect(syncRes1.acknowledgedEventUuids).toContain(eventUuid2);
-    expect(syncRes1.alreadyProcessedEventUuids.length).toBe(0);
-
-    // 3. Re-submit identical batch to test idempotency
-    const syncRes2 = await conductorService.syncEvents(
-      tenant1Id,
-      sessionInstanceId,
-      syncPayload,
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    expect(syncRes2.alreadyProcessedEventUuids).toContain(eventUuid1);
-    expect(syncRes2.alreadyProcessedEventUuids).toContain(eventUuid2);
-
-    // 4. Test recovery endpoint
-    const recovery = await conductorService.getRecoveryState(
-      tenant1Id,
-      sessionInstanceId,
-      instructorUser.id,
-      UserRole.INSTRUCTOR
-    );
-    expect(recovery.canResume).toBeDefined();
-    expect(recovery.session.sessionInstanceId).toBe(sessionInstanceId);
-  });
-
-  // --------------------------------------------------------------------------
   // Journey 13: Strict multi-tenant isolation and role-based access denial
   // --------------------------------------------------------------------------
   it('Journey 13: Strict multi-tenant isolation and role-based access boundary enforcement', async () => {
-    // 1. Cross-tenant isolation check: Tenant 2 cannot access Tenant 1's conductor session
-    await expect(
-      conductorService.getSession(
-        tenant2Id,
-        sessionInstanceId,
-        instructorUser.id,
-        UserRole.INSTRUCTOR
-      )
-    ).rejects.toThrow(NotFoundException);
-
-    // 2. Cross-tenant isolation check: Tenant 2 cannot access Tenant 1's media manifest
-    await expect(
-      conductorService.getMediaManifest(
-        tenant2Id,
-        sessionInstanceId,
-        instructorUser.id,
-        UserRole.INSTRUCTOR
-      )
-    ).rejects.toThrow(NotFoundException);
-
-    // 3. Cross-tenant isolation check: Tenant 2 cannot access Tenant 1's student
+    // Cross-tenant isolation check: Tenant 2 cannot access Tenant 1's student
     const crossStudent = await prisma.student.findFirst({
       where: { id: studentId, tenantId: tenant2Id },
     });

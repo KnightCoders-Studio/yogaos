@@ -20,12 +20,14 @@ assert.ok(fs.existsSync(path.join(root,"teaching/page.tsx")));
 assert.ok(fs.existsSync(path.join(root,"instructor/page.tsx")));
 for(const route of ["student","training","careers","applications","join","site"])assert.ok(!fs.existsSync(path.join(root,route)));
 });
-test('Studio V3 canonical routes replace standalone Timeline Editor and legacy Asana screens',()=>{
+test('Studio V3 canonical routes exist and obsolete V1/rejected routes are deleted',()=>{
  const management=path.resolve(import.meta.dirname,'../src');
  const read=(file)=>fs.readFileSync(path.join(management,file),'utf8');
- assert.match(read('app/timeline-editor/page.tsx'),/redirect\('\/sequences-v2'\)/);
- assert.match(read('app/asana-library/[id]/page.tsx'),/redirect\('\/asana-library'\)/);
- assert.match(read('app/asana-library/[id]/timeline/page.tsx'),/redirect\('\/asana-library'\)/);
- assert.match(read('app/asana-library/[id]/timeline/[activityId]/page.tsx'),/redirect\('\/asana-library'\)/);
  assert.match(read('app/asana-library/page.tsx'),/AsanaTimelineLibrary/);
+ assert.ok(fs.existsSync(path.join(management,'app/sequences-v2/page.tsx')));
+ assert.ok(fs.existsSync(path.join(management,'app/media-library/page.tsx')));
+ assert.ok(fs.existsSync(path.join(management,'app/conductor-v2/[id]/page.tsx')));
+ for(const removed of ['timeline-editor','asana-library/[id]','sequences','practice-activities','conductor','memberships','accept-invite']){
+  assert.ok(!fs.existsSync(path.join(root,removed)),`Obsolete route ${removed} should be removed`);
+ }
 });

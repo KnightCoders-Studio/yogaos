@@ -32,11 +32,6 @@ export class BranchesService {
         deletedAt: null,
         ...applyBranchFilter('id', undefined, branchScope),
       },
-      include: {
-        _count: {
-          select: { rooms: true },
-        },
-      },
       orderBy: { createdAt: 'asc' },
     });
 
@@ -54,7 +49,6 @@ export class BranchesService {
       email: b.email,
       operatingHours: b.operatingHours as any,
       isActive: b.isActive,
-      roomCount: b._count.rooms,
       createdAt: b.createdAt.toISOString(),
       updatedAt: b.updatedAt.toISOString(),
     }));
@@ -67,11 +61,6 @@ export class BranchesService {
   ): Promise<BranchDetails> {
     const branch = await prisma.branch.findUnique({
       where: { id: branchId },
-      include: {
-        _count: {
-          select: { rooms: true },
-        },
-      },
     });
 
     if (!branch || branch.tenantId !== tenantId || branch.deletedAt) {
@@ -94,7 +83,6 @@ export class BranchesService {
       email: branch.email,
       operatingHours: branch.operatingHours as any,
       isActive: branch.isActive,
-      roomCount: branch._count.rooms,
       createdAt: branch.createdAt.toISOString(),
       updatedAt: branch.updatedAt.toISOString(),
     };
@@ -135,11 +123,6 @@ export class BranchesService {
         operatingHours: data.operatingHours ?? undefined,
         isActive: data.isActive ?? true,
       },
-      include: {
-        _count: {
-          select: { rooms: true },
-        },
-      },
     });
 
     await this.audit.log({
@@ -166,7 +149,6 @@ export class BranchesService {
       email: branch.email,
       operatingHours: branch.operatingHours as any,
       isActive: branch.isActive,
-      roomCount: branch._count.rooms,
       createdAt: branch.createdAt.toISOString(),
       updatedAt: branch.updatedAt.toISOString(),
     };
@@ -218,11 +200,6 @@ export class BranchesService {
         operatingHours: data.operatingHours !== undefined ? (data.operatingHours as any) : undefined,
         isActive: data.isActive !== undefined ? data.isActive : undefined,
       },
-      include: {
-        _count: {
-          select: { rooms: true },
-        },
-      },
     });
 
     await this.audit.log({
@@ -249,7 +226,6 @@ export class BranchesService {
       email: updated.email,
       operatingHours: updated.operatingHours as any,
       isActive: updated.isActive,
-      roomCount: updated._count.rooms,
       createdAt: updated.createdAt.toISOString(),
       updatedAt: updated.updatedAt.toISOString(),
     };

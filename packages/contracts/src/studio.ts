@@ -35,46 +35,11 @@ export const BranchDetailsSchema = z.object({
   email: z.string(),
   operatingHours: z.record(z.string(), z.any()).optional().nullable(),
   isActive: z.boolean(),
-  roomCount: z.number().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 
 export type BranchDetails = z.infer<typeof BranchDetailsSchema>;
-
-export const CreateRoomSchema = z.object({
-  branchId: z.string().uuid('Valid branch ID is required'),
-  name: z.string().min(1, 'Room name is required').max(100),
-  description: z.string().max(500).optional().nullable(),
-  maxMatCapacity: z.number().int().min(1, 'Capacity must be at least 1 mat'),
-  isActive: z.boolean().default(true),
-});
-
-export type CreateRoomRequest = z.input<typeof CreateRoomSchema>;
-
-export const UpdateRoomSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  description: z.string().max(500).optional().nullable(),
-  maxMatCapacity: z.number().int().min(1).optional(),
-  isActive: z.boolean().optional(),
-});
-
-export type UpdateRoomRequest = z.input<typeof UpdateRoomSchema>;
-
-export const RoomDetailsSchema = z.object({
-  id: z.string().uuid(),
-  tenantId: z.string().uuid(),
-  branchId: z.string().uuid(),
-  name: z.string(),
-  description: z.string().nullable(),
-  maxMatCapacity: z.number(),
-  isActive: z.boolean(),
-  branchName: z.string().optional(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export type RoomDetails = z.infer<typeof RoomDetailsSchema>;
 
 export const UpdateOrganizationSettingsSchema = z.object({
   name: z.string().min(2).max(200).optional(),

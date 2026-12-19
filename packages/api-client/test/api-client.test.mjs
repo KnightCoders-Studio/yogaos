@@ -6,11 +6,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { getApiClient } = require('../dist/index.js');
 
-test('[smoke] getApiClient exposes typed studio, plan, and portal methods', () => {
+test('[smoke] getApiClient exposes typed studio, sequence V2, and portal methods', () => {
   const client = getApiClient();
   assert.equal(typeof client.setAuthToken, 'function');
   assert.equal(typeof client.setTenantId, 'function');
-  assert.equal(typeof client.getMembershipPlans, 'function');
-  assert.equal(typeof client.buyPlanAsStudent, 'function');
+  assert.equal(typeof client.getSequencesV2, 'function');
+  assert.equal(typeof client.getStudentPortalDashboard, 'function');
   assert.equal(typeof client.uploadMediaFile, 'function');
 });

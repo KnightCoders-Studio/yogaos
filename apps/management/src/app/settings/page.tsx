@@ -7,7 +7,6 @@ import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   BranchDetails,
-  RoomDetails,
   OrganizationMemberDetails,
   TenantRoleDetails,
   UserRole,
@@ -26,7 +25,6 @@ export default function StudioSettingsPage() {
   const { user, activeTenantId, activeRole, token } = useAuth();
   const [studio, setStudio] = useState<any>(null);
   const [branches, setBranches] = useState<BranchDetails[]>([]);
-  const [rooms, setRooms] = useState<RoomDetails[]>([]);
   const [members, setMembers] = useState<OrganizationMemberDetails[]>([]);
   const [tenantRoles, setTenantRoles] = useState<TenantRoleDetails[]>([]);
   const [permissionCatalog, setPermissionCatalog] = useState<PermissionCatalogItem[]>([]);
@@ -34,18 +32,9 @@ export default function StudioSettingsPage() {
   const [callerPermissions, setCallerPermissions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [activeTab, setActiveTab] = useState<'all' | 'profile' | 'branches' | 'rooms' | 'team' | 'roles'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'profile' | 'branches' | 'team' | 'roles'>('all');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // Team Invite modal state
-  const [showInviteModal, setShowInviteModal] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<UserRole>('INSTRUCTOR');
-  const [inviteCustomRoleId, setInviteCustomRoleId] = useState<string>('');
-  const [inviteAllBranches, setInviteAllBranches] = useState(true);
-  const [inviteBranchIds, setInviteBranchIds] = useState<string[]>([]);
-  const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
 
   // Direct Teacher/Staff Provisioning modal state
   const [showProvisionModal, setShowProvisionModal] = useState(false);
@@ -94,13 +83,6 @@ export default function StudioSettingsPage() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
 
-  // New Room modal state
-  const [showRoomModal, setShowRoomModal] = useState(false);
-  const [roomBranchId, setRoomBranchId] = useState('');
-  const [roomName, setRoomName] = useState('');
-  const [roomDescription, setRoomDescription] = useState('');
-  const [roomCapacity, setRoomCapacity] = useState('25');
-
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
@@ -109,10 +91,9 @@ export default function StudioSettingsPage() {
     if (!activeTenantId) return;
     try {
       if (!silent) setLoading(true);
-      const [studioData, branchList, roomList, memberList, roleList, permCatalog] = await Promise.all([
+      const [studioData, branchList, memberList, roleList, permCatalog] = await Promise.all([
         client.getOrganizationSettings(),
         client.getBranches(),
-        client.getRooms(),
         client.getMembers().catch(() => []),
         client.listTenantRoles().catch(() => []),
         client.getPermissionCatalog().catch(() => null),
@@ -127,16 +108,12 @@ export default function StudioSettingsPage() {
       setCurrency(studioData.currency || 'INR');
 
       setBranches(branchList);
-      setRooms(roomList);
       setMembers(memberList || []);
       setTenantRoles(roleList || []);
       if (permCatalog) {
         setPermissionCatalog(permCatalog.catalog || []);
         setDefaultRolePermissions(permCatalog.defaultRolePermissions || {});
         setCallerPermissions(permCatalog.callerPermissions || []);
-      }
-      if (branchList.length > 0 && !roomBranchId) {
-        setRoomBranchId(branchList[0].id);
       }
     } catch (err: any) {
       setError(err.message || 'Failed to load studio details');
@@ -204,63 +181,8 @@ export default function StudioSettingsPage() {
     }
   };
 
-  const handleCreateRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      setError(null);
-      const cap = parseInt(roomCapacity, 10);
-      if (isNaN(cap) || cap < 1) {
-        setError('Room capacity must be at least 1');
-        return;
-      }
-      await client.createRoom({
-        branchId: roomBranchId,
-        name: roomName,
-        description: roomDescription || null,
-        maxMatCapacity: cap,
-      });
-      setShowRoomModal(false);
-      setRoomName('');
-      setRoomDescription('');
-      setRoomCapacity('25');
-      setMessage('New room successfully added');
-      loadData();
-    } catch (err: any) {
-      setError(err.message || 'Failed to create room');
-    }
-  };
-
   const toggleBranchSelection = (branchId: string, selected: string[], setter: (ids: string[]) => void) => {
     setter(selected.includes(branchId) ? selected.filter((id) => id !== branchId) : [...selected, branchId]);
-  };
-
-  const handleInviteStaff = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      setError(null);
-      setGeneratedInviteLink(null);
-      const isOwner = inviteRole === 'OWNER';
-      if (!isOwner && !inviteAllBranches && inviteBranchIds.length === 0) {
-        setError('Select at least one branch or enable All Branches access.');
-        return;
-      }
-      const res = await client.inviteMember({
-        email: inviteEmail.trim(),
-        role: inviteRole,
-        customRoleId: isOwner ? null : inviteCustomRoleId || null,
-        allBranches: isOwner ? true : inviteAllBranches,
-        allowedBranchIds: isOwner || inviteAllBranches ? [] : inviteBranchIds,
-      });
-      const origin = process.env.NEXT_PUBLIC_MANAGEMENT_URL || 'http://localhost:3001';
-      setGeneratedInviteLink(`${origin}/accept-invite?token=${res.inviteToken}`);
-      setInviteEmail('');
-      setInviteCustomRoleId('');
-      setInviteAllBranches(true);
-      setInviteBranchIds([]);
-      setMessage(`Invitation created for ${inviteEmail.trim()} (${inviteRole}). Share the invite link below.`);
-    } catch (err: any) {
-      setError(err.message || 'Failed to send invitation');
-    }
   };
 
   const handleProvisionStaff = async (e: React.FormEvent) => {
@@ -487,21 +409,13 @@ export default function StudioSettingsPage() {
             Studio &amp; Infrastructure Settings
           </h1>
           <p className="text-sm text-stone-500 dark:text-stone-400">
-            Manage studio profile, physical branches, shala rooms, and teachers/staff in one place.
+            Manage studio profile, physical branches, and teachers/staff in one place.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="primary" size="sm" onClick={() => setShowBranchModal(true)}>
             + New Branch
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setShowRoomModal(true)}
-            disabled={branches.length === 0}
-          >
-            + Add Room
           </Button>
           <Button variant="primary" size="sm" onClick={() => setShowProvisionModal(true)}>
             + Add Teacher / Staff
@@ -525,7 +439,6 @@ export default function StudioSettingsPage() {
           { id: 'all', label: 'All Overview' },
           { id: 'profile', label: 'Studio Profile' },
           { id: 'branches', label: `Branches (${branches.length})` },
-          { id: 'rooms', label: `Rooms & Shalas (${rooms.length})` },
           { id: 'team', label: `Team & Staff (${members.length})` },
           { id: 'roles', label: `Custom Roles (${tenantRoles.length})` },
         ].map((tab) => {
@@ -705,54 +618,8 @@ export default function StudioSettingsPage() {
                           {b.streetAddress}, {b.city}, {b.state} - {b.postalCode} (State Code: {b.stateCode})
                         </p>
                         <p className="text-xs text-stone-500 mt-1 dark:text-stone-400">
-                          📞 {b.phone} • ✉️ {b.email} • 🏛️ {b.roomCount || 0} Rooms
+                          📞 {b.phone} • ✉️ {b.email}
                         </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Room Management */}
-        {(activeTab === 'all' || activeTab === 'rooms') && (
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-2">
-              <div>
-                <CardTitle className="text-lg">Practice Rooms &amp; Shalas</CardTitle>
-                <CardDescription>Practice halls with mat capacities linked to branches.</CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowRoomModal(true)}
-                disabled={branches.length === 0}
-              >
-                + Add Room
-              </Button>
-            </CardHeader>
-            <CardContent>
-              {rooms.length === 0 ? (
-                <div className="py-8 text-center text-sm text-stone-500 dark:text-stone-400">
-                  No rooms created yet. Click &ldquo;+ Add Room&rdquo; to schedule yoga batches.
-                </div>
-              ) : (
-                <div className="divide-y divide-stone-200 dark:divide-stone-800">
-                  {rooms.map((r) => (
-                    <div key={r.id} className="py-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-stone-900 dark:text-stone-100">{r.name}</span>
-                          <span className="inline-flex items-center rounded-md border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300">
-                            Branch: {r.branchName}
-                          </span>
-                          <Badge variant="success">Max {r.maxMatCapacity} Mats</Badge>
-                        </div>
-                        {r.description && (
-                          <p className="text-xs text-stone-500 mt-1 dark:text-stone-400">{r.description}</p>
-                        )}
                       </div>
                     </div>
                   ))}
@@ -768,21 +635,18 @@ export default function StudioSettingsPage() {
             <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
                 <CardTitle className="text-lg">Team &amp; Staff Members</CardTitle>
-                <CardDescription>Add teachers directly with login credentials or generate an invite link.</CardDescription>
+                <CardDescription>Add teachers and staff directly with login credentials.</CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="primary" size="sm" onClick={() => setShowProvisionModal(true)}>
                   + Add Teacher / Staff
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => { setGeneratedInviteLink(null); setShowInviteModal(true); }}>
-                  Invite Link
                 </Button>
               </div>
             </CardHeader>
             <CardContent>
               {members.length === 0 ? (
                 <div className="py-8 text-center text-sm text-stone-500 dark:text-stone-400">
-                  No team members found yet. Invite your instructors or reception staff.
+                  No team members found yet. Add your instructors or reception staff directly.
                 </div>
               ) : (
                 <div className="divide-y divide-stone-200 dark:divide-stone-800">
@@ -1086,113 +950,6 @@ export default function StudioSettingsPage() {
         </div>
       )}
 
-      {/* Invite Staff Modal */}
-      {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-bold text-stone-900 mb-2">Invite Studio Staff</h2>
-            <p className="text-xs text-stone-500 mb-4">
-              Generate an invitation link for a teacher, manager, or front-desk member.
-            </p>
-            <form onSubmit={handleInviteStaff} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Staff Email</label>
-                <input
-                  type="email"
-                  required
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="vikram@yoga.in"
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Role</label>
-                <select
-                  value={inviteRole}
-                  onChange={(e) => {
-                    const nextRole = e.target.value as UserRole;
-                    setInviteRole(nextRole);
-                    if (nextRole === 'OWNER') setInviteCustomRoleId('');
-                  }}
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                >
-                  <option value="INSTRUCTOR">INSTRUCTOR</option>
-                  <option value="THERAPIST">THERAPIST</option>
-                  <option value="ACCOUNTANT">ACCOUNTANT</option>
-                  <option value="RECEPTIONIST">RECEPTIONIST</option>
-                  <option value="MANAGER">MANAGER</option>
-                  <option value="OWNER">OWNER</option>
-                </select>
-              </div>
-              {inviteRole !== 'OWNER' && tenantRoles.length > 0 && (
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Custom Role (Optional)</label>
-                  <select
-                    value={inviteCustomRoleId}
-                    onChange={(e) => setInviteCustomRoleId(e.target.value)}
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                  >
-                    <option value="">None — use built-in {inviteRole} permissions</option>
-                    {tenantRoles.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} (base: {r.baseRole})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              {inviteRole !== 'OWNER' && branches.length > 0 && (
-                <div className="rounded border border-stone-200 p-2.5 space-y-2">
-                  <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={inviteAllBranches}
-                      onChange={(e) => setInviteAllBranches(e.target.checked)}
-                    />
-                    All Branches Access
-                  </label>
-                  {!inviteAllBranches && (
-                    <div className="grid grid-cols-2 gap-1.5 pt-1">
-                      {branches.map((b) => (
-                        <label key={b.id} className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={inviteBranchIds.includes(b.id)}
-                            onChange={() => toggleBranchSelection(b.id, inviteBranchIds, setInviteBranchIds)}
-                          />
-                          {b.name}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              {generatedInviteLink && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs space-y-1.5">
-                  <p className="font-semibold text-emerald-900">Invite Link Ready (Share with staff):</p>
-                  <input
-                    type="text"
-                    readOnly
-                    value={generatedInviteLink}
-                    onClick={(e) => (e.target as HTMLInputElement).select()}
-                    className="w-full rounded border border-emerald-300 bg-white px-2 py-1 font-mono text-[11px]"
-                  />
-                </div>
-              )}
-              <div className="flex justify-end gap-2 pt-3">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowInviteModal(false)}>
-                  Close
-                </Button>
-                <Button type="submit" variant="primary" size="sm">
-                  Create Invite
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Member Branch Access Modal */}
       {branchModalMember && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1386,73 +1143,6 @@ export default function StudioSettingsPage() {
                 </Button>
                 <Button type="submit" variant="primary" size="sm">
                   Create Branch
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* New Room Modal */}
-      {showRoomModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-bold text-stone-900 mb-4">Add Practice Room / Shala</h2>
-            <form onSubmit={handleCreateRoom} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Branch Location</label>
-                <select
-                  value={roomBranchId}
-                  onChange={(e) => setRoomBranchId(e.target.value)}
-                  required
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                >
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} ({b.city})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Room Name</label>
-                <input
-                  type="text"
-                  value={roomName}
-                  onChange={(e) => setRoomName(e.target.value)}
-                  placeholder="e.g. Surya Shala (Main Studio)"
-                  required
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Mat Capacity (Minimum 1)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="500"
-                  value={roomCapacity}
-                  onChange={(e) => setRoomCapacity(e.target.value)}
-                  required
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Description (Optional)</label>
-                <textarea
-                  value={roomDescription}
-                  onChange={(e) => setRoomDescription(e.target.value)}
-                  placeholder="Teakwood flooring, temperature controlled, prop racks available"
-                  rows={2}
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-4">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowRoomModal(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" size="sm">
-                  Add Room
                 </Button>
               </div>
             </form>

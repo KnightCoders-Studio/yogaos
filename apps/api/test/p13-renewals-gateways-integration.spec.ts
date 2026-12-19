@@ -4,8 +4,6 @@ import {
   prisma,
   UserRole,
   MemberStatus,
-  MembershipStatus,
-  MembershipRenewalStatus,
   PaymentGatewayProvider,
   ReconciliationStatus,
   NotificationDeliveryStatus,
@@ -16,27 +14,19 @@ import { TaxSettingsService } from '../src/modules/billing/tax-settings.service.
 import { NumberingService } from '../src/modules/billing/numbering.service.js';
 import { InvoicesService } from '../src/modules/billing/invoices.service.js';
 import { PaymentsService } from '../src/modules/billing/payments.service.js';
-import { RenewalsService } from '../src/modules/billing/renewals.service.js';
 import { RemindersService } from '../src/modules/billing/reminders.service.js';
 import { GatewaysService } from '../src/modules/billing/gateways.service.js';
-import { CreditLedgerService } from '../src/modules/student-plans/credit-ledger.service.js';
-import { StudentMembershipsService } from '../src/modules/student-plans/student-memberships.service.js';
-import { PlansService } from '../src/modules/student-plans/plans.service.js';
 import { AuditService } from '../src/common/services/audit.service.js';
-import { ConflictException, UnauthorizedException, NotFoundException } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 
-describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gateways & Reconciliation)', () => {
+describe('P13 Real Database Integration Tests (Reminders, Payment Gateways & Reconciliation)', () => {
   let auditService: AuditService;
   let taxSettingsService: TaxSettingsService;
   let numberingService: NumberingService;
   let invoicesService: InvoicesService;
   let paymentsService: PaymentsService;
-  let renewalsService: RenewalsService;
   let remindersService: RemindersService;
   let gatewaysService: GatewaysService;
-  let creditLedgerService: CreditLedgerService;
-  let studentMembershipsService: StudentMembershipsService;
-  let plansService: PlansService;
 
   // Cleanup tracking
   const createdOrgIds: string[] = [];
@@ -55,26 +45,14 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
   let studentA2: string;
   let studentB1: string;
 
-  let planA: any;
-  let planUnlimitedA: any;
-  let planB: any;
-
-  let membershipExpiringA: any;
-  let membershipExpiredA: any;
-  let membershipB: any;
-
   const razorpaySecret = 'rzp_sec_test_12345';
 
   beforeAll(async () => {
     auditService = new AuditService();
     taxSettingsService = new TaxSettingsService(auditService);
     numberingService = new NumberingService();
-    creditLedgerService = new CreditLedgerService(auditService);
-    studentMembershipsService = new StudentMembershipsService(auditService, creditLedgerService);
-    plansService = new PlansService(auditService);
     invoicesService = new InvoicesService(numberingService, taxSettingsService, auditService);
     paymentsService = new PaymentsService(numberingService, auditService);
-    renewalsService = new RenewalsService(invoicesService, paymentsService, auditService);
     remindersService = new RemindersService(auditService);
     gatewaysService = new GatewaysService(auditService);
 
@@ -234,116 +212,6 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
     });
     studentB1 = stB1.id;
     createdStudentIds.push(studentB1);
-
-    // 6. Create Membership Plans
-    planA = await plansService.createPlan(
-      tenantA,
-      {
-        name: 'Monthly 10 Class Pass',
-        planType: 'CLASS_PACK',
-        price: 4500,
-        creditCount: 10,
-        validityDays: 30,
-        durationDays: 30,
-        isMultiBranchValid: true,
-      },
-      staffA
-    );
-
-    planUnlimitedA = await plansService.createPlan(
-      tenantA,
-      {
-        name: 'Quarterly Unlimited Ashtanga',
-        planType: 'TIME_UNLIMITED',
-        price: 12000,
-        validityDays: 90,
-        durationDays: 90,
-        isMultiBranchValid: true,
-      },
-      staffA
-    );
-
-    planB = await plansService.createPlan(
-      tenantB,
-      {
-        name: 'Mumbai 10 Class Pass',
-        planType: 'CLASS_PACK',
-        price: 5000,
-        creditCount: 10,
-        validityDays: 30,
-        durationDays: 30,
-        isMultiBranchValid: true,
-      },
-      staffB
-    );
-
-    // 7. Create Existing Memberships:
-    // (a) One expiring in 3 days
-    const now = new Date();
-    const in3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-    const start30DaysAgo = new Date(now.getTime() - 27 * 24 * 60 * 60 * 1000);
-
-    membershipExpiringA = await prisma.studentMembership.create({
-      data: {
-        tenantId: tenantA,
-        studentId: studentA1,
-        membershipPlanId: planA.id,
-        homeBranchId: branchA,
-        planNameSnapshot: planA.name,
-        planTypeSnapshot: planA.planType,
-        priceSnapshot: planA.price,
-        isMultiBranchSnapshot: true,
-        status: MembershipStatus.ACTIVE,
-        startDate: start30DaysAgo,
-        expiryDate: in3Days,
-        totalCredits: 10,
-        remainingCredits: 2,
-        renewalStatus: MembershipRenewalStatus.UPCOMING,
-      },
-    });
-
-    // (b) One already expired (expired 5 days ago)
-    const start40DaysAgo = new Date(now.getTime() - 40 * 24 * 60 * 60 * 1000);
-    const expired5DaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000);
-
-    membershipExpiredA = await prisma.studentMembership.create({
-      data: {
-        tenantId: tenantA,
-        studentId: studentA2,
-        membershipPlanId: planUnlimitedA.id,
-        homeBranchId: branchA,
-        planNameSnapshot: planUnlimitedA.name,
-        planTypeSnapshot: planUnlimitedA.planType,
-        priceSnapshot: planUnlimitedA.price,
-        isMultiBranchSnapshot: true,
-        status: MembershipStatus.ACTIVE,
-        startDate: start40DaysAgo,
-        expiryDate: expired5DaysAgo,
-        totalCredits: null,
-        remainingCredits: null,
-        renewalStatus: MembershipRenewalStatus.UPCOMING,
-      },
-    });
-
-    // (c) Tenant B membership
-    membershipB = await prisma.studentMembership.create({
-      data: {
-        tenantId: tenantB,
-        studentId: studentB1,
-        membershipPlanId: planB.id,
-        homeBranchId: branchB,
-        planNameSnapshot: planB.name,
-        planTypeSnapshot: planB.planType,
-        priceSnapshot: planB.price,
-        isMultiBranchSnapshot: true,
-        status: MembershipStatus.ACTIVE,
-        startDate: start30DaysAgo,
-        expiryDate: in3Days,
-        totalCredits: 10,
-        remainingCredits: 4,
-        renewalStatus: MembershipRenewalStatus.UPCOMING,
-      },
-    });
   });
 
   afterAll(async () => {
@@ -357,113 +225,20 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
   });
 
   // --------------------------------------------------------------------------
-  // 1. Membership Renewal Workflows
-  // --------------------------------------------------------------------------
-  describe('Membership Renewal Workflows', () => {
-    it('detects upcoming expiries (3 days ahead) and expired memberships in Tenant A', async () => {
-      const result = await renewalsService.getUpcomingRenewals(tenantA, {
-        daysAhead: 7,
-        includeExpired: true,
-      });
-
-      expect(result.items.length).toBeGreaterThanOrEqual(2);
-      const foundExpiring = result.items.find((i) => i.id === membershipExpiringA.id);
-      expect(foundExpiring).toBeDefined();
-      expect(foundExpiring?.studentName).toBe('Vikram Seth');
-      expect(foundExpiring?.isExpired).toBe(false);
-      expect(foundExpiring?.daysRemaining).toBeLessThanOrEqual(4);
-
-      const foundExpired = result.items.find((i) => i.id === membershipExpiredA.id);
-      expect(foundExpired).toBeDefined();
-      expect(foundExpired?.studentName).toBe('Meera Rajput');
-      expect(foundExpired?.isExpired).toBe(true);
-      expect(foundExpired?.daysRemaining).toBeLessThan(0);
-    });
-
-    it('performs staff-assisted renewal with snapshot preservation, credit allocation, and invoicing', async () => {
-      const renewalResult = await renewalsService.renewMembership(
-        tenantA,
-        {
-          studentMembershipId: membershipExpiringA.id,
-          collectPaymentNow: true,
-          paymentMode: 'UPI',
-          utrReference: 'UPI-RENEW-12345',
-        },
-        staffA
-      );
-
-      expect(renewalResult.newMembershipId).toBeDefined();
-      expect(renewalResult.previousMembershipId).toBe(membershipExpiringA.id);
-      expect(renewalResult.totalCredits).toBe(10);
-      expect(renewalResult.invoiceId).toBeDefined();
-      expect(renewalResult.paymentTransactionId).toBeDefined();
-
-      // Verify previous membership status is updated to RENEWED
-      const oldMembership = await prisma.studentMembership.findUnique({
-        where: { id: membershipExpiringA.id },
-      });
-      expect(oldMembership?.renewalStatus).toBe(MembershipRenewalStatus.RENEWED);
-
-      // Verify new membership is linked to previous membership
-      const newMembership = await prisma.studentMembership.findUnique({
-        where: { id: renewalResult.newMembershipId },
-      });
-      expect(newMembership?.renewedFromMembershipId).toBe(membershipExpiringA.id);
-      expect(newMembership?.status).toBe(MembershipStatus.ACTIVE);
-      expect(newMembership?.remainingCredits).toBe(10);
-
-      // Verify Credit Ledger has INITIAL_ALLOCATION
-      const ledgerEntries = await prisma.membershipCreditLedger.findMany({
-        where: { studentMembershipId: renewalResult.newMembershipId },
-      });
-      expect(ledgerEntries.length).toBe(1);
-      expect(ledgerEntries[0].creditsDelta).toBe(10);
-      expect(ledgerEntries[0].entryType).toBe('INITIAL_ALLOCATION');
-
-      // Verify invoice & payment were created and linked
-      const invoice = await prisma.taxInvoice.findUnique({
-        where: { id: renewalResult.invoiceId },
-      });
-      expect(invoice).toBeDefined();
-      expect(invoice?.status).toBe(InvoiceStatus.PAID);
-      expect(Number(invoice?.balanceDue)).toBe(0);
-
-      const payment = await prisma.paymentTransaction.findUnique({
-        where: { id: renewalResult.paymentTransactionId },
-      });
-      expect(payment?.status).toBe(PaymentStatus.COMPLETED);
-      expect(payment?.utrReference).toBe('UPI-RENEW-12345');
-    });
-
-    it('prevents duplicate renewal of the same membership cycle (ConflictException)', async () => {
-      await expect(
-        renewalsService.renewMembership(
-          tenantA,
-          {
-            studentMembershipId: membershipExpiringA.id,
-          },
-          staffA
-        )
-      ).rejects.toThrow(ConflictException);
-    });
-  });
-
-  // --------------------------------------------------------------------------
-  // 2. Billing Reminders & Notifications
+  // 1. Billing Reminders & Notifications
   // --------------------------------------------------------------------------
   describe('Billing Reminders & Notifications', () => {
     let reminderId: string;
 
-    it('creates an expiry approaching reminder for a student', async () => {
+    it('creates a fee/payment reminder for a student', async () => {
       const reminder = await remindersService.createReminder(
         tenantA,
         {
           studentId: studentA1,
-          studentMembershipId: membershipExpiringA.id,
-          reminderType: 'EXPIRY_APPROACHING',
+          reminderType: 'PAYMENT_REMINDER',
           channel: 'EMAIL',
-          subject: 'Your Yoga Pass is Expiring Soon!',
-          messageBody: 'Namaste Vikram, your pass expires in 3 days. Renew now.',
+          subject: 'Your Studio Fee is Due Soon!',
+          messageBody: 'Namaste Vikram, your fee is due in 3 days.',
         },
         staffA
       );
@@ -479,22 +254,21 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
         tenantA,
         {
           studentId: studentA1,
-          studentMembershipId: membershipExpiringA.id,
-          reminderType: 'EXPIRY_APPROACHING',
+          reminderType: 'PAYMENT_REMINDER',
           channel: 'EMAIL',
-          subject: 'Your Yoga Pass is Expiring Soon! (Again)',
+          subject: 'Your Studio Fee is Due Soon! (Again)',
           messageBody: 'Namaste Vikram, duplicate message.',
         },
         staffA
       );
 
       expect(duplicateReminder.id).toBe(reminderId);
-      expect(duplicateReminder.deduplicated).toBe(true);
+      expect('deduplicated' in duplicateReminder && duplicateReminder.deduplicated).toBe(true);
     });
 
-    it('scans and generates automated reminders for expiring memberships and overdue invoices', async () => {
+    it('scans and generates automated reminders for overdue invoices', async () => {
       const scanResult = await remindersService.scanAndGenerateReminders(tenantA);
-      expect(scanResult.scannedExpiringMemberships).toBeGreaterThanOrEqual(1);
+      expect(scanResult).toBeDefined();
     });
   });
 
@@ -710,26 +484,7 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
       expect(updated.notes).toContain('confirmed manually');
     });
 
-    it('enforces multi-tenant isolation: Tenant B cannot access or renew Tenant A records', async () => {
-      // 1. Tenant B cannot query Tenant A expiring memberships
-      const renewalsB = await renewalsService.getUpcomingRenewals(tenantB, {
-        daysAhead: 30,
-        includeExpired: true,
-      });
-      expect(renewalsB.items.every((i) => i.studentName !== 'Vikram Seth')).toBe(true);
-
-      // 2. Tenant B staff cannot renew Tenant A student membership
-      await expect(
-        renewalsService.renewMembership(
-          tenantB,
-          {
-            studentMembershipId: membershipExpiringA.id,
-          },
-          staffB
-        )
-      ).rejects.toThrow(NotFoundException);
-
-      // 3. Tenant B cannot view or reconcile Tenant A payments
+    it('enforces multi-tenant isolation: Tenant B cannot view or reconcile Tenant A payments', async () => {
       const tenantBList = await gatewaysService.getReconciliationList(tenantB, {});
       expect(tenantBList.items.every((item) => item.tenantId === tenantB)).toBe(true);
     });

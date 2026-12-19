@@ -24,7 +24,6 @@ export type CalendarSession = {
  cancellationReason?: string | null;
  bookingStatus?: string | null;
  completionStatus?: string | null;
- waitlisted?: boolean;
  joinToken?: string;
 };
 export type RecurringTimetable={name:string;className:string;branch:string;days:number[];startTime:string;endTime:string;startDate:string;endDate:string|null};
@@ -54,7 +53,6 @@ export function calendarStatus(s:CalendarSession,now:Date){
  if(s.booked&&new Date(s.end).getTime()+15*60000<=now.getTime())return 'Missed';
  if(s.status==='COMPLETED'||new Date(s.end)<=now)return 'Ended';
  if(s.booked)return s.status==='IN_PROGRESS'||new Date(s.start)<=now?'Live / booked':'Booked';
- if(s.waitlisted)return 'Waitlisted';
  if(s.full)return 'Full';
  return 'Booking required';
 }

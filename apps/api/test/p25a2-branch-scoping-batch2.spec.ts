@@ -8,28 +8,18 @@ import { ClassTypesService } from '../src/modules/classes/class-types.service.js
 import { BatchesService } from '../src/modules/classes/batches.service.js';
 import { SessionsService } from '../src/modules/classes/sessions.service.js';
 import { BookingsService } from '../src/modules/bookings/bookings.service.js';
-import { WaitlistService } from '../src/modules/bookings/waitlist.service.js';
 import { AttendanceService } from '../src/modules/bookings/attendance.service.js';
-import { EligibilityService } from '../src/modules/student-plans/eligibility.service.js';
-import { CreditLedgerService } from '../src/modules/student-plans/credit-ledger.service.js';
-import { PlansService } from '../src/modules/student-plans/plans.service.js';
-import { StudentMembershipsService } from '../src/modules/student-plans/student-memberships.service.js';
 import { StudentsService } from '../src/modules/students/students.service.js';
 
-describe('P25a-2 Branch Scoping: Batch 2 Isolation (Classes, Bookings, Student Plans)', () => {
+describe('P25a-2 Branch Scoping: Batch 2 Isolation (Classes & Bookings)', () => {
   const crypto = new CryptoService();
   const audit = new AuditService();
   const conflicts = new ConflictValidationService();
   const classTypesService = new ClassTypesService(audit);
   const batchesService = new BatchesService(conflicts, audit);
   const sessionsService = new SessionsService(conflicts, audit);
-  const eligibilityService = new EligibilityService();
-  const creditLedgerService = new CreditLedgerService(audit);
-  const bookingsService = new BookingsService(audit, eligibilityService, creditLedgerService);
-  const waitlistService = new WaitlistService(audit);
-  const attendanceService = new AttendanceService(audit, creditLedgerService);
-  const plansService = new PlansService(audit);
-  const studentMembershipsService = new StudentMembershipsService(audit);
+  const bookingsService = new BookingsService(audit);
+  const attendanceService = new AttendanceService(audit);
   const studentsService = new StudentsService(crypto, audit);
 
   const createdOrgIds: string[] = [];
@@ -51,11 +41,6 @@ describe('P25a-2 Branch Scoping: Batch 2 Isolation (Classes, Bookings, Student P
   let studentAId: string;
   let studentBId: string;
   let bookingBId: string;
-  let waitlistBId: string;
-  let multiBranchPlanId: string;
-  let planBId: string;
-  let membershipAId: string;
-  let membershipBId: string;
 
   beforeAll(async () => {
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -210,50 +195,13 @@ describe('P25a-2 Branch Scoping: Batch 2 Isolation (Classes, Bookings, Student P
     studentAId = sA.id;
     studentBId = sB.id;
 
-    const [pAll, pB] = await Promise.all([
-      plansService.createPlan(
-        tenantId,
-        { name: 'All-Studio Membership', planType: 'TIME_UNLIMITED', price: 3000, validityDays: 30, isMultiBranchValid: true },
-        ownerUserId
-      ),
-      plansService.createPlan(
-        tenantId,
-        { name: 'Branch B Only Membership', planType: 'TIME_UNLIMITED', price: 2000, validityDays: 30, isMultiBranchValid: false, homeBranchId: branchBId },
-        ownerUserId
-      ),
-    ]);
-    multiBranchPlanId = pAll.id;
-    planBId = pB.id;
-
-    const [mA, mB] = await Promise.all([
-      studentMembershipsService.assignMembership(
-        tenantId,
-        { studentId: studentAId, membershipPlanId: multiBranchPlanId, homeBranchId: branchAId },
-        ownerUserId
-      ),
-      studentMembershipsService.assignMembership(
-        tenantId,
-        { studentId: studentBId, membershipPlanId: planBId, homeBranchId: branchBId },
-        ownerUserId
-      ),
-    ]);
-    membershipAId = mA.id;
-    membershipBId = mB.id;
-
-    // Fill Branch B session capacity (1) with Student B and put Student A on Branch B waitlist
+    // Create a booking in Branch B session for Student B
     const bkB = await bookingsService.createBooking(
       tenantId,
       { studentId: studentBId, sessionInstanceId: sessionBId, source: 'FRONT_DESK' },
       ownerUserId
     );
     bookingBId = bkB.id;
-
-    const wlB = await waitlistService.joinWaitlist(
-      tenantId,
-      { studentId: studentAId, sessionInstanceId: sessionBId },
-      ownerUserId
-    );
-    waitlistBId = wlB.id;
   });
 
   afterAll(async () => {
@@ -354,14 +302,6 @@ describe('P25a-2 Branch Scoping: Batch 2 Isolation (Classes, Bookings, Student P
       bookingsService.cancelBooking(tenantId, bookingBId, { reason: 'Hack' }, staffAUserId, scopeA)
     ).rejects.toThrow(ForbiddenException);
 
-    // Waitlist blocked on Branch B session
-    await expect(
-      waitlistService.cancelWaitlist(tenantId, waitlistBId, staffAUserId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      waitlistService.promoteWaitlistEntry(tenantId, waitlistBId, staffAUserId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-
     // Attendance & roster blocked on Branch B session
     await expect(attendanceService.getSessionRoster(tenantId, sessionBId, scopeA)).rejects.toThrow(
       ForbiddenException
@@ -375,65 +315,6 @@ describe('P25a-2 Branch Scoping: Batch 2 Isolation (Classes, Bookings, Student P
         scopeA
       )
     ).rejects.toThrow(ForbiddenException);
-  });
-
-  it('3. Student-plans allow multi-branch plan reads while blocking Branch-B plans, memberships & credit adjustments', async () => {
-    const scopeA = { allBranches: false, allowedBranchIds: [branchAId] };
-
-    // Multi-branch plans (homeBranchId=null) stay visible, Branch B plan excluded
-    const visiblePlans = await plansService.getPlans(tenantId, {}, scopeA);
-    expect(visiblePlans.some((p) => p.id === multiBranchPlanId)).toBe(true);
-    expect(visiblePlans.some((p) => p.id === planBId)).toBe(false);
-
-    await expect(plansService.getPlan(tenantId, planBId, scopeA)).rejects.toThrow(ForbiddenException);
-    await expect(
-      plansService.updatePlan(tenantId, planBId, { price: 100 }, staffAUserId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    // Scoped manager cannot edit/create org-wide multi-branch plan (homeBranchId = null)
-    await expect(
-      plansService.updatePlan(tenantId, multiBranchPlanId, { price: 100 }, staffAUserId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-
-    // Student memberships omit Branch B and block assign/freeze/adjust on Branch B student/membership
-    const visibleMemberships = await studentMembershipsService.getMemberships(tenantId, {}, scopeA);
-    expect(visibleMemberships.map((m) => m.id)).toEqual([membershipAId]);
-
-    await expect(
-      studentMembershipsService.getMembership(tenantId, membershipBId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      studentMembershipsService.assignMembership(
-        tenantId,
-        { studentId: studentAId, membershipPlanId: planBId, homeBranchId: branchBId },
-        staffAUserId,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      studentMembershipsService.freezeMembership(
-        tenantId,
-        membershipBId,
-        { freezeReason: 'Unauthorized' },
-        staffAUserId,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      creditLedgerService.manualAdjustment(
-        tenantId,
-        membershipBId,
-        { creditsDelta: 2, reason: 'Unauthorized' },
-        staffAUserId,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      eligibilityService.checkEligibility(tenantId, studentAId, sessionBId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-
-    const ledgerEntries = await creditLedgerService.getLedgerEntries(tenantId, {}, scopeA);
-    expect(ledgerEntries.every((e) => e.studentMembershipId === membershipAId)).toBe(true);
-    // Avoid unused warning on sessionAId
     expect(sessionAId).toBeTruthy();
   });
 });

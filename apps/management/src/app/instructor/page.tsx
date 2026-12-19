@@ -106,9 +106,6 @@ export default function InstructorHubPage() {
           <Link href="/sequences-v2">
             <Button variant="outline" size="sm">My Sequences</Button>
           </Link>
-          <Link href="/conductor/history">
-            <Button variant="outline" size="sm">Conductor History</Button>
-          </Link>
         </div>
       </div>
 
@@ -161,7 +158,7 @@ export default function InstructorHubPage() {
             <CardHeader>
               <CardTitle className="text-lg">My Upcoming Classes</CardTitle>
               <CardDescription className="text-xs">
-                Review student rosters (with injury notes) or launch the Automated Class Conductor.
+                Review student rosters (with injury notes) or join live classrooms.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -185,7 +182,7 @@ export default function InstructorHubPage() {
                           <Badge variant="success">{s.status}</Badge>
                         </div>
                         <p className="text-xs text-stone-600 mt-1">
-                          {new Date(s.startTimestamp).toLocaleString()} • {s.branchName} ({s.roomName})
+                          {new Date(s.startTimestamp).toLocaleString()} • {s.branchName}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -201,12 +198,6 @@ export default function InstructorHubPage() {
                           <Button variant="outline" size="sm" className="h-8 text-xs">
                             <Users className="h-3.5 w-3.5 mr-1" />
                             Attendance
-                          </Button>
-                        </Link>
-                        <Link href={`/conductor/${s.id}`}>
-                          <Button variant="outline" size="sm" className="h-8 text-xs">
-                            <Play className="h-3.5 w-3.5 mr-1" />
-                            Conductor
                           </Button>
                         </Link>
                       </div>
@@ -231,11 +222,11 @@ export default function InstructorHubPage() {
                       <div>
                         <span className="font-semibold text-stone-900">{s.classTypeName}</span>
                         <span className="text-stone-500 ml-2">
-                          {new Date(s.startTimestamp).toLocaleDateString()} • {s.roomName}
+                          {new Date(s.startTimestamp).toLocaleDateString()}
                         </span>
                       </div>
-                      <Link href={`/conductor/history/${s.id}`} className="text-emerald-700 hover:underline">
-                        View Log
+                      <Link href={`/classes/sessions/${s.id}/attendance`} className="text-emerald-700 hover:underline">
+                        View Attendance
                       </Link>
                     </div>
                   ))}

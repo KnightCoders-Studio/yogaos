@@ -5,10 +5,9 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import type { ConductorSessionState, OnlineClassAccess, SessionRoster } from '@yogaos/contracts';
+import type { OnlineClassAccess, SessionRoster } from '@yogaos/contracts';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, LiveClassroom } from '@yogaos/ui';
-import { Play, Users, Video } from 'lucide-react';
-import { LiveSequenceControls } from '../../../components/live-sequence-controls';
+import { Users, Video } from 'lucide-react';
 
 function resolveMediaUrl(url: string | null | undefined) {
   if (!url) return null;
@@ -26,9 +25,6 @@ export default function TeacherLiveClassroomPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [access, setAccess] = useState<OnlineClassAccess | null>(null);
-  const [roomConnected, setRoomConnected] = useState(false);
-  const [conductor, setConductor] = useState<ConductorSessionState | null>(null);
-  const updateConductor = useCallback((value: ConductorSessionState | null) => setConductor(value), []);
   const [opening, setOpening] = useState(false);
   const [now, setNow] = useState(Date.now);
 
@@ -147,18 +143,6 @@ export default function TeacherLiveClassroomPage() {
   const date = new Date(start).toLocaleDateString('en-IN', {
     weekday: 'long', month: 'short', day: 'numeric', timeZone: roster.timezone,
   });
-  const pose = conductor?.currentStep;
-  const presentation = pose && ['RUNNING', 'PAUSED'].includes(conductor.status) ? {
-    key: `${conductor.currentStepIndex}:${conductor.currentPhase}`,
-    name: pose.asanaName,
-    phase: conductor.currentPhase,
-    progress: `${conductor.currentStepIndex + 1} / ${conductor.totalSteps}`,
-    status: conductor.status,
-    cues: pose.cues,
-    imageUrl: resolveMediaUrl(pose.referenceImageUrl),
-    videoUrl: resolveMediaUrl(pose.demoVideoUrl),
-    audioUrl: resolveMediaUrl(pose.voiceAudioUrl),
-  } : null;
 
   return (
     <div className="space-y-4">
@@ -172,17 +156,8 @@ export default function TeacherLiveClassroomPage() {
             {roster.className} — Live Classroom
           </h1>
           <p className="text-xs text-stone-500">
-            {date} · {time(start)} – {time(end)} ({roster.timezone}) · {roster.roomName}
+            {date} · {time(start)} – {time(end)} ({roster.timezone})
           </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/conductor/${sessionId}`}>
-            <Button variant="outline" size="sm">
-              <Play className="h-3.5 w-3.5 mr-1" />
-              Open Conductor
-            </Button>
-          </Link>
         </div>
       </div>
 
@@ -195,7 +170,7 @@ export default function TeacherLiveClassroomPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2">
           {access && videoOpen ? (
-            <LiveClassroom access={access} host presentation={presentation} onConnected={async () => { setRoomConnected(true); }} onClosed={() => { setRoomConnected(false); setAccess(null); }} onError={setError} />
+            <LiveClassroom access={access} host presentation={null} onConnected={async () => {}} onClosed={() => { setAccess(null); }} onError={setError} />
           ) : (
             <Card>
               <CardContent className="space-y-3 p-7">
@@ -211,7 +186,6 @@ export default function TeacherLiveClassroomPage() {
               </CardContent>
             </Card>
           )}
-          {roster.deliveryMode !== 'OFFLINE' && token && activeTenantId && <div className="mt-4"><LiveSequenceControls sessionId={sessionId} token={token} tenantId={activeTenantId} canBroadcast={videoOpen && roomConnected} onChange={updateConductor} /></div>}
         </div>
 
         <Card>

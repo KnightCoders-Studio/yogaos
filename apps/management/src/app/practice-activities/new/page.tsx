@@ -1,1 +1,0 @@
-'use client';import React from 'react';import {PracticeActivityEditor} from '../../../components/practice-activity-editor';export default function NewPracticeActivityPage(){return <PracticeActivityEditor id="new"/>;}

@@ -230,11 +230,6 @@ export const StudentVerifyOtpSchema = z.object({
 });
 export type StudentVerifyOtpInput = z.input<typeof StudentVerifyOtpSchema>;
 
-export const StudentTokenLoginSchema = z.object({
-  joinToken: z.string().min(4, 'Join token is required'),
-});
-export type StudentTokenLoginInput = z.input<typeof StudentTokenLoginSchema>;
-
 export const StudentPortalBookSchema = z.object({
   sessionInstanceId: z.string().uuid('Valid session ID is required'),
   attendanceMode: z.enum(['OFFLINE', 'ONLINE']).optional(),
@@ -252,19 +247,6 @@ export const SetStudentPinSchema = z.object({
   pinOrPassword: z.string().min(4, 'Minimum 4 characters required').max(64),
 });
 export type SetStudentPinInput = z.input<typeof SetStudentPinSchema>;
-
-export const StudentRequestPlanSchema = z.object({
-  membershipPlanId: z.string().uuid('Valid plan ID is required'),
-});
-export type StudentRequestPlanInput = z.input<typeof StudentRequestPlanSchema>;
-
-export const StudentBuyPlanSchema = z.object({
-  membershipPlanId: z.string().uuid('Valid plan ID is required'),
-  paymentMode: z.enum(['UPI', 'CARD', 'BANK_TRANSFER', 'ONLINE', 'CASH']).default('UPI'),
-  payNow: z.boolean().default(true),
-  utrReference: z.string().max(100).optional(),
-});
-export type StudentBuyPlanInput = z.input<typeof StudentBuyPlanSchema>;
 
 export const StudentPortalDashboardSchema = z.object({
   academyJourney: z.enum(['student','training','careers']).optional(),
@@ -309,68 +291,6 @@ export const StudentPortalDashboardSchema = z.object({
       meetingUrl: z.string().nullable(),
     })
   ),
-  availablePlans: z
-    .array(
-      z.object({
-        id: z.string().uuid(),
-        name: z.string(),
-        description: z.string().nullable(),
-        planType: z.string(),
-        price: z.number(),
-        taxRatePercent: z.number(),
-        validityDays: z.number().int(),
-        creditCount: z.number().int().nullable(),
-        attendanceMode: z.enum(['OFFLINE', 'ONLINE']).nullable().optional(),
-        batchId: z.string().uuid().nullable().optional(),
-        batchName: z.string().nullable().optional(),
-        batchScheduleLabel: z.string().nullable().optional(),
-        autoEnrollClasses: z.boolean().optional(),
-        yogaStyle: z.string().nullable().optional(),
-        imageUrl: z.string().nullable().optional(),
-        includedYogaTopics: z.array(z.string()).optional(),
-        classTypeName: z.string().nullable().optional(),
-        courseLevel: z.string().nullable().optional(),
-        instructorName: z.string().nullable().optional(),
-      })
-    )
-    .optional(),
-  memberships: z.array(
-    z.object({
-      id: z.string().uuid(),
-      planName: z.string(),
-      planType: z.string(),
-      attendanceMode: z.enum(['OFFLINE', 'ONLINE']).nullable().optional(),
-      status: z.string(),
-      startDate: z.string(),
-      expiryDate: z.string(),
-      remainingCredits: z.number().int().nullable(),
-      totalCredits: z.number().int().nullable(),
-      batchId: z.string().uuid().nullable().optional(),
-      batchName: z.string().nullable().optional(),
-      autoEnrollClasses: z.boolean().optional(),
-    })
-  ),
-  wallet: z
-    .object({
-      totalAvailableCredits: z.number().int(),
-      hasUnlimitedPass: z.boolean(),
-      totalAllocatedCredits: z.number().int(),
-      totalUsedCredits: z.number().int(),
-      activePassCount: z.number().int(),
-      nextExpiryDate: z.string().nullable(),
-      ledger: z.array(
-        z.object({
-          id: z.string().uuid(),
-          entryType: z.string(),
-          creditsDelta: z.number().int(),
-          balanceAfter: z.number().int(),
-          reason: z.string().nullable(),
-          planName: z.string(),
-          createdAt: z.string(),
-        })
-      ),
-    })
-    .optional(),
   feesSummary: z
     .object({
       totalBilled: z.number(),
