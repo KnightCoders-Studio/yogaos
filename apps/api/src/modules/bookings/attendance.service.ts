@@ -18,10 +18,8 @@ import {
   AttendanceRecordDetails,
   SessionRoster,
   BookingDetails,
-  WaitlistEntryDetails,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
-import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
 import { classifyBookingOutcome } from '../students/student-tracking.util.js';
 import { ATTENDANCE_GRACE_MS, onlineClassIsOpen, studioCheckInIsOpen } from '../../common/security/class-pass-policy.js';
 import {
@@ -31,14 +29,7 @@ import {
 
 @Injectable()
 export class AttendanceService {
-  private readonly creditLedger: CreditLedgerService;
-
-  constructor(
-    private readonly audit: AuditService,
-    creditLedgerService?: CreditLedgerService
-  ) {
-    this.creditLedger = creditLedgerService ?? new CreditLedgerService(audit);
-  }
+  constructor(private readonly audit: AuditService) {}
 
   async markAttendance(
     tenantId: string,
@@ -105,41 +96,14 @@ export class AttendanceService {
 
     const record = await serializableTransaction(async (tx) => {
       const current=await tx.booking.findFirst({where:{id:booking.id,tenantId}});
-      if(!current||current.status!==booking.status||current.isPassCreditDeducted!==booking.isPassCreditDeducted)throw new BadRequestException('Booking changed. Refresh and retry.');
-      // 1. Handle Pass Credit Deduction / Refund
-      let creditDeducted = booking.isPassCreditDeducted;
-      if (targetStatus === BookingStatus.ATTENDED) {
-        if (booking.studentMembershipId && !booking.isPassCreditDeducted) {
-          const redemption=await this.creditLedger.redeemCredit(
-            tx,
-            tenantId,
-            booking.studentMembershipId,
-            booking.id,
-            userId
-          );
-          creditDeducted = redemption.remainingCredits!==null;
-        }
-      } else if (targetStatus === BookingStatus.LATE_CANCEL) {
-        if (booking.studentMembershipId && booking.isPassCreditDeducted) {
-          await this.creditLedger.refundCredit(
-            tx,
-            tenantId,
-            booking.studentMembershipId,
-            booking.id,
-            userId,
-            'Late cancel credit restore'
-          );
-          creditDeducted = false;
-        }
-      }
+      if(!current||current.status!==booking.status)throw new BadRequestException('Booking changed. Refresh and retry.');
 
-      // 2. Update Booking status & mode
+      // Update Booking status & mode
       await tx.booking.update({
         where: { id: booking.id },
         data: {
           status: targetStatus,
           attendanceMode: resolvedAttendanceMode,
-          isPassCreditDeducted: creditDeducted,
         },
       });
 
@@ -422,18 +386,6 @@ export class AttendanceService {
           },
           orderBy: { bookedAt: 'asc' },
         },
-        waitlistEntries: {
-          where: { status: 'WAITING' },
-          include: {
-            student: {
-              select: {
-                fullName: true,
-                mobilePhone: true,
-              },
-            },
-          },
-          orderBy: { priorityRank: 'asc' },
-        },
       },
     });
 
@@ -576,39 +528,24 @@ export class AttendanceService {
         trackingOutcome: outcome,
         missReason,
         studentCurrentStreak: streakByStudent.get(b.studentId) ?? 0,
-        className: session.classType.name,
+        className: session.classType?.name ?? session.batch?.name ?? 'Yoga Class',
         sessionDate: session.sessionDate.toISOString().slice(0, 10),
         sessionStart: session.startTimestamp.toISOString(),
         sessionEnd: session.endTimestamp.toISOString(),
-        roomName: session.room.name,
+        roomName: session.room?.name ?? 'Studio',
         instructorName: session.instructor.fullName,
         createdAt: b.createdAt.toISOString(),
         updatedAt: b.updatedAt.toISOString(),
       };
     });
 
-    const mappedWaitlist: WaitlistEntryDetails[] = session.waitlistEntries.map((w) => ({
-      id: w.id,
-      tenantId: w.tenantId,
-      sessionInstanceId: w.sessionInstanceId,
-      studentId: w.studentId,
-      studentName: w.student.fullName,
-      studentPhone: w.student.mobilePhone,
-      priorityRank: w.priorityRank,
-      status: w.status,
-      promotedToBookingId: w.promotedToBookingId,
-      notes: w.notes,
-      createdAt: w.createdAt.toISOString(),
-      updatedAt: w.updatedAt.toISOString(),
-    }));
-
     return {
       sessionId: session.id,
       timezone: session.organization.timezone,
-      className: session.classType.name,
+      className: session.classType?.name ?? session.batch?.name ?? 'Yoga Class',
       batchName: session.batch?.name || null,
       branchName: session.branch.name,
-      roomName: session.room.name,
+      roomName: session.room?.name ?? 'Studio',
       instructorName: session.instructor.fullName,
       sessionDate: session.sessionDate.toISOString().slice(0, 10),
       startTimestamp: session.startTimestamp.toISOString(),
@@ -617,7 +554,6 @@ export class AttendanceService {
       bookedCount: activeBookings.length,
       availableCapacity: Math.max(0, session.capacity - activeBookings.length),
       attendedCount,
-      waitlistCount: mappedWaitlist.length,
       status: session.status,
       deliveryMode: session.deliveryMode as any,
       dropInPrice:
@@ -635,7 +571,6 @@ export class AttendanceService {
         missedCount: summaryMissed,
       },
       bookings: mappedBookings,
-      waitlist: mappedWaitlist,
     };
   }
 

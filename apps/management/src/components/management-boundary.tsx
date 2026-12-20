@@ -11,7 +11,6 @@ const publicRoutes = [
   '/forgot-password',
   '/reset-password',
   '/verify-sign-in',
-  '/accept-invite',
   '/unauthorized',
 ];
 const teachingRoutes = [
@@ -19,9 +18,11 @@ const teachingRoutes = [
   '/teaching',
   '/classes/schedule',
   '/classes',
+  '/classes/sessions',
   '/bookings/roster',
-  '/conductor',
+  '/conductor-v2',
   '/live',
+  '/sequences-v2',
   '/asana-library',
   '/media-library',
 ];

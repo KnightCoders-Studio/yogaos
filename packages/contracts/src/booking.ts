@@ -27,14 +27,6 @@ export const BookingSourceEnum = z.enum([
 ]);
 export type BookingSourceType = z.infer<typeof BookingSourceEnum>;
 
-export const WaitlistStatusEnum = z.enum([
-  'WAITING',
-  'PROMOTED',
-  'EXPIRED',
-  'CANCELLED',
-]);
-export type WaitlistStatusType = z.infer<typeof WaitlistStatusEnum>;
-
 export const CheckInMethodEnum = z.enum([
   'FRONT_DESK_ROSTER',
   'KIOSK',
@@ -124,34 +116,6 @@ export const BookingListQuerySchema = z.object({
 export type BookingListQuery = z.input<typeof BookingListQuerySchema>;
 
 // ----------------------------------------------------------------------------
-// Waitlist Schemas
-// ----------------------------------------------------------------------------
-export const JoinWaitlistSchema = z.object({
-  sessionInstanceId: z.string().uuid('Valid session ID is required'),
-  studentId: z.string().uuid('Valid student ID is required'),
-  notes: z.string().max(500).optional().nullable(),
-});
-
-export type JoinWaitlistRequest = z.input<typeof JoinWaitlistSchema>;
-
-export const WaitlistEntryDetailsSchema = z.object({
-  id: z.string().uuid(),
-  tenantId: z.string().uuid(),
-  sessionInstanceId: z.string().uuid(),
-  studentId: z.string().uuid(),
-  studentName: z.string(),
-  studentPhone: z.string(),
-  priorityRank: z.number().int(),
-  status: WaitlistStatusEnum,
-  promotedToBookingId: z.string().uuid().nullable(),
-  notes: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export type WaitlistEntryDetails = z.infer<typeof WaitlistEntryDetailsSchema>;
-
-// ----------------------------------------------------------------------------
 // Attendance Schemas
 // ----------------------------------------------------------------------------
 export const MarkAttendanceSchema = z.object({
@@ -206,7 +170,6 @@ export const SessionRosterSchema = z.object({
   bookedCount: z.number().int(),
   availableCapacity: z.number().int(),
   attendedCount: z.number().int(),
-  waitlistCount: z.number().int(),
   status: z.string(),
   deliveryMode: DeliveryModeEnum.optional(),
   dropInPrice: z.number().nullable().optional(),
@@ -223,7 +186,6 @@ export const SessionRosterSchema = z.object({
     })
     .optional(),
   bookings: z.array(BookingDetailsSchema),
-  waitlist: z.array(WaitlistEntryDetailsSchema),
 });
 
 export type SessionRoster = z.infer<typeof SessionRosterSchema>;
@@ -238,24 +200,6 @@ export type OnlineClassAccess = {
 // ----------------------------------------------------------------------------
 // Public Student Magic Join Token Schemas
 // ----------------------------------------------------------------------------
-export const PublicJoinConductorStepSchema = z.object({
-  stepOrder: z.number().int(),
-  asanaName: z.string().nullable(),
-  sanskritName: z.string().nullable(),
-  durationSeconds: z.number().int(),
-  restIntervalSeconds: z.number().int(),
-  isBilateral: z.boolean(),
-  cues: z.string().nullable(),
-  teacherNotes: z.string().nullable(),
-  transitionNotes: z.string().nullable(),
-  contentMode: z.string(),
-  referenceImageUrl: z.string().nullable(),
-  demoVideoUrl: z.string().nullable(),
-  voiceAudioUrl: z.string().nullable(),
-});
-
-export type PublicJoinConductorStep = z.infer<typeof PublicJoinConductorStepSchema>;
-
 export const PublicJoinInfoSchema = z.object({
   bookingId: z.string().uuid(),
   joinToken: z.string(),
@@ -294,28 +238,6 @@ export const PublicJoinInfoSchema = z.object({
     meetingUrl: z.string().nullable(),
     liveRoomUrl: z.string().nullable(),
   }),
-  conductor: z
-    .object({
-      status: z.string(),
-      sequenceTitle: z.string(),
-      currentStepIndex: z.number().int(),
-      currentPhase: z.string(),
-      totalSteps: z.number().int(),
-      completedStepsCount: z.number().int(),
-      addedTimeSeconds: z.number().int(),
-      actualStartedAt: z.string().nullable(),
-      lastHeartbeatAt: z.string().nullable(),
-      currentStep: PublicJoinConductorStepSchema.nullable(),
-      steps: z.array(
-        z.object({
-          stepOrder: z.number().int(),
-          asanaName: z.string().nullable(),
-          durationSeconds: z.number().int(),
-          isBilateral: z.boolean(),
-        })
-      ),
-    })
-    .nullable(),
 });
 
 export type PublicJoinInfo = z.infer<typeof PublicJoinInfoSchema>;

@@ -10,7 +10,6 @@ import {
   prisma,
   BookingStatus,
   BookingSource,
-  WaitlistStatus,
   DeliveryMode,
   AttendanceCompletionStatus,
 } from '@yogaos/database';
@@ -24,8 +23,6 @@ import {
   ONLINE_CLASS_ACCESS,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
-import { EligibilityService } from '../student-plans/eligibility.service.js';
-import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
 import {
   BranchScopeContext,
   applyBranchFilter,
@@ -35,17 +32,7 @@ import {
 
 @Injectable()
 export class BookingsService {
-  private readonly eligibility: EligibilityService;
-  private readonly creditLedger: CreditLedgerService;
-
-  constructor(
-    private readonly audit: AuditService,
-    eligibilityService?: EligibilityService,
-    creditLedgerService?: CreditLedgerService
-  ) {
-    this.eligibility = eligibilityService ?? new EligibilityService();
-    this.creditLedger = creditLedgerService ?? new CreditLedgerService(audit);
-  }
+  constructor(private readonly audit: AuditService) {}
 
   private mapBookingToDetails(booking: any): BookingDetails {
     const hasCaution =
@@ -78,11 +65,11 @@ export class BookingsService {
       dropInPrice: booking.session.dropInPrice != null ? Number(booking.session.dropInPrice) : null,
       joinToken: booking.joinToken,
       meetingUrl: null,
-      className: booking.session.classType.name,
+      className: booking.session.classType?.name ?? 'Yoga Class',
       sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
       sessionStart: booking.session.startTimestamp.toISOString(),
       sessionEnd: booking.session.endTimestamp.toISOString(),
-      roomName: booking.session.room.name,
+      roomName: booking.session.room?.name ?? 'Studio',
       instructorName: booking.session.instructor.fullName,
       createdAt: booking.createdAt.toISOString(),
       updatedAt: booking.updatedAt.toISOString(),
@@ -148,28 +135,21 @@ export class BookingsService {
       throw new BadRequestException('This class is not scheduled in the requested attendance mode');
     }
 
-    // 4. Check for student membership / pass eligibility
-    const eligibility = await this.eligibility.checkEligibility(
-      tenantId,
-      data.studentId,
-      data.sessionInstanceId,
-      branchScope,
-      data.attendanceMode
+    // 4. Verify active course enrollment when required
+    const courseIncluded = !!(
+      options?.requireActivePass &&
+      session.batchId &&
+      (await prisma.instituteEnrollment.findFirst({
+        where: { tenantId, studentId: data.studentId, batchId: session.batchId, status: 'ACTIVE' },
+        select: { id: true },
+      }))
     );
-    const courseIncluded = !!(options?.requireActivePass && session.batchId && await prisma.instituteEnrollment.findFirst({where:{tenantId,studentId:data.studentId,batchId:session.batchId,status:'ACTIVE'},select:{id:true}}));
-    if (options?.requireActivePass && !eligibility.eligible && !courseIncluded) {
-      throw new BadRequestException(
-        eligibility.reason === 'Class pass has 0 remaining credits'
-          ? 'Your legacy pass has no remaining sessions. Contact the studio or choose a membership.'
-          : eligibility.reason === 'Membership does not cover this attendance mode'
-            ? 'Your membership does not cover the selected online or studio option'
-            : 'This session requires an active membership covering its date and batch. Check Plans & Pricing.'
-      );
+    if (options?.requireActivePass && !courseIncluded) {
+      throw new BadRequestException('This session requires an active enrollment covering its batch.');
     }
-    const linkedMembershipId = !courseIncluded && eligibility.eligible ? eligibility.studentMembershipId : null;
-    const resolvedAttendanceMode = data.attendanceMode ?? eligibility.attendanceMode ?? availableModes[0];
+    const resolvedAttendanceMode = data.attendanceMode ?? availableModes[0];
 
-    // 5. Enforce capacity transactionally
+    // 5. Persist booking transactionally
     const booking = await serializableTransaction(async (tx) => {
       const current=await tx.classSessionInstance.findFirst({where:{id:session.id,tenantId,status:{in:['SCHEDULED','IN_PROGRESS']},endTimestamp:{gt:new Date()}}});
       if(!current)throw new ConflictException('Class is no longer bookable');
@@ -177,24 +157,9 @@ export class BookingsService {
         throw new ConflictException('Class delivery mode changed. Refresh and choose an available option');
       }
       if (courseIncluded && !await tx.instituteEnrollment.findFirst({where:{tenantId,studentId:data.studentId,batchId:session.batchId!,status:'ACTIVE'},select:{id:true}})) throw new BadRequestException('Course enrollment is no longer active');
-      if(linkedMembershipId&&!await tx.studentMembership.findFirst({where:{id:linkedMembershipId,tenantId,studentId:data.studentId,status:'ACTIVE',deletedAt:null,startDate:{lte:current.startTimestamp},expiryDate:{gte:current.startTimestamp},AND:[{OR:[{batchIdSnapshot:null},{batchIdSnapshot:current.batchId}]},{OR:[{isMultiBranchSnapshot:true},{homeBranchId:current.branchId}]},{OR:[{attendanceModeSnapshot:null},{attendanceModeSnapshot:resolvedAttendanceMode}]}]}}))throw new BadRequestException('Membership does not cover this session');
-      // Query current active bookings with lock or transactional count
-      const activeBookingsCount = await tx.booking.count({
-        where: {
-          tenantId,
-          sessionInstanceId: data.sessionInstanceId,
-          status: { in: [BookingStatus.BOOKED, BookingStatus.ATTENDED] },
-        },
-      });
-
-      if (activeBookingsCount >= current.capacity) {
-        throw new ConflictException(
-          `Class session is at full capacity (${activeBookingsCount}/${session.capacity}). Student must be placed on the waitlist.`
-        );
-      }
 
       // Upsert booking
-      let created = await tx.booking.upsert({
+      const created = await tx.booking.upsert({
         where: {
           tenantId_sessionInstanceId_studentId: {
             tenantId,
@@ -209,7 +174,7 @@ export class BookingsService {
           status: BookingStatus.BOOKED,
           attendanceMode: resolvedAttendanceMode,
           source: (data.source as BookingSource) || BookingSource.FRONT_DESK,
-          studentMembershipId: linkedMembershipId,
+          studentMembershipId: null,
           isPassCreditDeducted: false,
           notes: data.notes ?? null,
         },
@@ -217,7 +182,7 @@ export class BookingsService {
           status: BookingStatus.BOOKED,
           attendanceMode: resolvedAttendanceMode,
           source: (data.source as BookingSource) || BookingSource.FRONT_DESK,
-          studentMembershipId: linkedMembershipId,
+          studentMembershipId: null,
           isPassCreditDeducted: false,
           cancelledAt: null,
           cancellationReason: null,
@@ -255,69 +220,6 @@ export class BookingsService {
               checkedInByUser: { select: { fullName: true } },
             },
           },
-        },
-      });
-
-      // Reserve / deduct 1 credit immediately at booking time so credit pack limits are strictly enforced
-      if (linkedMembershipId) {
-        const redemption=await this.creditLedger.redeemCredit(
-          tx,
-          tenantId,
-          linkedMembershipId,
-          created.id,
-          userId,
-          `Class booked: ${session.classType.name}`
-        );
-        created = await tx.booking.update({
-          where: { id: created.id },
-          data: { isPassCreditDeducted: redemption.remainingCredits!==null },
-          include: {
-            student: {
-              select: {
-                fullName: true,
-                mobilePhone: true,
-                email: true,
-                healthDisclaimer: {
-                  select: {
-                    injurySummary: true,
-                    hasPregnancyAlert: true,
-                  },
-                },
-              },
-            },
-            session: {
-              select: {
-                sessionDate: true,
-                startTimestamp: true,
-                endTimestamp: true,
-                deliveryMode: true,
-                dropInPrice: true,
-                meetingUrl: true,
-                classType: { select: { name: true } },
-                room: { select: { name: true } },
-                instructor: { select: { fullName: true } },
-              },
-            },
-            attendance: {
-              include: {
-                checkedInByUser: { select: { fullName: true } },
-              },
-            },
-          },
-        });
-      }
-
-      // If student was on waitlist in WAITING status, mark waitlist entry as PROMOTED
-      await tx.waitlistEntry.updateMany({
-        where: {
-          tenantId,
-          sessionInstanceId: data.sessionInstanceId,
-          studentId: data.studentId,
-          status: WaitlistStatus.WAITING,
-        },
-        data: {
-          status: WaitlistStatus.PROMOTED,
-          promotedToBookingId: created.id,
         },
       });
 
@@ -385,20 +287,8 @@ export class BookingsService {
       return this.mapBookingToDetails(existing);
     }
 
-    // Cancel booking and auto-promote waitlist entry if queue exists
     const updated = await serializableTransaction(async (tx) => {
-      const current=await tx.booking.findFirst({where:{id:existing.id,tenantId}});if(!current||current.status!==existing.status||current.isPassCreditDeducted!==existing.isPassCreditDeducted)throw new ConflictException('Booking changed. Refresh and retry.');
-      // Refund credit if it was previously deducted
-      if (existing.isPassCreditDeducted && existing.studentMembershipId) {
-        await this.creditLedger.refundCredit(
-          tx,
-          tenantId,
-          existing.studentMembershipId,
-          existing.id,
-          userId,
-          'Booking cancellation credit restore'
-        );
-      }
+      const current=await tx.booking.findFirst({where:{id:existing.id,tenantId}});if(!current||current.status!==existing.status)throw new ConflictException('Booking changed. Refresh and retry.');
 
       const cancelledBooking = await tx.booking.update({
         where: { id: existing.id },
@@ -639,24 +529,6 @@ export class BookingsService {
             branch: { select: { name: true } },
             room: { select: { name: true } },
             instructor: { select: { fullName: true } },
-            conductorSession: {
-              include: {
-                sequenceVersion: {
-                  include: {
-                    sequence: { select: { title: true } },
-                    steps: {
-                      include: {
-                        asana: true,
-                        referenceImageMedia: true,
-                        demoVideoMedia: true,
-                        voiceAudioMedia: true,
-                      },
-                      orderBy: { stepOrder: 'asc' },
-                    },
-                  },
-                },
-              },
-            },
           },
         },
       },
@@ -669,63 +541,6 @@ export class BookingsService {
     const hasHealthCaution =
       !!booking.student.healthDisclaimer?.injurySummary ||
       !!booking.student.healthDisclaimer?.hasPregnancyAlert;
-
-    const cs = booking.session.conductorSession;
-    let conductor: PublicJoinInfo['conductor'] = null;
-
-    if (cs) {
-      const steps = cs.sequenceVersion?.steps || [];
-      const activeStep = steps[cs.currentStepIndex] || null;
-      const contentMode = activeStep
-        ? activeStep.demoVideoMedia || activeStep.demoVideoMediaId
-          ? 'VIDEO'
-          : (activeStep.referenceImageMedia || activeStep.referenceImageMediaId) &&
-            (activeStep.voiceAudioMedia || activeStep.voiceAudioMediaId)
-          ? 'IMAGE_WITH_VOICE'
-          : activeStep.referenceImageMedia || activeStep.referenceImageMediaId
-          ? 'IMAGE'
-          : activeStep.voiceAudioMedia || activeStep.voiceAudioMediaId
-          ? 'AUDIO_ONLY'
-          : 'NONE'
-        : 'NONE';
-
-      conductor = {
-        status: cs.status,
-        sequenceTitle: cs.sequenceVersion?.sequence?.title || 'Guided Practice',
-        currentStepIndex: cs.currentStepIndex,
-        currentPhase: cs.currentPhase,
-        totalSteps: steps.length,
-        completedStepsCount: cs.completedStepsCount,
-        addedTimeSeconds: cs.addedTimeSeconds,
-        actualStartedAt: cs.actualStartedAt ? cs.actualStartedAt.toISOString() : null,
-        lastHeartbeatAt: cs.lastHeartbeatAt ? cs.lastHeartbeatAt.toISOString() : null,
-        currentStep: activeStep
-          ? {
-              stepOrder: activeStep.stepOrder,
-              asanaName:
-                activeStep.asanaNameSnapshot || activeStep.asana?.englishName || 'Yoga Posture',
-              sanskritName:
-                activeStep.sanskritNameSnapshot || activeStep.asana?.sanskritNameIast || null,
-              durationSeconds: activeStep.durationSeconds,
-              restIntervalSeconds: activeStep.restIntervalSeconds,
-              isBilateral: activeStep.isBilateral,
-              cues: activeStep.cues ?? null,
-              teacherNotes: activeStep.teacherNotes ?? null,
-              transitionNotes: activeStep.transitionNotes ?? null,
-              contentMode,
-              referenceImageUrl: activeStep.referenceImageMedia?.url ?? null,
-              demoVideoUrl: activeStep.demoVideoMedia?.url ?? null,
-              voiceAudioUrl: activeStep.voiceAudioMedia?.url ?? null,
-            }
-          : null,
-        steps: steps.map((s) => ({
-          stepOrder: s.stepOrder,
-          asanaName: s.asanaNameSnapshot || s.asana?.englishName || 'Posture',
-          durationSeconds: s.durationSeconds,
-          isBilateral: s.isBilateral,
-        })),
-      };
-    }
 
     const now = new Date();
     const totalSessionMinutes = Math.max(
@@ -791,9 +606,9 @@ export class BookingsService {
       },
       session: {
         id: booking.session.id,
-        className: booking.session.classType.name,
+        className: booking.session.classType?.name ?? 'Yoga Class',
         branchName: booking.session.branch.name,
-        roomName: booking.session.room.name,
+        roomName: booking.session.room?.name ?? 'Studio',
         instructorName: booking.session.instructor.fullName,
         sessionDate: booking.session.sessionDate.toISOString().slice(0, 10),
         startTimestamp: booking.session.startTimestamp.toISOString(),
@@ -807,7 +622,6 @@ export class BookingsService {
         meetingUrl: null,
         liveRoomUrl: null,
       },
-      conductor:liveAllowed?conductor:null,
     };
   }
 

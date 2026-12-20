@@ -1,13 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import type { StudentPortalDashboard } from '@yogaos/contracts';
-import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
-import { instituteRequest, cardStyle, secondaryStyle } from '../lib/institute-api';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { cardStyle, secondaryStyle } from '../lib/institute-api';
 import { weekDays, localDay, entriesForDay, calendarStatus, type CalendarMembership } from '../lib/weekly-calendar';
 
-type History = { memberships: CalendarMembership[] };
 const dateLabel = (day: string, options: Intl.DateTimeFormatOptions) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { ...options, timeZone: 'UTC' });
 const dayAndMonth = (day: string) => dateLabel(day, { day: 'numeric', month: 'short' });
@@ -19,7 +18,6 @@ const statusColors: Record<string, string> = {
   'Checked in': 'text-emerald-800 bg-emerald-100 dark:text-emerald-200 dark:bg-emerald-950',
   Missed: 'text-rose-900 bg-rose-100 dark:text-rose-200 dark:bg-rose-950',
   'Left early': 'text-amber-900 bg-amber-100 dark:text-amber-200 dark:bg-amber-950',
-  Waitlisted: 'text-amber-900 bg-amber-100 dark:text-amber-200 dark:bg-amber-950',
 };
 
 function Week({ membership, onOpen, busy, pastWeeks }: {
@@ -98,60 +96,6 @@ function Week({ membership, onOpen, busy, pastWeeks }: {
         })}
       </div>
     </article>
-  );
-}
-
-export function WeeklyMembershipCalendar({ token, onConnect }: {
-  token: string;
-  onConnect: (token: string, destination: string) => Promise<void>;
-}) {
-  const [history, setHistory] = useState<History | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision(n => n + 1), []);
-  useEffect(() => {
-    let current = true;
-    setError('');
-    instituteRequest<History>('/academy/admissions/memberships', token)
-      .then(value => { if (current) setHistory(value); })
-      .catch(e => { if (current) setError(e instanceof Error ? e.message : 'Could not load schedule'); });
-    return () => { current = false; };
-  }, [token, revision]);
-  useEffect(() => {
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [refresh]);
-
-  async function open(id: string, section: string) {
-    setBusy(true);
-    setError('');
-    try {
-      const result = await instituteRequest<{ token: string }>(`/academy/admissions/studios/${id}/portal`, token, null, 'POST');
-      await onConnect(result.token, `/portal?section=${section}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to open class workspace');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const memberships = (history?.memberships ?? []).filter(m => m.canOpen && m.status === 'ACTIVE');
-  return (
-    <section id="weekly-schedule" className="space-y-4 scroll-mt-28">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 font-serif text-3xl"><CalendarDays size={24} aria-hidden="true" /> Weekly class schedule</h2>
-        <button type="button" className={secondaryStyle} onClick={refresh}><RefreshCw size={15} /> Refresh</button>
-      </div>
-      {error && <p role="alert" className="rounded-lg border border-red-300 p-3 text-sm">{error}</p>}
-      {!history && !error && <p role="status" className={cardStyle}>Loading your timetable…</p>}
-      {history && !memberships.length && <div className={cardStyle}>
-        <p className="font-semibold">No active membership timetable</p>
-        <p className="mt-1 text-sm text-stone-500">Your timetable appears here once your membership is active.</p>
-        <Link className={`${secondaryStyle} mt-3`} href="/student#my-memberships">My memberships</Link>
-      </div>}
-      {memberships.map(membership => <Week key={membership.id} membership={membership} pastWeeks={1} busy={busy} onOpen={(id, section) => void open(id, section)} />)}
-    </section>
   );
 }
 

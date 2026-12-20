@@ -32,8 +32,7 @@ export default function RegisterPage() {
         password,
       });
       await login(email, password);
-      const next=new URLSearchParams(window.location.search).get('next');
-      router.push(next?.startsWith('/accept-invite?token=')?next:'/dashboard');
+      router.push('/dashboard');
     } catch (err: any) {
       setError(err?.message || 'Registration failed. Please check inputs.');
     } finally {

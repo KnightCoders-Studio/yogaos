@@ -2,110 +2,141 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import type { ConductorSessionState, OnlineClassAccess, SessionRoster } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, LiveClassroom } from '@yogaos/ui';
-import { Play, Users, Video } from 'lucide-react';
-import { LiveSequenceControls } from '../../../components/live-sequence-controls';
-import { AssignedLiveFlowControls } from '../../../components/assigned-live-flow-controls';
-
-function resolveMediaUrl(url: string | null | undefined) {
-  if (!url) return null;
-  if (/^https?:\/\//.test(url)) return url;
-  const origin = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1').origin;
-  return `${origin}${url.startsWith('/') ? '' : '/'}${url}`;
-}
+import type { OnlineClassAccess, SessionDetails } from '@yogaos/contracts';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  LiveClassroom,
+} from '@yogaos/ui';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  ClipboardCheck,
+  Loader2,
+  Play,
+  Video,
+} from 'lucide-react';
+import { SessionAttendancePanel } from '../../../components/session-attendance-panel';
+import {
+  extractConductorSessionId,
+  formatSessionDateLabel,
+  formatSessionTimeRange,
+  getStatusBadgeVariant,
+  getTeacherSessionActionFlags,
+} from '../../../lib/teacher-session-actions';
 
 export default function TeacherLiveClassroomPage() {
   const params = useParams();
+  const router = useRouter();
   const sessionId = String(params?.sessionId || '');
   const { user, activeTenantId, activeRole, token } = useAuth();
 
-  const [roster, setRoster] = useState<SessionRoster | null>(null);
+  const [session, setSession] = useState<SessionDetails | null>(null);
+  const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [access, setAccess] = useState<OnlineClassAccess | null>(null);
-  const [roomConnected, setRoomConnected] = useState(false);
-  const [conductor, setConductor] = useState<ConductorSessionState | null>(null);
-  const updateConductor = useCallback((value: ConductorSessionState | null) => setConductor(value), []);
   const [opening, setOpening] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [launchingSequence, setLaunchingSequence] = useState(false);
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadRoster = useCallback(
-    async (silent = false) => {
-      if (!activeTenantId || !token || !sessionId) return;
-      try {
-        if (!silent) setLoading(true);
-        const client = getApiClient();
-        client.setAuthToken(token);
-        client.setTenantId(activeTenantId);
-        const data = await client.getSessionRoster(sessionId);
-        setRoster(data);
-        if (!silent) setError(null);
-      } catch (err: any) {
-        if (!silent) setError(err?.message || 'Failed to load live classroom');
-      } finally {
-        if (!silent) setLoading(false);
-      }
-    },
-    [activeTenantId, token, sessionId]
-  );
+  const canManage =
+    activeRole === 'OWNER' ||
+    activeRole === 'MANAGER' ||
+    activeRole === 'INSTRUCTOR' ||
+    activeRole === 'THERAPIST';
 
-  useEffect(() => {
-    loadRoster(false);
-  }, [loadRoster]);
-
-  useEffect(() => {
-    if (!activeTenantId || !token) return;
-    const t = setInterval(() => loadRoster(true), 5000);
-    return () => clearInterval(t);
-  }, [activeTenantId, token, loadRoster]);
-
-  const handleCheckIn = async (bookingId: string) => {
-    if (!activeTenantId || !token) return;
+  const loadSession = useCallback(async () => {
+    if (!activeTenantId || !token || !sessionId) return;
     try {
-      setBusyId(bookingId);
+      setLoading(true);
+      setError(null);
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      await client.markAttendance(bookingId, {
-        status: 'ATTENDED',
-        checkInMethod: 'FRONT_DESK_ROSTER',
-      });
-      await loadRoster(true);
+      const [data, org] = await Promise.all([
+        client.getSession(sessionId),
+        client.getOrganizationSettings().catch(() => null),
+      ]);
+      setSession(data);
+      if (org?.timezone) setTimezone(org.timezone);
     } catch (err: any) {
-      setError(err?.message || 'Check-in failed');
+      setError(err?.message || 'Failed to load class session.');
     } finally {
-      setBusyId(null);
+      setLoading(false);
+    }
+  }, [activeTenantId, token, sessionId]);
+
+  useEffect(() => {
+    void loadSession();
+  }, [loadSession]);
+
+  const handleStatusChange = async (nextStatus: 'IN_PROGRESS' | 'COMPLETED') => {
+    if (!activeTenantId || !token || !session || updatingStatus) return;
+    setUpdatingStatus(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const client = getApiClient();
+      client.setAuthToken(token);
+      client.setTenantId(activeTenantId);
+      const updated = await client.updateSession(session.id, { status: nextStatus });
+      setSession(updated);
+      setMessage(
+        nextStatus === 'IN_PROGRESS'
+          ? 'Class started and marked In Progress.'
+          : 'Class marked Completed.'
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Failed to update class status.');
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
-  const handleCheckOut = async (bookingId: string) => {
-    if (!activeTenantId || !token) return;
+  const handleLaunchSequence = async () => {
+    if (!activeTenantId || !token || !session || launchingSequence) return;
+    if (!session.attachedSequenceVersionId) {
+      setError(
+        'No published Studio V3 sequence is attached to this class.'
+      );
+      return;
+    }
+    setLaunchingSequence(true);
+    setError(null);
     try {
-      setBusyId(bookingId);
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      await client.checkOutAttendance(bookingId);
-      await loadRoster(true);
+      const res = await client.launchConductorV2ForClassSession(session.id);
+      const conductorId = extractConductorSessionId(res);
+      if (!conductorId) {
+        throw new Error('Sequence player session could not be resolved.');
+      }
+      router.push(`/conductor-v2/${conductorId}`);
     } catch (err: any) {
-      setError(err?.message || 'Check-out failed');
-    } finally {
-      setBusyId(null);
+      setError(err?.message || 'Unable to launch sequence playback.');
+      setLaunchingSequence(false);
     }
   };
 
   async function joinRoom() {
-    if (!activeTenantId || !token) return;
+    if (!activeTenantId || !token || opening) return;
     setOpening(true);
     setError(null);
     try {
@@ -113,8 +144,8 @@ export default function TeacherLiveClassroomPage() {
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
       setAccess(await client.getStaffVideoAccess(sessionId));
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Unable to open the room.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to open the room.');
     } finally {
       setOpening(false);
     }
@@ -122,160 +153,244 @@ export default function TeacherLiveClassroomPage() {
 
   if (!user || !activeTenantId) {
     return (
-      <div className="py-16 text-center text-sm text-stone-500">
+      <div className="py-16 text-center text-sm text-stone-500 dark:text-stone-400">
         Sign in with your Teacher / Studio account to launch the Live Classroom.
       </div>
     );
   }
 
   if (loading) {
-    return <div className="py-16 text-center text-sm text-stone-500">Opening live classroom...</div>;
+    return (
+      <div className="py-16 text-center text-sm text-stone-500 dark:text-stone-400">
+        Opening class delivery workspace...
+      </div>
+    );
   }
 
-  if (!roster) {
-    return <div className="py-16 text-center text-sm text-stone-500">Session not found.</div>;
+  if (!session) {
+    return (
+      <div className="py-16 text-center space-y-3">
+        <p className="text-sm text-stone-500 dark:text-stone-400">
+          {error || 'Class session not found.'}
+        </p>
+        <Link href="/instructor">
+          <Button variant="outline" size="sm">
+            Back to Teacher Dashboard
+          </Button>
+        </Link>
+      </div>
+    );
   }
 
-  const start = Date.parse(roster.startTimestamp);
-  const end = Date.parse(roster.endTimestamp);
-  const scheduled = ['SCHEDULED', 'IN_PROGRESS'].includes(roster.status);
-  const videoOpen = scheduled && roster.deliveryMode !== 'OFFLINE' && now >= start && now < end;
-  const checkInOpen = scheduled && now >= start - 15 * 60000 && now < end;
-  const checkOutOpen = (scheduled || roster.status === 'COMPLETED') && now >= start - 15 * 60000 && now <= end + 15 * 60000;
-  const time = (value: number) => new Date(value).toLocaleTimeString('en-IN', {
-    hour: 'numeric', minute: '2-digit', timeZone: roster.timezone,
-  });
-  const date = new Date(start).toLocaleDateString('en-IN', {
-    weekday: 'long', month: 'short', day: 'numeric', timeZone: roster.timezone,
-  });
-  const pose = conductor?.currentStep;
-  const presentation = pose && ['RUNNING', 'PAUSED'].includes(conductor.status) ? {
-    key: `${conductor.currentStepIndex}:${conductor.currentPhase}`,
-    name: pose.asanaName,
-    phase: conductor.currentPhase,
-    progress: `${conductor.currentStepIndex + 1} / ${conductor.totalSteps}`,
-    status: conductor.status,
-    cues: pose.cues,
-    imageUrl: resolveMediaUrl(pose.referenceImageUrl),
-    videoUrl: resolveMediaUrl(pose.demoVideoUrl),
-    audioUrl: resolveMediaUrl(pose.voiceAudioUrl),
-  } : null;
+  const start = Date.parse(session.startTimestamp);
+  const end = Date.parse(session.endTimestamp);
+  const isOnlineOrHybrid = session.deliveryMode === 'ONLINE' || session.deliveryMode === 'HYBRID';
+  const scheduled = ['SCHEDULED', 'IN_PROGRESS'].includes(session.status);
+  const videoOpen = scheduled && isOnlineOrHybrid && now >= start && now < end;
+  const flags = getTeacherSessionActionFlags(session, canManage);
+  const effectiveTitle = session.title || session.classTypeName;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link href="/instructor" className="text-xs font-semibold text-emerald-700 hover:underline">
-            ← Back to Instructor Hub
+      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 border-b border-stone-200 pb-4 dark:border-stone-800">
+        <div className="space-y-1">
+          <Link
+            href="/instructor"
+            className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+          >
+            ← Back to Teacher Dashboard
           </Link>
-          <h1 className="text-2xl font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2 mt-1">
-            <Video className="h-6 w-6 text-emerald-600" />
-            {roster.className} — Live Classroom
-          </h1>
-          <p className="text-xs text-stone-500">
-            {date} · {time(start)} – {time(end)} ({roster.timezone}) · {roster.roomName}
+          <div className="flex flex-wrap items-center gap-2 mt-1">
+            <h1 className="text-2xl font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+              {isOnlineOrHybrid ? (
+                <Video className="h-6 w-6 text-emerald-600" />
+              ) : (
+                <ClipboardCheck className="h-6 w-6 text-emerald-600" />
+              )}
+              {effectiveTitle}
+            </h1>
+            {session.batchName && <Badge variant="outline">{session.batchName}</Badge>}
+            <Badge variant={isOnlineOrHybrid ? 'success' : 'outline'}>
+              {session.deliveryMode || 'OFFLINE'}
+            </Badge>
+            <Badge variant={getStatusBadgeVariant(session.status)}>
+              {session.status.replace('_', ' ')}
+            </Badge>
+          </div>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            {formatSessionDateLabel(session.startTimestamp, timezone)} ·{' '}
+            {formatSessionTimeRange(session.startTimestamp, session.endTimestamp, timezone)} (
+            {timezone}) · {session.branchName} · Instructor: {session.instructorName}
           </p>
+          {session.description && (
+            <p className="text-xs text-stone-600 dark:text-stone-300">{session.description}</p>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/conductor/${sessionId}`}>
-            <Button variant="outline" size="sm">
-              <Play className="h-3.5 w-3.5 mr-1" />
-              Open Conductor
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {flags.canStart && (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={updatingStatus || launchingSequence}
+              onClick={() => void handleStatusChange('IN_PROGRESS')}
+            >
+              {updatingStatus ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              Start Class
+            </Button>
+          )}
+          {flags.canComplete && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-300"
+              disabled={updatingStatus || launchingSequence}
+              onClick={() => void handleStatusChange('COMPLETED')}
+            >
+              {updatingStatus ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              Complete Class
+            </Button>
+          )}
+          {flags.canLaunchSequence && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={launchingSequence || updatingStatus}
+              onClick={() => void handleLaunchSequence()}
+            >
+              {launchingSequence ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : (
+                <BookOpen className="h-3.5 w-3.5 mr-1.5" />
+              )}
+              Launch / Resume Sequence
+            </Button>
+          )}
+          <Link href={`/classes/sessions/${session.id}/attendance`}>
+            <Button size="sm" variant="outline">
+              Full Roster
             </Button>
           </Link>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-800">
-          {error}
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      {message && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+          {message}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2">
+        {/* Video / Class Delivery Area */}
+        <div className="lg:col-span-2 space-y-4">
           {access && videoOpen ? (
-            <LiveClassroom access={access} host presentation={presentation} onConnected={async () => { setRoomConnected(true); }} onClosed={() => { setRoomConnected(false); setAccess(null); }} onError={setError} />
+            <LiveClassroom
+              access={access}
+              host
+              presentation={null}
+              onConnected={async () => {}}
+              onClosed={() => {
+                setAccess(null);
+              }}
+              onError={setError}
+            />
           ) : (
             <Card>
-              <CardContent className="space-y-3 p-7">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">
+                  {isOnlineOrHybrid ? 'Live Video Classroom' : 'In-Studio Class Delivery'}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 pb-6">
                 {videoOpen ? (
-                  <Button onClick={() => void joinRoom()} disabled={opening}>{opening ? 'Opening classroom…' : 'Enter classroom'}</Button>
+                  <div className="space-y-2">
+                    <p className="text-xs text-stone-600 dark:text-stone-300">
+                      Your online classroom window is open. Enter as the host when ready.
+                    </p>
+                    <Button onClick={() => void joinRoom()} disabled={opening}>
+                      {opening ? 'Opening classroom…' : 'Enter Classroom'}
+                    </Button>
+                  </div>
                 ) : (
                   <p className="text-sm text-stone-600 dark:text-stone-300">
-                    {roster.deliveryMode === 'OFFLINE' ? 'This class meets at the studio.' :
-                      scheduled && now < start ? `The video room opens at ${time(start)} on the scheduled day.` :
-                      'The video room is closed.'}
+                    {!isOnlineOrHybrid
+                      ? 'This is an in-studio (OFFLINE) class. Use Sequence Playback and the Attendance Roster alongside your studio teaching.'
+                      : session.status === 'CANCELLED'
+                      ? 'This class has been cancelled. Video classroom access is disabled.'
+                      : session.status === 'COMPLETED'
+                      ? 'This class is completed. You can still review or correct attendance on the right.'
+                      : now < start
+                      ? `The video room opens at ${formatSessionTimeRange(
+                          session.startTimestamp,
+                          session.endTimestamp,
+                          timezone
+                        ).split(' – ')[0]} (${timezone}) on the scheduled day.`
+                      : 'The video room window is currently closed.'}
+                  </p>
+                )}
+
+                {session.attachedSequenceVersion ? (
+                  <div className="pt-2 border-t border-stone-100 dark:border-stone-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-stone-600 dark:text-stone-300">
+                      Attached Sequence:{' '}
+                      <strong className="text-stone-900 dark:text-stone-100">
+                        {session.attachedSequenceVersion.sequence.title} v
+                        {session.attachedSequenceVersion.versionNumber}
+                      </strong>
+                    </span>
+                    {flags.canLaunchSequence && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={launchingSequence}
+                        onClick={() => void handleLaunchSequence()}
+                      >
+                        <BookOpen className="h-3.5 w-3.5 mr-1" />
+                        Open Sequence Player
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="pt-2 border-t border-stone-100 dark:border-stone-800 text-xs text-stone-500 dark:text-stone-400">
+                    No published Studio V3 sequence is attached to this session.
                   </p>
                 )}
               </CardContent>
             </Card>
           )}
-          {roster.deliveryMode !== 'OFFLINE' && token && activeTenantId && <div className="mt-4">{activeRole === 'INSTRUCTOR' || activeRole === 'THERAPIST' ? <AssignedLiveFlowControls sessionId={sessionId} token={token} tenantId={activeTenantId} roomConnected={roomConnected}/> : <LiveSequenceControls sessionId={sessionId} token={token} tenantId={activeTenantId} canBroadcast={videoOpen && roomConnected} onChange={updateConductor}/>}</div>}
         </div>
 
-        <Card>
+        {/* V2 Batch-Enrolled Session Attendance Roster (Zero Booking IDs) */}
+        <Card className="lg:col-span-1">
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
-              <Users className="h-4 w-4 text-emerald-600" />
-              Live Attendance ({roster.bookings.length})
+              <ClipboardCheck className="h-4 w-4 text-emerald-600" />
+              Session Attendance Roster
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 max-h-[470px] overflow-y-auto">
-            {roster.bookings.length === 0 ? (
-              <p className="text-xs text-stone-500 py-6 text-center">No students booked yet.</p>
-            ) : (
-              roster.bookings.map((b) => (
-                <div
-                  key={b.id}
-                  className="rounded-lg border border-stone-200 p-2.5 text-xs space-y-1.5 dark:border-stone-800"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-stone-900 dark:text-stone-100">
-                      {b.studentName}
-                    </span>
-                    <Badge
-                      variant={
-                        b.completionStatus === 'COMPLETED'
-                          ? 'success'
-                          : b.completionStatus === 'LEFT_EARLY'
-                          ? 'destructive'
-                          : b.status === 'ATTENDED'
-                          ? 'default'
-                          : 'outline'
-                      }
-                    >
-                      {b.completionStatus || b.status}
-                    </Badge>
-                  </div>
-                  <div className="text-[11px] text-stone-500 flex items-center justify-between">
-                    <span>
-                      {b.attendanceMode || 'OFFLINE'} • {b.attendedMinutes || 0} mins
-                    </span>
-                    {b.attendanceMode !== 'ONLINE' && b.status === 'BOOKED' && checkInOpen ? (
-                      <button
-                        type="button"
-                        disabled={busyId === b.id}
-                        onClick={() => handleCheckIn(b.id)}
-                        className="text-emerald-700 font-semibold hover:underline cursor-pointer"
-                      >
-                        Check In
-                      </button>
-                    ) : b.attendanceMode !== 'ONLINE' && b.completionStatus === 'IN_PROGRESS' && checkOutOpen ? (
-                      <button
-                        type="button"
-                        disabled={busyId === b.id}
-                        onClick={() => handleCheckOut(b.id)}
-                        className="text-amber-700 font-semibold hover:underline cursor-pointer"
-                      >
-                        Check Out
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ))
-            )}
+          <CardContent className="max-h-[600px] overflow-y-auto">
+            <SessionAttendancePanel
+              sessionId={sessionId}
+              timezone={timezone}
+              canMark={canManage}
+            />
           </CardContent>
         </Card>
       </div>

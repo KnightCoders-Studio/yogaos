@@ -8,7 +8,6 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badg
 import type {
   SessionRoster,
   BookingDetails,
-  WaitlistEntryDetails,
   StudentSummary,
 } from '@yogaos/contracts';
 
@@ -24,7 +23,6 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
 
   // Student Search / Booking Modal
   const [showBookModal, setShowBookModal] = useState(false);
-  const [isWaitlistMode, setIsWaitlistMode] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
   const [searchResults, setSearchResults] = useState<StudentSummary[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<StudentSummary | null>(null);
@@ -112,28 +110,19 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       setSubmittingBooking(true);
       setError(null);
 
-      if (isWaitlistMode) {
-        await client.joinWaitlist({
-          sessionInstanceId: sessionId,
-          studentId: selectedStudent.id,
-          notes: bookingNotes || undefined,
-        });
-        setActionSuccess(`Added ${selectedStudent.fullName} to waitlist.`);
-      } else {
-        await client.createBooking({
-          sessionInstanceId: sessionId,
-          studentId: selectedStudent.id,
-          attendanceMode:
-            roster?.deliveryMode === 'ONLINE'
-              ? 'ONLINE'
-              : roster?.deliveryMode === 'HYBRID'
-              ? bookingMode
-              : 'OFFLINE',
-          source: 'FRONT_DESK',
-          notes: bookingNotes || undefined,
-        });
-        setActionSuccess(`Confirmed booking for ${selectedStudent.fullName}.`);
-      }
+      await client.createBooking({
+        sessionInstanceId: sessionId,
+        studentId: selectedStudent.id,
+        attendanceMode:
+          roster?.deliveryMode === 'ONLINE'
+            ? 'ONLINE'
+            : roster?.deliveryMode === 'HYBRID'
+            ? bookingMode
+            : 'OFFLINE',
+        source: 'FRONT_DESK',
+        notes: bookingNotes || undefined,
+      });
+      setActionSuccess(`Confirmed booking for ${selectedStudent.fullName}.`);
 
       setShowBookModal(false);
       setSelectedStudent(null);
@@ -185,35 +174,10 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       });
       setCancelBookingItem(null);
       setCancelReason('');
-      setActionSuccess('Booking cancelled. Review the waitlist to fill the available spot.');
+      setActionSuccess('Booking cancelled.');
       await loadRoster();
     } catch (err: any) {
       setError(err.message || 'Failed to cancel booking');
-    }
-  };
-
-  // Promote Waitlist Entry
-  const handlePromoteWaitlist = async (waitlistId: string) => {
-    try {
-      setError(null);
-      await client.promoteWaitlistEntry(waitlistId);
-      setActionSuccess('Waitlist entry promoted to confirmed booking.');
-      await loadRoster();
-    } catch (err: any) {
-      setError(err.message || 'Failed to promote waitlist entry');
-    }
-  };
-
-  // Remove / Cancel Waitlist Entry
-  const handleCancelWaitlist = async (waitlistId: string) => {
-    if (!confirm('Remove this student from the waitlist?')) return;
-    try {
-      setError(null);
-      await client.cancelWaitlist(waitlistId);
-      setActionSuccess('Waitlist entry removed.');
-      await loadRoster();
-    } catch (err: any) {
-      setError(err.message || 'Failed to remove from waitlist');
     }
   };
 
@@ -303,7 +267,6 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
     );
   }
 
-  const isFull = roster.availableCapacity <= 0;
   const ended = clock >= Date.parse(roster.endTimestamp);
   const canFinalize = roster.status !== 'CANCELLED' && clock >= Date.parse(roster.endTimestamp) + 15 * 60000;
   const open = !ended && ['SCHEDULED','IN_PROGRESS'].includes(roster.status);
@@ -384,7 +347,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
               hour: '2-digit',
               minute: '2-digit',
             })}{' '}
-            • 📍 {roster.roomName} ({roster.branchName}) • 🧘 {roster.instructorName}
+            • {roster.branchName} • 🧘 {roster.instructorName}
           </p>
           {roster.deliveryMode !== 'OFFLINE' && (
             <p className="mt-1 text-xs text-emerald-700">
@@ -403,27 +366,14 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                 <Button variant="outline">🎥 Live Classroom</Button>
               </Link>
             )}
-            {!isFull ? (
-              <Button
-                onClick={() => {
-                  setIsWaitlistMode(false);
-                  setBookingMode(roster.deliveryMode === 'ONLINE' ? 'ONLINE' : 'OFFLINE');
-                  setShowBookModal(true);
-                }}
-              >
-                + Book Student
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setIsWaitlistMode(true);
-                  setShowBookModal(true);
-                }}
-              >
-                + Add to Waitlist
-              </Button>
-            )}
+            <Button
+              onClick={() => {
+                setBookingMode(roster.deliveryMode === 'ONLINE' ? 'ONLINE' : 'OFFLINE');
+                setShowBookModal(true);
+              }}
+            >
+              + Book Student
+            </Button>
           </div>
         )}
       </div>
@@ -454,8 +404,8 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
           </div>
         </form>
       </div>}
-      {/* Capacity & Attendance Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      {/* Attendance Stats */}
+      <div className="grid grid-cols-2 gap-4 mb-8">
         <Card>
           <CardHeader className="p-4 pb-1">
             <CardTitle className="text-xs font-semibold text-stone-500 uppercase">
@@ -464,14 +414,10 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
           </CardHeader>
           <CardContent className="p-4 pt-1">
             <div className="text-2xl font-extrabold text-stone-900">
-              {roster.bookedCount} <span className="text-xs font-normal text-stone-400">/ {roster.capacity}</span>
+              {roster.bookedCount}
             </div>
             <div className="text-xs text-stone-500 mt-1">
-              {isFull ? (
-                <span className="text-amber-700 font-semibold">Session Full</span>
-              ) : (
-                <span className="text-emerald-700 font-semibold">{roster.availableCapacity} spots remaining</span>
-              )}
+              Active enrolled students
             </div>
           </CardContent>
         </Card>
@@ -490,38 +436,6 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
               {roster.bookedCount > 0
                 ? `${Math.round((roster.attendedCount / roster.bookedCount) * 100)}% check-in rate`
                 : 'No bookings yet'}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="p-4 pb-1">
-            <CardTitle className="text-xs font-semibold text-stone-500 uppercase">
-              Waitlist Queue
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1">
-            <div className="text-2xl font-extrabold text-amber-600">
-              {roster.waitlistCount}
-            </div>
-            <div className="text-xs text-stone-500 mt-1">
-              {roster.waitlistCount > 0 ? 'FIFO queue active' : 'Queue empty'}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="p-4 pb-1">
-            <CardTitle className="text-xs font-semibold text-stone-500 uppercase">
-              Room Capacity
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1">
-            <div className="text-2xl font-extrabold text-stone-900">
-              {roster.capacity} mats
-            </div>
-            <div className="text-xs text-stone-500 mt-1">
-              Room: {roster.roomName}
             </div>
           </CardContent>
         </Card>
@@ -837,106 +751,15 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
         </Card>
       </div>
 
-      {/* SECTION 2: WAITLIST QUEUE */}
-      <div>
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-stone-900">FIFO Waitlist Queue</h2>
-            <p className="text-xs text-stone-500">
-              Sequential priority order. When a spot is cancelled, position #1 is automatically promoted.
-            </p>
-          </div>
-          <span className="text-xs text-stone-500 font-medium">
-            {roster.waitlist.length} waiting
-          </span>
-        </div>
-
-        <Card>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-stone-700">
-                <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500">
-                  <tr>
-                    <th className="px-4 py-3">Queue Rank</th>
-                    <th className="px-4 py-3">Student Name</th>
-                    <th className="px-4 py-3">Phone</th>
-                    <th className="px-4 py-3">Waitlist Status</th>
-                    <th className="px-4 py-3">Joined Time</th>
-                    {canManage && <th className="px-4 py-3 text-right">Actions</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {roster.waitlist.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-stone-500">
-                        No students currently on the waitlist.
-                      </td>
-                    </tr>
-                  ) : (
-                    roster.waitlist.map((w) => (
-                      <tr key={w.id} className="hover:bg-stone-50/50">
-                        <td className="px-4 py-3 font-bold text-stone-900">
-                          #{w.priorityRank}
-                        </td>
-                        <td className="px-4 py-3 font-medium text-stone-900">
-                          <Link
-                            href={`/students/${w.studentId}`}
-                            className="text-emerald-700 hover:underline"
-                          >
-                            {w.studentName}
-                          </Link>
-                        </td>
-                        <td className="px-4 py-3 text-stone-600">{w.studentPhone}</td>
-                        <td className="px-4 py-3">
-                          <Badge variant={w.status === 'WAITING' ? 'warning' : 'outline'}>
-                            {w.status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-stone-500">
-                          {new Date(w.createdAt).toLocaleString()}
-                        </td>
-                        {canManage && (
-                          <td className="px-4 py-3 text-right">
-                            {w.status === 'WAITING' && (
-                              <div className="inline-flex items-center gap-2">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => handlePromoteWaitlist(w.id)}
-                                >
-                                  Promote to Spot
-                                </Button>
-                                <button
-                                  onClick={() => handleCancelWaitlist(w.id)}
-                                  className="text-xs text-red-600 hover:underline"
-                                >
-                                  Remove
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        )}
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* BOOK / WAITLIST MODAL */}
+      {/* BOOK STUDENT MODAL */}
       {showBookModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl">
             <h2 className="mb-1 text-lg font-bold text-stone-900">
-              {isWaitlistMode ? 'Add Student to Waitlist' : 'Book Student into Session'}
+              Book Student into Session
             </h2>
             <p className="mb-4 text-xs text-stone-600">
-              {isWaitlistMode
-                ? 'Session is full. Student will be queued in FIFO order.'
-                : `Reserving spot in ${roster.className} (${roster.availableCapacity} spots remaining).`}
+              Reserving spot in {roster.className}.
             </p>
 
             <form onSubmit={handleBookingSubmit} className="space-y-4">
@@ -999,7 +822,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                 )}
               </div>
 
-              {roster?.deliveryMode === 'HYBRID' && !isWaitlistMode && (
+              {roster?.deliveryMode === 'HYBRID' && (
                 <div>
                   <label className="block text-xs font-medium text-stone-700">
                     Attendance Mode *
@@ -1049,11 +872,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                   Cancel
                 </Button>
                 <Button type="submit" disabled={submittingBooking || !selectedStudent}>
-                  {submittingBooking
-                    ? 'Processing...'
-                    : isWaitlistMode
-                    ? 'Confirm Waitlist Queue'
-                    : 'Confirm Booking'}
+                  {submittingBooking ? 'Processing...' : 'Confirm Booking'}
                 </Button>
               </div>
             </form>

@@ -41,7 +41,7 @@ export function StudentAnalyticsCharts({
   dashboard,
   onNavigateSection,
 }: StudentAnalyticsChartsProps) {
-  const { tracking, allBookings, upcomingBookings, availableSessions, feesSummary, memberships } =
+  const { tracking, allBookings, upcomingBookings, availableSessions, feesSummary } =
     dashboard;
 
   // 1. Donut Chart Data
@@ -464,21 +464,18 @@ export function StudentAnalyticsCharts({
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <CreditCard className="h-4 w-4 text-emerald-600" />
-                Credits Wallet &amp; Fees
+                Fees &amp; Invoices
               </CardTitle>
               <button
                 type="button"
-                onClick={() => onNavigateSection('wallet')}
+                onClick={() => onNavigateSection('fees')}
                 className="text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400 cursor-pointer"
               >
-                Open Wallet →
+                Open Fees →
               </button>
             </div>
             <CardDescription className="text-xs">
-              {dashboard.wallet?.hasUnlimitedPass
-                ? '∞ Unlimited Access Active'
-                : `${dashboard.wallet?.totalAvailableCredits ?? 0} class credit(s) available`}{' '}
-              • {memberships.filter((m) => m.status === 'ACTIVE').length} active pass(es)
+              {feesSummary?.invoices?.length ?? 0} invoice(s) recorded
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">

@@ -32,8 +32,8 @@ export function JourneyNextStep({ mode, signedIn, hasLearning, applications, loa
   let title = isTraining ? 'Find the right teacher training' : 'Start your yoga practice';
   let description = isTraining
     ? 'Compare available YTTC batches, then apply to the program that fits your schedule.'
-    : 'Explore classes and memberships. You can join a studio and manage everything here.';
-  let primary = { label: isTraining ? 'Explore YTTC programs' : 'Browse plans & classes', href: isTraining ? '#opportunities' : '#pricing' };
+    : 'Explore courses and batches, then follow your class schedule and progress here.';
+  let primary = { label: isTraining ? 'Explore YTTC programs' : 'Browse courses', href: '#opportunities' };
   let secondary = signedIn ? { label: 'My applications', href: '#my-applications' } : { label: 'Create account', href: `/register?mode=${mode}` };
   let Icon = Search;
   let openId: string | null = null;
@@ -43,9 +43,9 @@ export function JourneyNextStep({ mode, signedIn, hasLearning, applications, loa
     title = isTraining ? 'Continue your training' : 'Your studio is ready';
     description = isTraining
       ? 'Open your course work, upcoming classes and verified training progress.'
-      : 'Book a class, check your schedule and keep your practice on track.';
-    primary = { label: isTraining ? 'Open learning centre' : 'Book a class', href: isTraining ? '/academy' : '/portal?section=book' };
-    secondary = { label: isTraining ? 'My classes' : 'Fees & receipts', href: isTraining ? '/portal?section=classes' : '/portal?section=fees' };
+      : 'Check your weekly schedule, learning progress and payments here.';
+    primary = { label: 'Open learning', href: '#learning' };
+    secondary = { label: isTraining ? 'My classes' : 'Payments & receipts', href: isTraining ? '#booked-week' : '#payment-history' };
     Icon = isTraining ? GraduationCap : CheckCircle2;
   }
   if (signedIn && loading && !hasLearning) {

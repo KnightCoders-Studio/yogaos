@@ -14,7 +14,7 @@ vi.mock("@yogaos/database", () => ({
 import { ConductorV2Service } from "./conductor-v2.service.js";
 
 describe("teacher conductor access", () => {
-  const service = new ConductorV2Service();
+  const service = new ConductorV2Service({ log: vi.fn() } as any);
   beforeEach(() => vi.clearAllMocks());
 
   it("does not start a version outside the teacher’s assigned batches", async () => {
@@ -33,17 +33,22 @@ describe("teacher conductor access", () => {
     );
   });
 
-  it("looks up only sessions owned by the teacher", async () => {
-    sessionFindFirst.mockResolvedValue(null);
+  it("rejects access to sessions owned by another teacher", async () => {
+    sessionFindFirst.mockResolvedValue({
+      id: "session-1",
+      tenantId: "studio-1",
+      instructorId: "teacher-2",
+      classSession: null,
+      timelineSnapshot: null,
+    });
     await expect(
-      service.get("studio-1", "session-1", "teacher-1"),
-    ).rejects.toThrow("not found");
+      service.get("studio-1", "session-1", { userId: "teacher-1", role: "INSTRUCTOR" }),
+    ).rejects.toThrow("own Conductor V2 sessions");
     expect(sessionFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           id: "session-1",
           tenantId: "studio-1",
-          instructorId: "teacher-1",
         },
       }),
     );

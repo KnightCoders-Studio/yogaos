@@ -4,26 +4,20 @@ import {
   prisma,
   UserRole,
   MemberStatus,
-  AsanaCategory,
-  AsanaDifficulty,
-  AsanaStatus,
   MediaType,
   MediaStatus,
 } from '@yogaos/database';
-import { AsanaService } from '../src/modules/asana/asana.service.js';
 import { MediaService } from '../src/modules/media/media.service.js';
 import { AuditService } from '../src/common/services/audit.service.js';
-import { NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { NotFoundException, BadRequestException } from '@nestjs/common';
 
-describe('P14 Real Database Integration Tests (Asana Library & Media Management)', () => {
+describe('P14 Real Database Integration Tests (Media Management)', () => {
   let auditService: AuditService;
-  let asanaService: AsanaService;
   let mediaService: MediaService;
 
   // Cleanup tracking
   const createdOrgIds: string[] = [];
   const createdUserIds: string[] = [];
-  const createdAsanaIds: string[] = [];
   const createdMediaIds: string[] = [];
 
   let tenantA: string;
@@ -34,12 +28,10 @@ describe('P14 Real Database Integration Tests (Asana Library & Media Management)
   let mediaAssetA1: any;
   let mediaAssetA2: any;
   let mediaAssetB1: any;
-  let customAsanaA: any;
 
   beforeAll(async () => {
     auditService = new AuditService();
     mediaService = new MediaService(auditService);
-    asanaService = new AsanaService(auditService);
 
     // Setup Tenant A
     const orgA = await prisma.organization.create({
@@ -99,14 +91,8 @@ describe('P14 Real Database Integration Tests (Asana Library & Media Management)
   });
 
   afterAll(async () => {
-    // Clean up created Asanas and Media
-    if (createdAsanaIds.length > 0) {
-      await prisma.asanaMedia.deleteMany({ where: { asanaId: { in: createdAsanaIds } } });
-      await prisma.asana.deleteMany({ where: { id: { in: createdAsanaIds } } });
-    }
-
+    // Clean up created Media
     if (createdMediaIds.length > 0) {
-      await prisma.asanaMedia.deleteMany({ where: { mediaAssetId: { in: createdMediaIds } } });
       await prisma.mediaAsset.deleteMany({ where: { id: { in: createdMediaIds } } });
     }
 
@@ -119,144 +105,6 @@ describe('P14 Real Database Integration Tests (Asana Library & Media Management)
     for (const userId of createdUserIds) {
       await prisma.user.delete({ where: { id: userId } }).catch(() => {});
     }
-  });
-
-  describe('1. Classical Reference Library Seeding & Shared Visibility', () => {
-    it('seeds classical asana reference library and is idempotent', async () => {
-      const seedRes1 = await asanaService.seedClassicalAsanas();
-      expect(seedRes1.success).toBe(true);
-
-      // Verify classical poses exist in database
-      const poses = await prisma.asana.findMany({
-        where: { isSharedReference: true, deletedAt: null },
-      });
-      expect(poses.length).toBeGreaterThanOrEqual(10);
-
-      // Verify idempotency
-      const seedRes2 = await asanaService.seedClassicalAsanas();
-      expect(seedRes2.success).toBe(true);
-      expect(seedRes2.seededCount).toBe(0);
-    });
-
-    it('allows Tenant A and Tenant B to view shared classical postures', async () => {
-      const tenantAList = await asanaService.getAsanas(tenantA, {
-        includeShared: true,
-      });
-      expect(tenantAList.items.length).toBeGreaterThanOrEqual(10);
-
-      const tenantBList = await asanaService.getAsanas(tenantB, {
-        includeShared: true,
-      });
-      expect(tenantBList.items.length).toBeGreaterThanOrEqual(10);
-
-      // Both see Downward-Facing Dog
-      const adhoA = tenantAList.items.find((p) => p.englishName === 'Downward-Facing Dog');
-      const adhoB = tenantBList.items.find((p) => p.englishName === 'Downward-Facing Dog');
-      expect(adhoA).toBeDefined();
-      expect(adhoB).toBeDefined();
-      expect(adhoA?.id).toBe(adhoB?.id);
-      expect(adhoA?.isSharedReference).toBe(true);
-      expect(adhoA?.tenantId).toBeNull();
-    });
-
-    it('searches and filters postures by Sanskrit Devanagari, English, and Category', async () => {
-      // Search by Devanagari Sanskrit
-      const devanagariSearch = await asanaService.getAsanas(tenantA, {
-        search: 'त्रिकोणासन',
-      });
-      expect(devanagariSearch.items.length).toBeGreaterThanOrEqual(1);
-      expect(devanagariSearch.items[0].englishName).toBe('Triangle Pose');
-
-      // Search by English
-      const englishSearch = await asanaService.getAsanas(tenantA, {
-        search: 'Warrior',
-      });
-      expect(englishSearch.items.length).toBeGreaterThanOrEqual(2);
-
-      // Filter by Category
-      const inversions = await asanaService.getAsanas(tenantA, {
-        category: 'INVERSION',
-      });
-      expect(inversions.items.length).toBeGreaterThanOrEqual(1);
-      expect(inversions.items.every((p) => p.category === 'INVERSION')).toBe(true);
-    });
-  });
-
-  describe('2. Studio Custom Asana & Tenant Isolation', () => {
-    it('creates studio custom asana for Tenant A', async () => {
-      customAsanaA = await asanaService.createAsana(
-        tenantA,
-        {
-          sanskritName: 'शान्तिप्रवाह',
-          sanskritNameIast: 'Śāntipravāha',
-          englishName: 'Shanti Studio Signature Flow',
-          category: 'STANDING',
-          difficulty: 'INTERMEDIATE',
-          description: 'Proprietary sequence posture taught exclusively at Shanti Studio.',
-          alignmentCues: 'Root through arches, lengthen thoracic spine.',
-          anatomicalFocus: ['Hip flexors', 'Shoulder girdle'],
-          benefits: ['Grounding', 'Thoracic mobility'],
-          contraindications: ['Acute ankle strain'],
-          tags: ['signature', 'exclusive'],
-        },
-        userA
-      );
-
-      expect(customAsanaA.id).toBeDefined();
-      expect(customAsanaA.tenantId).toBe(tenantA);
-      expect(customAsanaA.isSharedReference).toBe(false);
-      createdAsanaIds.push(customAsanaA.id);
-
-      // Verify in Tenant A's custom list
-      const customListA = await asanaService.getAsanas(tenantA, { onlyCustom: true });
-      expect(customListA.items.some((p) => p.id === customAsanaA.id)).toBe(true);
-    });
-
-    it('enforces tenant isolation: Tenant B cannot view or find Tenant A custom asana', async () => {
-      // Tenant B listing custom poses should NOT see Tenant A custom pose
-      const customListB = await asanaService.getAsanas(tenantB, { onlyCustom: true });
-      expect(customListB.items.some((p) => p.id === customAsanaA.id)).toBe(false);
-
-      // Tenant B direct get by ID must fail with NotFoundException
-      await expect(asanaService.getAsana(tenantB, customAsanaA.id)).rejects.toThrow(
-        NotFoundException
-      );
-    });
-
-    it('enforces tenant isolation: Tenant B cannot update or archive Tenant A custom asana', async () => {
-      // Update attempt
-      await expect(
-        asanaService.updateAsana(
-          tenantB,
-          customAsanaA.id,
-          { englishName: 'Hacked Name by Tenant B' },
-          userB
-        )
-      ).rejects.toThrow(ForbiddenException);
-
-      // Archive attempt
-      await expect(
-        asanaService.archiveAsana(tenantB, customAsanaA.id, userB)
-      ).rejects.toThrow(ForbiddenException);
-    });
-
-    it('prevents modification or archival of shared reference library poses by tenants', async () => {
-      const poses = await prisma.asana.findMany({
-        where: { isSharedReference: true, deletedAt: null },
-        take: 1,
-      });
-      const sharedPose = poses[0];
-
-      // Tenant A cannot update shared reference posture
-      await expect(
-        asanaService.updateAsana(tenantA, sharedPose.id, { englishName: 'Tampered Pose' }, userA)
-      ).rejects.toThrow(ForbiddenException);
-
-      // Tenant A cannot archive shared reference posture
-      await expect(
-        asanaService.archiveAsana(tenantA, sharedPose.id, userA)
-      ).rejects.toThrow(ForbiddenException);
-    });
   });
 
   describe('3. Media Asset Management & Validation', () => {
@@ -364,95 +212,6 @@ describe('P14 Real Database Integration Tests (Asana Library & Media Management)
       await expect(
         mediaService.archiveMedia(tenantB, mediaAssetA1.id, userB)
       ).rejects.toThrow(NotFoundException);
-    });
-  });
-
-  describe('4. Cross-Tenant Media Association Prevention & AsanaMedia Linking', () => {
-    it('strictly forbids Tenant B from associating Tenant A media with its asana', async () => {
-      // Create custom posture for Tenant B
-      const asanaB = await asanaService.createAsana(
-        tenantB,
-        {
-          sanskritName: 'आनन्दप्रवाह',
-          englishName: 'Anand Studio Flow',
-          category: 'STANDING',
-        },
-        userB
-      );
-      createdAsanaIds.push(asanaB.id);
-
-      // Tenant B tries to associate Tenant A's media asset -> FORBIDDEN!
-      await expect(
-        asanaService.associateMedia(
-          tenantB,
-          asanaB.id,
-          { mediaAssetId: mediaAssetA1.id },
-          userB
-        )
-      ).rejects.toThrow(ForbiddenException);
-
-      // Tenant B tries to create asana setting primaryMediaId to Tenant A's media -> FORBIDDEN!
-      await expect(
-        asanaService.createAsana(
-          tenantB,
-          {
-            sanskritName: 'चोरीप्रवाह',
-            englishName: 'Unauthorized Posture',
-            category: 'STANDING',
-            primaryMediaId: mediaAssetA1.id,
-          },
-          userB
-        )
-      ).rejects.toThrow(ForbiddenException);
-    });
-
-    it('associates and retrieves multi-media assets on Tenant A posture', async () => {
-      // Associate mediaAssetA1 to customAsanaA
-      const assoc1 = await asanaService.associateMedia(
-        tenantA,
-        customAsanaA.id,
-        {
-          mediaAssetId: mediaAssetA1.id,
-          caption: 'Alignment cue: extend arms firmly',
-          sortOrder: 1,
-          isFeatured: true,
-        },
-        userA
-      );
-      expect(assoc1.asanaId).toBe(customAsanaA.id);
-      expect(assoc1.mediaAssetId).toBe(mediaAssetA1.id);
-
-      // Associate mediaAssetA2 to customAsanaA
-      const assoc2 = await asanaService.associateMedia(
-        tenantA,
-        customAsanaA.id,
-        {
-          mediaAssetId: mediaAssetA2.id,
-          caption: 'Audio pacing for posture holding',
-          sortOrder: 2,
-        },
-        userA
-      );
-      expect(assoc2.sortOrder).toBe(2);
-
-      // Retrieve full asana details with media list
-      const detailed = await asanaService.getAsana(tenantA, customAsanaA.id);
-      expect(detailed.mediaList.length).toBe(2);
-      expect(detailed.mediaList[0].mediaAsset.id).toBe(mediaAssetA1.id);
-      expect(detailed.mediaList[1].mediaAsset.id).toBe(mediaAssetA2.id);
-
-      // Remove media association
-      const removeRes = await asanaService.removeMedia(
-        tenantA,
-        customAsanaA.id,
-        mediaAssetA2.id,
-        userA
-      );
-      expect(removeRes.success).toBe(true);
-
-      const afterRemove = await asanaService.getAsana(tenantA, customAsanaA.id);
-      expect(afterRemove.mediaList.length).toBe(1);
-      expect(afterRemove.mediaList[0].mediaAsset.id).toBe(mediaAssetA1.id);
     });
   });
 });

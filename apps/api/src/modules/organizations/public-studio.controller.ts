@@ -105,10 +105,10 @@ export class PublicStudioController {
         })),
         upcomingSessions: sessions.map((s) => ({
           id: s.id,
-          classTypeName: s.classType.name,
+          classTypeName: s.classType?.name ?? 'Yoga Class',
           branchId: s.branchId,
           branchName: s.branch.name,
-          roomName: s.room.name,
+          roomName: s.room?.name ?? 'Studio',
           instructorName: s.instructor.fullName,
           startTimestamp: s.startTimestamp.toISOString(),
           endTimestamp: s.endTimestamp.toISOString(),
@@ -293,7 +293,7 @@ export class PublicStudioController {
       });
 
       const when = session.startTimestamp.toLocaleString('en-IN', { timeZone: org.timezone || 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
-      const leadNotes = [`Free trial booked: ${session.classType.name} on ${when} at ${session.branch.name}`, validated.notes].filter(Boolean).join('\n');
+      const leadNotes = [`Free trial booked: ${(session.classType?.name ?? 'Yoga Class')} on ${when} at ${session.branch.name}`, validated.notes].filter(Boolean).join('\n');
       const [openLeadId] = await openLeadIdsByPhone(tx, tenantId, phone);
       const openLead = openLeadId ? { id: openLeadId } : null;
       const leadData = {
@@ -315,7 +315,7 @@ export class PublicStudioController {
           studentId: student.id,
           activityType: 'TRIAL_BOOKED',
           title: 'Free trial booked',
-          description: `${session.classType.name} on ${when} (booked on website)`,
+          description: `${(session.classType?.name ?? 'Yoga Class')} on ${when} (booked on website)`,
         },
       });
 
@@ -323,10 +323,10 @@ export class PublicStudioController {
       return {
         leadId: lead.id,
         status: lead.status,
-        message: `Your free trial is booked: ${session.classType.name} on ${when} at ${session.branch.name}. Please arrive 10 minutes early.`,
+        message: `Your free trial is booked: ${(session.classType?.name ?? 'Yoga Class')} on ${when} at ${session.branch.name}. Please arrive 10 minutes early.`,
         trial: {
           bookingId: booking.id,
-          className: session.classType.name,
+          className: (session.classType?.name ?? 'Yoga Class'),
           startTimestamp: session.startTimestamp.toISOString(),
           endTimestamp: session.endTimestamp.toISOString(),
           branchName: session.branch.name,

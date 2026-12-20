@@ -11,7 +11,6 @@ import {
   OrganizationDetails,
   MembershipSummary,
   OrganizationMemberDetails,
-  InviteMemberRequest,
   ProvisionMemberRequest,
   UpdateMemberStatusRequest,
   AuditLogListQuery,
@@ -21,12 +20,37 @@ import {
   PublicStudioInfo,
   PublicTrialInquiryRequest,
   PublicTrialInquiryResponse,
+  OwnerStudioWebsiteState,
+  PublicStudioWebsitePayload,
+  PublicWebsiteBatchSummary,
+  PublicWebsiteInquiryRequest,
+  StudioWebsiteConfig,
+  CreatePublicRegistrationRequest,
+  PublicRegistrationResponse,
+  PublicReceiptResponse,
+  SandboxPaymentActionRequest,
+  OwnerRegistrationSummary,
+  OwnerReviewRegistrationRequest,
+  OwnerRefundRegistrationRequest,
+  EngagementSettings,
+  ClassRecordingView,
+  CreateClassRecordingRequest,
+  UpdateClassRecordingRequest,
+  CreatePracticeLogRequest,
+  LocationCheckInRequest,
+  LocationCheckInResult,
+  LocationExceptionView,
+  ResolveLocationExceptionRequest,
+  UpdateBranchLocationSettingsRequest,
+  StudentEngagementBundle,
+  FinanceQuery,
+  FinanceDashboardResponse,
+  RecordOfflinePaymentRequest,
+  ReportsQuery,
+  ReportsOverviewResponse,
   CreateBranchRequest,
   UpdateBranchRequest,
   BranchDetails,
-  CreateRoomRequest,
-  UpdateRoomRequest,
-  RoomDetails,
   UpdateOrganizationSettingsRequest,
   CreateStudentRequest,
   UpdateStudentRequest,
@@ -41,8 +65,6 @@ import {
   StudentRequestOtpInput,
   StudentVerifyOtpInput,
   StudentPinLoginInput,
-  StudentTokenLoginInput,
-  StudentBuyPlanInput,
   StudentPortalDashboard,
   CreateLeadRequest,
   UpdateLeadRequest,
@@ -60,39 +82,41 @@ import {
   UpdateBatchRequest,
   BatchDetails,
   BatchListQuery,
+  CreateBatchPricingPackageRequest,
+  UpdateBatchPricingPackageRequest,
+  BatchPricingPackageDetails,
+  BatchWeeklySlotDetails,
+  CreateBatchWeeklySlotRequest,
+  UpdateBatchWeeklySlotRequest,
+  BulkSaveWeeklySlotsRequest,
   SessionDetails,
+  CreateMakeupSessionRequest,
   UpdateSessionInstanceRequest,
   CancelSessionInstanceRequest,
   SessionCalendarQuery,
   InstructorSummary,
   InstructorHubResponse,
+  BatchEnrollmentDetails,
+  BatchEnrollmentListQuery,
+  CreateBatchEnrollmentRequest,
+  UpdateBatchEnrollmentRequest,
+  TransitionBatchEnrollmentRequest,
+  SessionAttendanceRecordDetails,
+  SessionAttendanceRosterResponse,
+  MarkSessionAttendanceRequest,
+  BulkMarkSessionAttendanceRequest,
+  BatchAttendanceSummary,
   UpdateInstructorProfileRequest,
   InstructorProfileDetails,
   CreateBookingRequest,
   CancelBookingRequest,
   BookingDetails,
   BookingListQuery,
-  JoinWaitlistRequest,
-  WaitlistEntryDetails,
   MarkAttendanceRequest,
   AttendanceRecordDetails,
   SessionRoster,
   PublicJoinInfo,
   OnlineClassAccess,
-  CreateMembershipPlanRequest,
-  UpdateMembershipPlanRequest,
-  MembershipPlanDetails,
-  MembershipPlanListQuery,
-  AssignStudentMembershipRequest,
-  FreezeMembershipRequest,
-  CancelMembershipRequest,
-  StudentMembershipDetails,
-  StudentMembershipListQuery,
-  CreditLedgerEntryDetails,
-  ManualCreditAdjustmentRequest,
-  CreditLedgerListQuery,
-  CheckBookingEligibilityQuery,
-  MembershipEligibilityResult,
   OrganizationTaxSettings,
   UpdateOrganizationTaxSettingsRequest,
   CreateInvoiceRequest,
@@ -106,9 +130,6 @@ import {
   RefundListQuery,
   CreditNoteDetails,
   DailyCollectionSummary,
-  UpcomingRenewalsQuery,
-  RenewMembershipInput,
-  MembershipRenewalResult,
   CreateBillingReminderInput,
   BillingReminderQuery,
   UpsertPaymentGatewayConfigInput,
@@ -117,10 +138,6 @@ import {
   WebhookEventQuery,
   ReconcilePaymentInput,
   ReconciliationQuery,
-  CreateAsanaInput,
-  UpdateAsanaInput,
-  AsanaListQuery,
-  AssociateAsanaMediaInput,
   CreateMediaAssetInput,
   UploadMediaFileInput,
   UpdateMediaAssetInput,
@@ -129,24 +146,6 @@ import {
   GenerateTtsInput,
   SaveTtsAudioInput,
   TtsVoiceOption,
-  CreateSequenceInput,
-  UpdateSequenceInput,
-  SequenceListQuery,
-  ReorderSequenceStepsInput,
-  PublishSequenceInput,
-  SequenceStepInput,
-  InitConductorSessionInput,
-  ConductorActionInput,
-  ConductorSessionState,
-  ConductorSessionMediaManifest,
-  PrepareConductorSessionInput,
-  ConductorBatchSyncInput,
-  ConductorBatchSyncResponse,
-  ConductorRecoveryResponse,
-  ConductorRecoverSessionInput,
-  ConductorSessionHistoryFilter,
-  ConductorSessionHistoryResponse,
-  ConductorExecutionEventDetail,
   DashboardOperationsQuery,
   DashboardOperationsData,
   PayrollOverviewResponse,
@@ -299,6 +298,12 @@ export class ApiClient {
     return this.request<InstructorHubResponse>('/classes/sessions/my-hub');
   }
 
+  async getDelegatedInstructorHub(instructorId: string): Promise<InstructorHubResponse> {
+    return this.request<InstructorHubResponse>(
+      `/classes/sessions/instructors/${encodeURIComponent(instructorId)}/hub`
+    );
+  }
+
   async updateInstructorProfile(data: UpdateInstructorProfileRequest): Promise<InstructorProfileDetails> {
     return this.request<InstructorProfileDetails>('/classes/sessions/my-profile', {
       method: 'PATCH',
@@ -401,26 +406,10 @@ export class ApiClient {
     return this.request<OrganizationMemberDetails[]>('/organizations/members');
   }
 
-  async inviteMember(
-    data: InviteMemberRequest
-  ): Promise<{ invitationId: string; inviteToken: string; status: string }> {
-    return this.request('/organizations/members/invite', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
   async provisionMember(data: ProvisionMemberRequest): Promise<OrganizationMemberDetails> {
     return this.request<OrganizationMemberDetails>('/organizations/members/provision', {
       method: 'POST',
       body: JSON.stringify(data),
-    });
-  }
-
-  async acceptInvite(token: string): Promise<{ tenantId: string; role: string; customRoleId?: string | null }> {
-    return this.request('/organizations/members/accept-invite', {
-      method: 'POST',
-      body: JSON.stringify({ token }),
     });
   }
 
@@ -484,6 +473,14 @@ export class ApiClient {
     return this.request<PublicStudioInfo>(`/public/studios/${encodeURIComponent(slug)}`);
   }
 
+  /** Free trial booking (with sessionInstanceId) or a plain studio enquiry from the public booking page. */
+  async submitPublicTrial(slug: string, data: PublicTrialInquiryRequest): Promise<PublicTrialInquiryResponse> {
+    return this.request(`/public/studios/${encodeURIComponent(slug)}/trial-inquiry`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async getPublicJoinInfo(token: string): Promise<PublicJoinInfo> {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}`);
   }
@@ -516,16 +513,6 @@ export class ApiClient {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/checkout`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${studentToken}` },
-    });
-  }
-
-  async submitPublicTrial(
-    slug: string,
-    data: PublicTrialInquiryRequest
-  ): Promise<PublicTrialInquiryResponse> {
-    return this.request(`/public/studios/${encodeURIComponent(slug)}/trial-inquiry`, {
-      method: 'POST',
-      body: JSON.stringify(data),
     });
   }
 
@@ -570,32 +557,6 @@ export class ApiClient {
 
   async deleteBranch(id: string): Promise<void> {
     return this.request<void>(`/branches/${id}`, { method: 'DELETE' });
-  }
-
-  // --------------------------------------------------------------------------
-  // Rooms
-  // --------------------------------------------------------------------------
-  async getRooms(branchId?: string): Promise<RoomDetails[]> {
-    const query = branchId ? `?branchId=${branchId}` : '';
-    return this.request<RoomDetails[]>(`/rooms${query}`);
-  }
-
-  async createRoom(data: CreateRoomRequest): Promise<RoomDetails> {
-    return this.request<RoomDetails>('/rooms', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateRoom(id: string, data: UpdateRoomRequest): Promise<RoomDetails> {
-    return this.request<RoomDetails>(`/rooms/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async deleteRoom(id: string): Promise<void> {
-    return this.request<void>(`/rooms/${id}`, { method: 'DELETE' });
   }
 
   // --------------------------------------------------------------------------
@@ -700,17 +661,6 @@ export class ApiClient {
     });
   }
 
-  async loginStudentWithToken(data: StudentTokenLoginInput): Promise<{
-    token: string;
-    student: { id: string; fullName: string; mobilePhone: string; email: string | null };
-    studio: { id: string; name: string; slug: string; timezone: string };
-  }> {
-    return this.request('/public/student-auth/token-login', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
   async getStudentPortalDashboard(studentToken: string): Promise<StudentPortalDashboard> {
     return this.request<StudentPortalDashboard>('/public/student-portal/dashboard', {
       headers: { Authorization: `Bearer ${studentToken}` },
@@ -734,28 +684,6 @@ export class ApiClient {
       method: 'POST',
       headers: { Authorization: `Bearer ${studentToken}` },
       body: JSON.stringify({ pinOrPassword }),
-    });
-  }
-
-  async requestMembershipPlanAsStudent(
-    studentToken: string,
-    membershipPlanId: string
-  ): Promise<StudentPortalDashboard> {
-    return this.request<StudentPortalDashboard>('/public/student-portal/request-plan', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${studentToken}` },
-      body: JSON.stringify({ membershipPlanId }),
-    });
-  }
-
-  async buyPlanAsStudent(
-    studentToken: string,
-    input: StudentBuyPlanInput
-  ): Promise<StudentPortalDashboard> {
-    return this.request<StudentPortalDashboard>('/public/student-portal/buy-plan', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${studentToken}` },
-      body: JSON.stringify(input),
     });
   }
 
@@ -864,6 +792,8 @@ export class ApiClient {
     if (query?.branchId) params.set('branchId', query.branchId);
     if (query?.classTypeId) params.set('classTypeId', query.classTypeId);
     if (query?.instructorId) params.set('instructorId', query.instructorId);
+    if (query?.category) params.set('category', query.category);
+    if (query?.deliveryMode) params.set('deliveryMode', query.deliveryMode);
     if (query?.status) params.set('status', query.status);
     if (query?.page) params.set('page', String(query.page));
     if (query?.limit) params.set('limit', String(query.limit));
@@ -905,6 +835,24 @@ export class ApiClient {
     });
   }
 
+  async addBatchPricingPackage(batchId: string, data: CreateBatchPricingPackageRequest): Promise<BatchPricingPackageDetails> {
+    return this.request<BatchPricingPackageDetails>(`/classes/batches/${batchId}/pricing`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateBatchPricingPackage(
+    batchId: string,
+    packageId: string,
+    data: UpdateBatchPricingPackageRequest,
+  ): Promise<BatchPricingPackageDetails> {
+    return this.request<BatchPricingPackageDetails>(`/classes/batches/${batchId}/pricing/${packageId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
   async archiveBatch(id: string): Promise<void> {
     return this.request<void>(`/classes/batches/${id}`, { method: 'DELETE' });
   }
@@ -917,12 +865,58 @@ export class ApiClient {
   }
 
   // --------------------------------------------------------------------------
+  // Weekly Planner Schedule Slots
+  // --------------------------------------------------------------------------
+  async getBatchWeeklySchedule(batchId: string): Promise<BatchWeeklySlotDetails[]> {
+    return this.request<BatchWeeklySlotDetails[]>(`/classes/batches/${batchId}/schedule`);
+  }
+
+  async createBatchWeeklySlot(batchId: string, data: CreateBatchWeeklySlotRequest): Promise<BatchWeeklySlotDetails> {
+    return this.request<BatchWeeklySlotDetails>(`/classes/batches/${batchId}/schedule/slots`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateBatchWeeklySlot(
+    batchId: string,
+    slotId: string,
+    data: UpdateBatchWeeklySlotRequest,
+  ): Promise<BatchWeeklySlotDetails> {
+    return this.request<BatchWeeklySlotDetails>(`/classes/batches/${batchId}/schedule/slots/${slotId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async removeBatchWeeklySlot(
+    batchId: string,
+    slotId: string,
+    mode: 'DEACTIVATE' | 'DELETE' = 'DEACTIVATE',
+  ): Promise<void> {
+    return this.request<void>(`/classes/batches/${batchId}/schedule/slots/${slotId}?mode=${mode}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async saveBatchWeeklySchedule(
+    batchId: string,
+    data: BulkSaveWeeklySlotsRequest,
+  ): Promise<BatchWeeklySlotDetails[]> {
+    return this.request<BatchWeeklySlotDetails[]>(`/classes/batches/${batchId}/schedule`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // --------------------------------------------------------------------------
   // Scheduling & Calendar Sessions
   // --------------------------------------------------------------------------
   async getSessions(query: SessionCalendarQuery): Promise<SessionDetails[]> {
     const params = new URLSearchParams();
     params.set('startDate', query.startDate);
     params.set('endDate', query.endDate);
+    if (query.batchId) params.set('batchId', query.batchId);
     if (query.branchId) params.set('branchId', query.branchId);
     if (query.roomId) params.set('roomId', query.roomId);
     if (query.instructorId) params.set('instructorId', query.instructorId);
@@ -933,6 +927,108 @@ export class ApiClient {
 
   async getSession(id: string): Promise<SessionDetails> {
     return this.request<SessionDetails>(`/classes/sessions/${id}`);
+  }
+
+  async createMakeupSession(data: CreateMakeupSessionRequest): Promise<SessionDetails> {
+    return this.request<SessionDetails>('/classes/sessions/makeup', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // V2 Batch Enrollments & Session Attendance
+  // --------------------------------------------------------------------------
+  async getBatchEnrollments(
+    batchId: string,
+    query?: BatchEnrollmentListQuery,
+  ): Promise<{ enrollments: BatchEnrollmentDetails[]; total: number; page: number; limit: number }> {
+    const params = new URLSearchParams();
+    if (query?.status) params.set('status', query.status);
+    if (query?.search) params.set('search', query.search);
+    if (query?.page) params.set('page', String(query.page));
+    if (query?.limit) params.set('limit', String(query.limit));
+    const qs = params.toString();
+    return this.request(`/classes/batches/${batchId}/enrollments${qs ? `?${qs}` : ''}`);
+  }
+
+  async enrollStudentInBatch(
+    batchId: string,
+    data: CreateBatchEnrollmentRequest,
+  ): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/batches/${batchId}/enrollments`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getBatchEnrollment(enrollmentId: string): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/enrollments/${enrollmentId}`);
+  }
+
+  async updateBatchEnrollment(
+    enrollmentId: string,
+    data: UpdateBatchEnrollmentRequest,
+  ): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/enrollments/${enrollmentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async transitionBatchEnrollment(
+    enrollmentId: string,
+    data: TransitionBatchEnrollmentRequest,
+  ): Promise<BatchEnrollmentDetails> {
+    return this.request<BatchEnrollmentDetails>(`/classes/enrollments/${enrollmentId}/transition`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getStudentBatchEnrollments(studentId: string): Promise<BatchEnrollmentDetails[]> {
+    return this.request<BatchEnrollmentDetails[]>(`/classes/students/${studentId}/enrollments`);
+  }
+
+  async getSessionAttendanceRoster(sessionId: string): Promise<SessionAttendanceRosterResponse> {
+    return this.request<SessionAttendanceRosterResponse>(`/classes/sessions/${sessionId}/roster`);
+  }
+
+  async getSessionAttendance(sessionId: string): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/sessions/${sessionId}/attendance`);
+  }
+
+  async markSessionAttendance(
+    sessionId: string,
+    studentId: string,
+    data: MarkSessionAttendanceRequest,
+  ): Promise<SessionAttendanceRecordDetails> {
+    return this.request<SessionAttendanceRecordDetails>(`/classes/sessions/${sessionId}/attendance/${studentId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async bulkMarkSessionAttendance(
+    sessionId: string,
+    data: BulkMarkSessionAttendanceRequest,
+  ): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/sessions/${sessionId}/attendance`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async getEnrollmentAttendanceHistory(enrollmentId: string): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/enrollments/${enrollmentId}/attendance`);
+  }
+
+  async getStudentSessionAttendanceHistory(studentId: string): Promise<SessionAttendanceRecordDetails[]> {
+    return this.request<SessionAttendanceRecordDetails[]>(`/classes/students/${studentId}/attendance`);
+  }
+
+  async getBatchAttendanceSummary(batchId: string): Promise<BatchAttendanceSummary> {
+    return this.request<BatchAttendanceSummary>(`/classes/batches/${batchId}/attendance-summary`);
   }
 
   async updateSession(id: string, data: UpdateSessionInstanceRequest): Promise<SessionDetails> {
@@ -988,25 +1084,6 @@ export class ApiClient {
     });
   }
 
-  async joinWaitlist(data: JoinWaitlistRequest): Promise<WaitlistEntryDetails> {
-    return this.request<WaitlistEntryDetails>('/bookings/waitlist', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async cancelWaitlist(id: string): Promise<void> {
-    return this.request<void>(`/bookings/waitlist/${id}/cancel`, {
-      method: 'POST',
-    });
-  }
-
-  async promoteWaitlistEntry(id: string): Promise<BookingDetails> {
-    return this.request<BookingDetails>(`/bookings/waitlist/${id}/promote`, {
-      method: 'POST',
-    });
-  }
-
   async getSessionRoster(sessionId: string): Promise<SessionRoster> {
     return this.request<SessionRoster>(`/bookings/roster/${sessionId}`);
   }
@@ -1039,104 +1116,6 @@ export class ApiClient {
     return this.request<{ completedCount: number }>(`/bookings/roster/${sessionId}/complete-session`, {
       method: 'POST',
     });
-  }
-
-  // Memberships & Plans
-  async getMembershipPlans(query?: MembershipPlanListQuery): Promise<MembershipPlanDetails[]> {
-    const params = new URLSearchParams();
-    if (query?.planType) params.append('planType', query.planType);
-    if (query?.isActive !== undefined) params.append('isActive', String(query.isActive));
-    if (query?.search) params.append('search', query.search);
-    if (query?.page) params.append('page', String(query.page));
-    if (query?.limit) params.append('limit', String(query.limit));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<MembershipPlanDetails[]>(`/memberships/plans${qs}`);
-  }
-
-  async getMembershipPlan(id: string): Promise<MembershipPlanDetails> {
-    return this.request<MembershipPlanDetails>(`/memberships/plans/${id}`);
-  }
-
-  async createMembershipPlan(data: CreateMembershipPlanRequest): Promise<MembershipPlanDetails> {
-    return this.request<MembershipPlanDetails>('/memberships/plans', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateMembershipPlan(id: string, data: UpdateMembershipPlanRequest): Promise<MembershipPlanDetails> {
-    return this.request<MembershipPlanDetails>(`/memberships/plans/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async archiveMembershipPlan(id: string): Promise<{ success: boolean; message: string }> {
-    return this.request<{ success: boolean; message: string }>(`/memberships/plans/${id}`, {
-      method: 'DELETE',
-    });
-  }
-
-  async assignStudentMembership(data: AssignStudentMembershipRequest): Promise<StudentMembershipDetails> {
-    return this.request<StudentMembershipDetails>('/memberships/student-memberships', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async getStudentMemberships(query?: StudentMembershipListQuery): Promise<StudentMembershipDetails[]> {
-    const params = new URLSearchParams();
-    if (query?.studentId) params.append('studentId', query.studentId);
-    if (query?.status) params.append('status', query.status);
-    if (query?.page) params.append('page', String(query.page));
-    if (query?.limit) params.append('limit', String(query.limit));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<StudentMembershipDetails[]>(`/memberships/student-memberships${qs}`);
-  }
-
-  async getStudentMembership(id: string): Promise<StudentMembershipDetails> {
-    return this.request<StudentMembershipDetails>(`/memberships/student-memberships/${id}`);
-  }
-
-  async freezeStudentMembership(id: string, data: FreezeMembershipRequest): Promise<StudentMembershipDetails> {
-    return this.request<StudentMembershipDetails>(`/memberships/student-memberships/${id}/freeze`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async unfreezeStudentMembership(id: string): Promise<StudentMembershipDetails> {
-    return this.request<StudentMembershipDetails>(`/memberships/student-memberships/${id}/unfreeze`, {
-      method: 'POST',
-    });
-  }
-
-  async cancelStudentMembership(id: string, data: CancelMembershipRequest): Promise<StudentMembershipDetails> {
-    return this.request<StudentMembershipDetails>(`/memberships/student-memberships/${id}/cancel`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async getCreditLedger(query?: CreditLedgerListQuery): Promise<CreditLedgerEntryDetails[]> {
-    const params = new URLSearchParams();
-    if (query?.studentMembershipId) params.append('studentMembershipId', query.studentMembershipId);
-    if (query?.studentId) params.append('studentId', query.studentId);
-    if (query?.page) params.append('page', String(query.page));
-    if (query?.limit) params.append('limit', String(query.limit));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<CreditLedgerEntryDetails[]>(`/memberships/credit-ledger${qs}`);
-  }
-
-  async adjustCreditsManually(membershipId: string, data: ManualCreditAdjustmentRequest): Promise<CreditLedgerEntryDetails> {
-    return this.request<CreditLedgerEntryDetails>(`/memberships/student-memberships/${membershipId}/adjust-credits`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async checkStudentEligibility(studentId: string, sessionInstanceId: string): Promise<MembershipEligibilityResult> {
-    return this.request<MembershipEligibilityResult>(`/memberships/eligibility?studentId=${studentId}&sessionInstanceId=${sessionInstanceId}`);
   }
 
   // Billing, Invoicing & GST
@@ -1237,26 +1216,6 @@ export class ApiClient {
     return this.request<DailyCollectionSummary>(`/billing/summary/daily${qs}`);
   }
 
-  // Renewals
-  async getUpcomingRenewals(query?: UpcomingRenewalsQuery): Promise<any> {
-    const params = new URLSearchParams();
-    if (query?.daysAhead !== undefined) params.append('daysAhead', String(query.daysAhead));
-    if (query?.status) params.append('status', query.status);
-    if (query?.branchId) params.append('branchId', query.branchId);
-    if (query?.includeExpired !== undefined) params.append('includeExpired', String(query.includeExpired));
-    if (query?.page) params.append('page', String(query.page));
-    if (query?.limit) params.append('limit', String(query.limit));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<any>(`/billing/renewals/upcoming${qs}`);
-  }
-
-  async renewMembership(data: RenewMembershipInput): Promise<MembershipRenewalResult> {
-    return this.request<MembershipRenewalResult>('/billing/renewals', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
   // Reminders
   async createBillingReminder(data: CreateBillingReminderInput): Promise<any> {
     return this.request<any>('/billing/reminders', {
@@ -1330,64 +1289,6 @@ export class ApiClient {
     if (query?.limit) params.append('limit', String(query.limit));
     const qs = params.toString() ? `?${params.toString()}` : '';
     return this.request<any[]>(`/billing/gateways/reconciliation${qs}`);
-  }
-
-  // Asanas
-  async getAsanas(query?: AsanaListQuery): Promise<any> {
-    const params = new URLSearchParams();
-    if (query?.search) params.append('search', query.search);
-    if (query?.category) params.append('category', query.category);
-    if (query?.difficulty) params.append('difficulty', query.difficulty);
-    if (query?.status) params.append('status', query.status);
-    if (query?.includeShared !== undefined) params.append('includeShared', String(query.includeShared));
-    if (query?.onlyCustom !== undefined) params.append('onlyCustom', String(query.onlyCustom));
-    if (query?.page) params.append('page', String(query.page));
-    if (query?.limit) params.append('limit', String(query.limit));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<any>(`/asanas${qs}`);
-  }
-
-  async getAsana(id: string): Promise<any> {
-    return this.request<any>(`/asanas/${id}`);
-  }
-
-  async createAsana(data: CreateAsanaInput): Promise<any> {
-    return this.request<any>('/asanas', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateAsana(id: string, data: UpdateAsanaInput): Promise<any> {
-    return this.request<any>(`/asanas/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async archiveAsana(id: string): Promise<any> {
-    return this.request<any>(`/asanas/${id}`, {
-      method: 'DELETE',
-    });
-  }
-
-  async associateAsanaMedia(asanaId: string, data: AssociateAsanaMediaInput): Promise<any> {
-    return this.request<any>(`/asanas/${asanaId}/media`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async removeAsanaMedia(asanaId: string, mediaAssetId: string): Promise<any> {
-    return this.request<any>(`/asanas/${asanaId}/media/${mediaAssetId}`, {
-      method: 'DELETE',
-    });
-  }
-
-  async seedClassicalAsanas(): Promise<any> {
-    return this.request<any>('/asanas/seed', {
-      method: 'POST',
-    });
   }
 
   // Media Assets
@@ -1586,8 +1487,93 @@ export class ApiClient {
   async duplicateSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/duplicate`,{method:'POST'});}
   async publishSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/publish`,{method:'POST'});}
   async createConductorV2Session(sequenceVersionId:string):Promise<any>{return this.request<any>('/conductor-v2/sessions',{method:'POST',body:JSON.stringify({sequenceVersionId})});}
+  async launchConductorV2ForClassSession(classSessionId:string):Promise<any>{return this.request<any>(`/conductor-v2/sessions/for-class/${encodeURIComponent(classSessionId)}`,{method:'POST'});}
   async getConductorV2Session(id:string,display=false):Promise<any>{return this.request<any>(`/conductor-v2/sessions/${id}${display?'/display':''}`);}
   async actConductorV2Session(id:string,action:string,positionMs?:number,deltaMs?:number):Promise<any>{return this.request<any>(`/conductor-v2/sessions/${id}`,{method:'PATCH',body:JSON.stringify({action,positionMs,deltaMs})});}
+  async getStudentV2Dashboard(studentToken?: string): Promise<any> {
+    return this.request<any>('/public/student-portal/v2-dashboard', studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : undefined);
+  }
+  async updateStudentSelfProfile(payload: Record<string, any>, studentToken?: string): Promise<any> {
+    return this.request<any>(
+      '/public/student-portal/profile',
+      studentToken
+        ? { method: 'PATCH', body: JSON.stringify(payload), headers: { Authorization: `Bearer ${studentToken}` } }
+        : { method: 'PATCH', body: JSON.stringify(payload) }
+    );
+  }
+  async getDelegatedStudentDashboard(studentId: string): Promise<any> { return this.request<any>(`/students/${encodeURIComponent(studentId)}/dashboard`); }
+  async setOwnerStudentPassword(studentId: string, input: import('@yogaos/contracts').OwnerStudentPasswordInput): Promise<import('@yogaos/contracts').OwnerStudentPasswordResult> {
+    return this.request(`/students/${encodeURIComponent(studentId)}/login-access/password`, { method: 'POST', body: JSON.stringify(input) });
+  }
+
+  async getStudentLoginAccess(studentId: string): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/login-access`);
+  }
+  async startStudentActivation(studentId: string): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/activation/start`, { method: 'POST' });
+  }
+  async initiateStudentPinReset(studentId: string): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/pin-reset/initiate`, { method: 'POST' });
+  }
+  async completeStudentActivation(payload: { token: string; pinOrPassword: string }): Promise<any> {
+    return this.request<any>('/public/student-auth/activate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async studentEmailLogin(payload: { email: string; password: string; studioSlug?: string }): Promise<any> {
+    return this.request<any>('/public/student-auth/email-login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async provisionLocalTestStudentLogin(studentId: string, payload?: { email?: string }): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/local-test-login`, {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    });
+  }
+  async unifiedLogin(payload: { email: string; password: string; currentApp?: 'MANAGEMENT' | 'ACADEMY' }): Promise<any> {
+    return this.request<any>('/auth/unified-login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async selectUnifiedWorkspace(payload: { selectionToken: string; choiceId: string; currentApp?: 'MANAGEMENT' | 'ACADEMY' }): Promise<any> {
+    return this.request<any>('/auth/unified-login/select', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async exchangeAuthHandoff(payload: { handoffCode: string; expectedApp: 'MANAGEMENT' | 'ACADEMY' }): Promise<any> {
+    return this.request<any>('/auth/exchange-handoff', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async getEnrolledStudentVideoAccess(sessionId: string, studentToken?: string): Promise<OnlineClassAccess> {
+    return this.request<OnlineClassAccess>(
+      `/public/student-portal/sessions/${encodeURIComponent(sessionId)}/video-token`,
+      studentToken
+        ? { method: 'POST', headers: { Authorization: `Bearer ${studentToken}` } }
+        : { method: 'POST' }
+    );
+  }
+  async confirmStudentClassJoin(sessionId: string, studentToken: string): Promise<any> {
+    return this.request<any>(`/public/student-portal/sessions/${encodeURIComponent(sessionId)}/confirm-join`, { method: 'POST', headers: { Authorization: `Bearer ${studentToken}` } });
+  }
+  async getStudentSessionSequence(sessionId: string, studentToken?: string): Promise<any> {
+    return this.request<any>(
+      `/public/student-portal/sessions/${encodeURIComponent(sessionId)}/sequence`,
+      studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : undefined
+    );
+  }
+  async getStudentLivePresentation(sessionId: string, studentToken?: string): Promise<any> {
+    return this.request<any>(
+      `/public/student-portal/sessions/${encodeURIComponent(sessionId)}/live-presentation`,
+      studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : undefined
+    );
+  }
 
   async getElementTemplate(id: string): Promise<any> {
     return this.request<any>(`/element-templates/${id}`);
@@ -1644,166 +1630,6 @@ export class ApiClient {
     return this.request<any>(`/media/${id}`, {
       method: 'DELETE',
     });
-  }
-
-  // --------------------------------------------------------------------------
-  // Instructor Sequence Builder (P15)
-  // --------------------------------------------------------------------------
-  async getSequences(query?: SequenceListQuery): Promise<any> {
-    const params = new URLSearchParams();
-    if (query?.search) params.append('search', query.search);
-    if (query?.targetLevel) params.append('targetLevel', query.targetLevel);
-    if (query?.status) params.append('status', query.status);
-    if (query?.isStudioTemplate !== undefined) params.append('isStudioTemplate', String(query.isStudioTemplate));
-    if (query?.page) params.append('page', String(query.page));
-    if (query?.limit) params.append('limit', String(query.limit));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<any>(`/sequences${qs}`);
-  }
-
-  async getSequence(id: string): Promise<any> {
-    return this.request<any>(`/sequences/${id}`);
-  }
-
-  async createSequence(data: CreateSequenceInput): Promise<any> {
-    return this.request<any>('/sequences', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateSequence(id: string, data: UpdateSequenceInput): Promise<any> {
-    return this.request<any>(`/sequences/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async duplicateSequence(id: string): Promise<any> {
-    return this.request<any>(`/sequences/${id}/duplicate`, {
-      method: 'POST',
-    });
-  }
-
-  async publishSequence(id: string, data?: PublishSequenceInput): Promise<any> {
-    return this.request<any>(`/sequences/${id}/publish`, {
-      method: 'POST',
-      body: JSON.stringify(data ?? {}),
-    });
-  }
-
-  async archiveSequence(id: string): Promise<any> {
-    return this.request<any>(`/sequences/${id}`, {
-      method: 'DELETE',
-    });
-  }
-
-  async addSequenceStep(sequenceId: string, data: SequenceStepInput): Promise<any> {
-    return this.request<any>(`/sequences/${sequenceId}/steps`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateSequenceStep(sequenceId: string, stepId: string, data: Partial<SequenceStepInput>): Promise<any> {
-    return this.request<any>(`/sequences/${sequenceId}/steps/${stepId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async deleteSequenceStep(sequenceId: string, stepId: string): Promise<any> {
-    return this.request<any>(`/sequences/${sequenceId}/steps/${stepId}`, {
-      method: 'DELETE',
-    });
-  }
-
-  async reorderSequenceSteps(sequenceId: string, data: ReorderSequenceStepsInput): Promise<any> {
-    return this.request<any>(`/sequences/${sequenceId}/steps/reorder`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // P16: Automated Class Conductor
-  // --------------------------------------------------------------------------
-  async initConductorSession(data: InitConductorSessionInput): Promise<ConductorSessionState> {
-    return this.request<ConductorSessionState>('/conductor/sessions/init', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async getConductorSession(sessionInstanceId: string): Promise<ConductorSessionState> {
-    return this.request<ConductorSessionState>(`/conductor/sessions/${sessionInstanceId}`);
-  }
-
-  async sendConductorAction(sessionInstanceId: string, action: ConductorActionInput): Promise<ConductorSessionState> {
-    return this.request<ConductorSessionState>(`/conductor/sessions/${sessionInstanceId}/action`, {
-      method: 'POST',
-      body: JSON.stringify(action),
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // P17: Offline-First Media Manifest & Preparation
-  // --------------------------------------------------------------------------
-  async getConductorMediaManifest(sessionInstanceId: string): Promise<ConductorSessionMediaManifest> {
-    return this.request<ConductorSessionMediaManifest>(`/conductor/sessions/${sessionInstanceId}/media-manifest`);
-  }
-
-  async submitConductorPreparation(
-    sessionInstanceId: string,
-    data: PrepareConductorSessionInput
-  ): Promise<ConductorSessionState> {
-    return this.request<ConductorSessionState>(`/conductor/sessions/${sessionInstanceId}/prepare`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // P18: Recovery, Event Sync & Session History
-  // --------------------------------------------------------------------------
-  async syncConductorEvents(
-    sessionInstanceId: string,
-    data: ConductorBatchSyncInput
-  ): Promise<ConductorBatchSyncResponse> {
-    return this.request<ConductorBatchSyncResponse>(`/conductor/sessions/${sessionInstanceId}/events/sync`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async getConductorRecoveryState(sessionInstanceId: string): Promise<ConductorRecoveryResponse> {
-    return this.request<ConductorRecoveryResponse>(`/conductor/sessions/${sessionInstanceId}/recovery`);
-  }
-
-  async recoverConductorSession(
-    sessionInstanceId: string,
-    data: ConductorRecoverSessionInput
-  ): Promise<ConductorSessionState> {
-    return this.request<ConductorSessionState>(`/conductor/sessions/${sessionInstanceId}/recover`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async getConductorSessionHistory(
-    query?: ConductorSessionHistoryFilter
-  ): Promise<ConductorSessionHistoryResponse> {
-    const params = new URLSearchParams();
-    if (query?.status) params.set('status', query.status);
-    if (query?.instructorId) params.set('instructorId', query.instructorId);
-    if (query?.limit !== undefined) params.set('limit', String(query.limit));
-    if (query?.offset !== undefined) params.set('offset', String(query.offset));
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<ConductorSessionHistoryResponse>(`/conductor/history${qs}`);
-  }
-
-  async getConductorSessionEvents(sessionInstanceId: string): Promise<ConductorExecutionEventDetail[]> {
-    return this.request<ConductorExecutionEventDetail[]>(`/conductor/sessions/${sessionInstanceId}/events`);
   }
 
   async getDashboardOperations(
@@ -1878,6 +1704,261 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+  // Public Studio Website & Owner Website Builder (Phase 6 Part 1)
+  async getOwnerWebsiteState(): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website');
+  }
+
+  async getOwnerWebsitePreview(): Promise<PublicStudioWebsitePayload> {
+    return this.request<PublicStudioWebsitePayload>('/website/preview');
+  }
+
+  async saveWebsiteDraft(config: StudioWebsiteConfig): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website/draft', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
+  }
+
+  async publishWebsite(): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website/publish', {
+      method: 'POST',
+    });
+  }
+
+  async restoreWebsiteDraft(): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website/restore-draft', {
+      method: 'POST',
+    });
+  }
+
+  async getLatestPublishedWebsite(): Promise<PublicStudioWebsitePayload> {
+    return this.request<PublicStudioWebsitePayload>('/public/website');
+  }
+
+  async getPublicWebsite(slug: string): Promise<PublicStudioWebsitePayload> {
+    return this.request<PublicStudioWebsitePayload>(`/public/website/${encodeURIComponent(slug)}`);
+  }
+
+  async getPublicWebsiteBatch(
+    slug: string,
+    batchId: string
+  ): Promise<{
+    studio: { id: string; name: string; slug: string; currency: string; timezone: string };
+    batch: PublicWebsiteBatchSummary;
+  }> {
+    return this.request(
+      `/public/website/${encodeURIComponent(slug)}/batches/${encodeURIComponent(batchId)}`
+    );
+  }
+
+  async submitPublicWebsiteInquiry(
+    slug: string,
+    payload: PublicWebsiteInquiryRequest
+  ): Promise<{ id: string; receivedAt: string; message: string }> {
+    return this.request(`/public/website/${encodeURIComponent(slug)}/inquiries`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Public Batch Registration, Checkout, Receipts & Owner Review (Phase 6 Part 2)
+  async registerForPublicBatch(
+    slug: string,
+    batchId: string,
+    payload: CreatePublicRegistrationRequest
+  ): Promise<PublicRegistrationResponse> {
+    return this.request<PublicRegistrationResponse>(
+      `/public/website/${encodeURIComponent(slug)}/batches/${encodeURIComponent(batchId)}/register`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  async getPublicRegistrationStatus(
+    slug: string,
+    reference: string
+  ): Promise<PublicRegistrationResponse> {
+    return this.request<PublicRegistrationResponse>(
+      `/public/website/${encodeURIComponent(slug)}/registrations/${encodeURIComponent(reference)}`
+    );
+  }
+
+  async getPublicRegistrationReceipt(
+    slug: string,
+    reference: string
+  ): Promise<PublicReceiptResponse> {
+    return this.request<PublicReceiptResponse>(
+      `/public/website/${encodeURIComponent(slug)}/registrations/${encodeURIComponent(reference)}/receipt`
+    );
+  }
+
+  async submitSandboxCheckout(
+    slug: string,
+    reference: string,
+    payload: SandboxPaymentActionRequest
+  ): Promise<PublicRegistrationResponse> {
+    return this.request<PublicRegistrationResponse>(
+      `/public/website/${encodeURIComponent(slug)}/registrations/${encodeURIComponent(reference)}/sandbox-checkout`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  async listOwnerWebsiteRegistrations(): Promise<OwnerRegistrationSummary[]> {
+    return this.request<OwnerRegistrationSummary[]>('/website/registrations');
+  }
+
+  async reviewOwnerWebsiteRegistration(
+    id: string,
+    payload: OwnerReviewRegistrationRequest
+  ): Promise<any> {
+    return this.request(`/website/registrations/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async refundOwnerWebsiteRegistration(
+    id: string,
+    payload: OwnerRefundRegistrationRequest
+  ): Promise<any> {
+    return this.request(`/website/registrations/${encodeURIComponent(id)}/refund`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Phase 7: Student Experience & Engagement
+  async getEngagementSettings(): Promise<EngagementSettings> {
+    return this.request<EngagementSettings>('/engagement/settings');
+  }
+
+  async updateEngagementSettings(payload: Partial<EngagementSettings>): Promise<EngagementSettings> {
+    return this.request<EngagementSettings>('/engagement/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async listStaffRecordings(sessionInstanceId?: string): Promise<ClassRecordingView[]> {
+    const qs = sessionInstanceId ? `?sessionInstanceId=${encodeURIComponent(sessionInstanceId)}` : '';
+    return this.request<ClassRecordingView[]>(`/engagement/recordings${qs}`);
+  }
+
+  async createClassRecording(payload: CreateClassRecordingRequest): Promise<ClassRecordingView> {
+    return this.request<ClassRecordingView>('/engagement/recordings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async updateClassRecording(
+    id: string,
+    payload: UpdateClassRecordingRequest
+  ): Promise<ClassRecordingView> {
+    return this.request<ClassRecordingView>(`/engagement/recordings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteClassRecording(id: string): Promise<{ deleted: boolean }> {
+    return this.request<{ deleted: boolean }>(`/engagement/recordings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async updateBranchLocationSettings(
+    branchId: string,
+    payload: UpdateBranchLocationSettingsRequest
+  ): Promise<any> {
+    return this.request(`/engagement/branches/${encodeURIComponent(branchId)}/location`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async listLocationExceptions(): Promise<LocationExceptionView[]> {
+    return this.request<LocationExceptionView[]>('/engagement/location-exceptions');
+  }
+
+  async resolveLocationException(
+    id: string,
+    payload: ResolveLocationExceptionRequest
+  ): Promise<any> {
+    return this.request(`/engagement/location-exceptions/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getStaffStudentEngagement(studentId: string): Promise<StudentEngagementBundle> {
+    return this.request<StudentEngagementBundle>(`/engagement/students/${encodeURIComponent(studentId)}`);
+  }
+
+  async getStudentEngagementBundle(studentToken: string): Promise<StudentEngagementBundle> {
+    return this.request<StudentEngagementBundle>('/public/student-portal/engagement', {
+      headers: { Authorization: `Bearer ${studentToken}` },
+    });
+  }
+
+  async createStudentPracticeLog(
+    studentToken: string,
+    payload: CreatePracticeLogRequest
+  ): Promise<any> {
+    return this.request('/public/student-portal/engagement/practice-logs', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async performStudentLocationCheckIn(
+    studentToken: string,
+    sessionId: string,
+    payload: LocationCheckInRequest
+  ): Promise<LocationCheckInResult> {
+    return this.request<LocationCheckInResult>(
+      `/public/student-portal/engagement/sessions/${encodeURIComponent(sessionId)}/location-check-in`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${studentToken}` },
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  // Phase 9: Unified Studio Finance & Revenue Management
+  async getFinanceDashboard(query?: FinanceQuery): Promise<FinanceDashboardResponse> {
+    const params = new URLSearchParams();
+    if (query?.dateFrom) params.append('dateFrom', query.dateFrom);
+    if (query?.dateTo) params.append('dateTo', query.dateTo);
+    if (query?.branchId) params.append('branchId', query.branchId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<FinanceDashboardResponse>(`/finance/dashboard${qs}`);
+  }
+
+  async recordOfflineFinancePayment(payload: RecordOfflinePaymentRequest): Promise<any> {
+    return this.request('/finance/offline-payments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Phase 10: Owner Reports & Operational Alerts
+  async getReportsOverview(query?: ReportsQuery): Promise<ReportsOverviewResponse> {
+    const params = new URLSearchParams();
+    if (query?.dateFrom) params.append('dateFrom', query.dateFrom);
+    if (query?.dateTo) params.append('dateTo', query.dateTo);
+    if (query?.branchId) params.append('branchId', query.branchId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<ReportsOverviewResponse>(`/reports/overview${qs}`);
   }
 }
 

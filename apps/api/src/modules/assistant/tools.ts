@@ -204,8 +204,8 @@ export const TOOLS: ToolDef<any>[] = [
         memberSince: s.createdAt.toISOString().slice(0, 10),
         plans: plans.map((p) => ({ plan: p.planNameSnapshot, status: p.status, from: p.startDate.toISOString().slice(0, 10), till: p.expiryDate.toISOString().slice(0, 10), creditsLeft: p.remainingCredits ?? undefined })),
         classesAttended: attended,
-        upcomingBookings: upcoming.map((b) => ({ bookingId: b.id, class: b.session.classType.name, when: fmtTime(b.session.startTimestamp, tz) })),
-        recentClasses: recent.map((b) => ({ class: b.session.classType.name, when: fmtTime(b.session.startTimestamp, tz), status: b.status })),
+        upcomingBookings: upcoming.map((b) => ({ bookingId: b.id, class: (b.session.classType?.name ?? 'Yoga Class'), when: fmtTime(b.session.startTimestamp, tz) })),
+        recentClasses: recent.map((b) => ({ class: (b.session.classType?.name ?? 'Yoga Class'), when: fmtTime(b.session.startTimestamp, tz), status: b.status })),
         ...(unpaid ? { unpaidInvoices: unpaid.map((i) => ({ invoice: i.invoiceNumber, due: money(i.balanceDue), dueDate: i.dueDate?.toISOString().slice(0, 10) })) } : {}),
       };
     },
@@ -259,7 +259,7 @@ export const TOOLS: ToolDef<any>[] = [
         count: sessions.length,
         classes: sessions.map((s) => ({
           id: s.id,
-          class: s.classType.name,
+          class: (s.classType?.name ?? 'Yoga Class'),
           when: fmtTime(s.startTimestamp, tz),
           teacher: s.instructor.fullName,
           branch: s.branch.name,
@@ -293,7 +293,7 @@ export const TOOLS: ToolDef<any>[] = [
       });
       if (!s) return { status: 'not_found', message: 'Class not found (or not visible to this user).' };
       return {
-        class: s.classType.name,
+        class: (s.classType?.name ?? 'Yoga Class'),
         when: fmtTime(s.startTimestamp, ctx.org.timezone),
         teacher: s.instructor.fullName,
         capacity: s.capacity,

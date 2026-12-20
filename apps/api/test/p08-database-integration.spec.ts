@@ -2,24 +2,21 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prisma, UserRole, MemberStatus } from '@yogaos/database';
 import { OrganizationsService } from '../src/modules/organizations/organizations.service.js';
 import { BranchesService } from '../src/modules/branches/branches.service.js';
-import { RoomsService } from '../src/modules/rooms/rooms.service.js';
 import { StudentsService } from '../src/modules/students/students.service.js';
 import { LeadsService } from '../src/modules/leads/leads.service.js';
 import { CryptoService } from '../src/common/services/crypto.service.js';
 import { AuditService } from '../src/common/services/audit.service.js';
 import {
-  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 
-describe('P08 Real Database Integration Tests (Studio, Branch, Room, Student & Leads)', () => {
+describe('P08 Real Database Integration Tests (Studio, Branch, Student & Leads)', () => {
   let cryptoService: CryptoService;
   let auditService: AuditService;
   let orgsService: OrganizationsService;
   let branchesService: BranchesService;
-  let roomsService: RoomsService;
   let studentsService: StudentsService;
   let leadsService: LeadsService;
 
@@ -40,7 +37,6 @@ describe('P08 Real Database Integration Tests (Studio, Branch, Room, Student & L
     auditService = new AuditService();
     orgsService = new OrganizationsService(auditService);
     branchesService = new BranchesService(auditService);
-    roomsService = new RoomsService(auditService);
     studentsService = new StudentsService(cryptoService, auditService);
     leadsService = new LeadsService(auditService);
 
@@ -194,71 +190,6 @@ describe('P08 Real Database Integration Tests (Studio, Branch, Room, Student & L
       await expect(branchesService.getBranch(tenantA, branchB1)).rejects.toThrow(
         NotFoundException
       );
-    });
-  });
-
-  describe('2. Room Management & Capacity Invariants', () => {
-    it('should create room with valid capacity linked to a branch', async () => {
-      const room = await roomsService.createRoom(
-        tenantA,
-        {
-          branchId: branchA1,
-          name: 'Surya Shala (Main Studio)',
-          description: 'Spacious hall with prop wall',
-          maxMatCapacity: 30,
-        },
-        userA
-      );
-
-      expect(room.id).toBeDefined();
-      expect(room.name).toBe('Surya Shala (Main Studio)');
-      expect(room.maxMatCapacity).toBe(30);
-      expect(room.tenantId).toBe(tenantA);
-
-      // Verify in PostgreSQL
-      const dbRoom = await prisma.room.findUnique({ where: { id: room.id } });
-      expect(dbRoom?.maxMatCapacity).toBe(30);
-    });
-
-    it('should reject room creation with capacity less than 1 (Capacity Validation)', async () => {
-      await expect(
-        roomsService.createRoom(
-          tenantA,
-          {
-            branchId: branchA1,
-            name: 'Zero Room',
-            maxMatCapacity: 0,
-          },
-          userA
-        )
-      ).rejects.toThrow(BadRequestException);
-
-      await expect(
-        roomsService.createRoom(
-          tenantA,
-          {
-            branchId: branchA1,
-            name: 'Negative Room',
-            maxMatCapacity: -5,
-          },
-          userA
-        )
-      ).rejects.toThrow(BadRequestException);
-    });
-
-    it('should BLOCK creating a room referencing a branch belonging to another tenant (Cross-Tenant Association Prevention)', async () => {
-      // Tenant A attempts to create a room inside Tenant B's branch branchB1
-      await expect(
-        roomsService.createRoom(
-          tenantA,
-          {
-            branchId: branchB1, // Belongs to Tenant B!
-            name: 'Infiltrated Room',
-            maxMatCapacity: 20,
-          },
-          userA
-        )
-      ).rejects.toThrow(ForbiddenException);
     });
   });
 

@@ -442,7 +442,7 @@ export default function TeachersDirectoryPage() {
                               href={`/classes/batches/${b.id}`}
                               className="rounded bg-white border border-stone-200 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:border-emerald-400 dark:bg-stone-900 dark:border-stone-700 dark:text-emerald-400"
                             >
-                              {b.name} ({b.startTime})
+                              {b.name}{b.startTime ? ` (${b.startTime})` : ''}
                             </Link>
                           ))}
                         </div>
@@ -462,13 +462,25 @@ export default function TeachersDirectoryPage() {
                       </Button>
                       <Button
                         size="sm"
-                        variant="primary"
+                        variant="outline"
                         className="flex-1"
                         disabled={batches.length === 0}
                         onClick={() => openAssignBatch(t)}
                       >
                         Assign to Batch
                       </Button>
+                      {activeRole === 'OWNER' && (
+                        <Link
+                          href={`/instructor?instructorId=${encodeURIComponent(t.id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full"
+                        >
+                          <Button size="sm" variant="primary" className="w-full">
+                            Open Dashboard
+                          </Button>
+                        </Link>
+                      )}
                     </div>
                   )}
                 </CardContent>
@@ -635,7 +647,7 @@ export default function TeachersDirectoryPage() {
                     <option value="">None (Assign later)</option>
                     {batches.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.name} ({b.startTime})
+                        {b.name}{b.startTime ? ` (${b.startTime})` : ''}
                       </option>
                     ))}
                   </select>
@@ -745,7 +757,7 @@ export default function TeachersDirectoryPage() {
                 >
                   {batches.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name} — {b.branchName} ({b.startTime}) [Current: {b.instructorName}]
+                      {b.name} — {b.branchName}{b.startTime ? ` (${b.startTime})` : ''} [Current: {b.instructorName || 'Unassigned'}]
                     </option>
                   ))}
                 </select>

@@ -9,8 +9,6 @@ import {
   PaymentMode,
   PaymentStatus,
   InvoiceStatus,
-  MembershipStatus,
-  type MembershipPlan,
   type TaxInvoice,
 } from '@yogaos/database';
 import {
@@ -18,10 +16,8 @@ import {
   PaymentTransactionDetails,
   PaymentListQuery,
 } from '@yogaos/contracts';
-import {ownedPlanWhere} from '../student-plans/purchase-policy.js';
 import { NumberingService } from './numbering.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
-import { autoEnrollMembershipInBatchSessions } from '../student-plans/course-enrollment.helper.js';
 import {
   BranchScopeContext,
   assertBranchAllowed,
@@ -106,10 +102,6 @@ export class PaymentsService {
 
     if(data.branchId&&!await prisma.branch.findFirst({where:{id:data.branchId,tenantId,deletedAt:null}}))throw new BadRequestException('Invalid payment branch');
     if(data.branchId&&invoice?.branchId&&data.branchId!==invoice.branchId)throw new BadRequestException('Payment branch must match invoice');
-    if(data.studentMembershipId&&invoice?.membershipPlanId&&!invoice.studentMembershipId)throw new BadRequestException('New plan activation must use the invoice membership');
-    if(data.studentMembershipId&&invoice?.studentMembershipId&&data.studentMembershipId!==invoice.studentMembershipId)throw new BadRequestException('Membership does not match invoice');
-    const membershipId=data.studentMembershipId||invoice?.studentMembershipId;
-    if(membershipId&&!await prisma.studentMembership.findFirst({where:{id:membershipId,tenantId,studentId:student.id,deletedAt:null}}))throw new BadRequestException('Membership does not belong to student');
     const branchId = data.branchId || invoice?.branchId || student.homeBranchId || null;
     assertBranchAllowed(branchId, branchScope);
     const now = new Date();
@@ -119,7 +111,6 @@ export class PaymentsService {
       if(invoice){invoice=await tx.taxInvoice.findFirst({where:{id:invoice.id,tenantId,studentId:student.id}});if(!invoice||!['ISSUED','PARTIALLY_PAID'].includes(invoice.status)||data.amount>Number(invoice.balanceDue)+0.001)throw new BadRequestException('Invoice balance or status changed. Refresh and retry.');}
       if(invoice?.razorpayKeyId && (!verifiedRazorpay || verifiedRazorpay.orderId!==invoice.razorpayOrderId || Math.round(data.amount*100)!==invoice.razorpayAmountMinor))throw new BadRequestException("Invoice is reserved for Razorpay reconciliation");
       if(verifiedRazorpay && (!invoice?.razorpayOrderId || verifiedRazorpay.orderId!==invoice.razorpayOrderId))throw new BadRequestException("Verified gateway order mismatch");
-      if(invoice?.membershipPlanId&&!invoice.studentMembershipId&&await tx.studentMembership.findFirst({where:{tenantId,studentId:student.id,membershipPlanId:invoice.membershipPlanId,...ownedPlanWhere(now)}}))throw new BadRequestException('Package already owned; duplicate invoice requires finance reconciliation.');
       const receiptNumber = await this.numberingService.getNextReceiptNumber(tx, tenantId, now);
 
       const payment = await tx.paymentTransaction.create({
@@ -128,7 +119,6 @@ export class PaymentsService {
           branchId,
           invoiceId: invoice?.id || null,
           studentId: student.id,
-          studentMembershipId: data.studentMembershipId || invoice?.studentMembershipId || null,
           receiptNumber,
           amount: data.amount,
           currency: 'INR',
@@ -150,100 +140,10 @@ export class PaymentsService {
         },
       });
 
-      let resolvedMembershipId: string | null =
-        data.studentMembershipId || invoice?.studentMembershipId || null;
-
       if (invoice) {
         const newPaid = Number(invoice.amountPaid) + data.amount;
         const newBalance = Math.max(0, Number(invoice.totalAmount) - newPaid);
         const newStatus = newBalance <= 0.001 ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID;
-
-        // Auto-activate StudentMembership & load Credits Wallet when a Plan Challan/Invoice is fully paid
-        if (
-          newStatus === InvoiceStatus.PAID &&
-          invoice.membershipPlanId &&
-          !resolvedMembershipId
-        ) {
-          const savedTerms = invoice.membershipTermsSnapshot as Pick<MembershipPlan,
-            'name' | 'planType' | 'validityDays' | 'batchId' | 'autoEnrollClasses' |
-            'isMultiBranchValid' | 'homeBranchId' | 'creditCount' | 'attendanceMode'> & { price: string } | null;
-          const currentPlan = savedTerms ? null : await tx.membershipPlan.findFirst({
-            where: {
-              id: invoice.membershipPlanId,
-              tenantId,
-            },
-          });
-          const plan = savedTerms ?? currentPlan;
-
-          if(!plan)throw new BadRequestException('Linked membership plan is missing. Contact finance before collecting payment.');
-          if (plan) {
-            const expiryDate = new Date(now.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
-            const totalCredits =
-              plan.planType === 'TIME_UNLIMITED' || plan.planType === 'COURSE_PACKAGE'
-                ? null
-                : plan.planType === 'SINGLE_DROP_IN'
-                ? plan.creditCount || 1
-                : plan.creditCount;
-            const autoEnrollSnapshot = Boolean(plan.batchId && plan.autoEnrollClasses);
-
-            const createdMembership = await tx.studentMembership.create({
-              data: {
-                tenantId,
-                studentId: student.id,
-                membershipPlanId: invoice.membershipPlanId,
-                homeBranchId: plan.homeBranchId ?? student.homeBranchId ?? null,
-                batchIdSnapshot: plan.batchId ?? null,
-                attendanceModeSnapshot: plan.attendanceMode ?? null,
-                autoEnrollSnapshot,
-                planNameSnapshot: plan.name,
-                planTypeSnapshot: plan.planType,
-                priceSnapshot: savedTerms?.price ?? invoice.subtotal,
-                isMultiBranchSnapshot: plan.isMultiBranchValid,
-                status: MembershipStatus.ACTIVE,
-                startDate: now,
-                expiryDate,
-                totalCredits,
-                remainingCredits: totalCredits,
-                freezesUsed: 0,
-                totalFrozenDays: 0,
-                notes: `Activated via receipt ${receiptNumber}`,
-              },
-            });
-
-            if (totalCredits !== null && totalCredits > 0) {
-              await tx.membershipCreditLedger.create({
-                data: {
-                  tenantId,
-                  studentMembershipId: createdMembership.id,
-                  studentId: student.id,
-                  entryType: 'INITIAL_ALLOCATION',
-                  creditsDelta: totalCredits,
-                  balanceAfter: totalCredits,
-                  reason: `Plan purchased (${plan.name}) • Receipt ${receiptNumber}`,
-                  performedByUserId: userId || null,
-                },
-              });
-            }
-
-            if (createdMembership.batchIdSnapshot && autoEnrollSnapshot) {
-              await autoEnrollMembershipInBatchSessions(tx, {
-                tenantId,
-                studentId: student.id,
-                membershipId: createdMembership.id,
-                batchId: createdMembership.batchIdSnapshot,
-                startDate: now,
-                expiryDate,
-                planName: plan.name,
-              });
-            }
-
-            resolvedMembershipId = createdMembership.id;
-            await tx.paymentTransaction.update({
-              where: { id: payment.id },
-              data: { studentMembershipId: createdMembership.id },
-            });
-          }
-        }
 
         await tx.taxInvoice.update({
           where: { id: invoice.id },
@@ -251,9 +151,6 @@ export class PaymentsService {
             amountPaid: newPaid,
             balanceDue: newBalance,
             status: newStatus,
-            ...(resolvedMembershipId && !invoice.studentMembershipId
-              ? { studentMembershipId: resolvedMembershipId }
-              : {}),
           },
         });
       }

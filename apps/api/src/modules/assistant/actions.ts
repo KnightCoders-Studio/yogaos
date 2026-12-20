@@ -229,7 +229,7 @@ export const ACTIONS: ActionDef<any>[] = [
       const seatsLeft = session.capacity - session._count.bookings;
       const lines: Line[] = [
         { label: 'Student', value: `${st.fullName} (${st.mobilePhone})` },
-        { label: 'Class', value: session.classType.name },
+        { label: 'Class', value: (session.classType?.name ?? 'Yoga Class') },
         { label: 'When', value: fmtTime(session.startTimestamp, ctx.org.timezone) },
         { label: 'Teacher', value: session.instructor.fullName },
         { label: 'Branch', value: session.branch.name },
@@ -240,13 +240,13 @@ export const ACTIONS: ActionDef<any>[] = [
         title: 'Book class',
         summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
         lines,
-        params: { sessionInstanceId: session.id, studentId: st.id, studentName: st.fullName, className: session.classType.name },
+        params: { sessionInstanceId: session.id, studentId: st.id, studentName: st.fullName, className: (session.classType?.name ?? 'Yoga Class') },
         route: `/bookings`,
       };
     },
     execute: async (ctx, p, deps) => {
       await deps.bookings.createBooking(ctx.tenantId, { sessionInstanceId: p.sessionInstanceId, studentId: p.studentId, source: 'FRONT_DESK', notes: 'Booked via Leo' }, ctx.user.id, undefined, ctx.branchScope);
-      return { message: `${p.studentName} is booked into ${p.className}.`, route: '/bookings' };
+      return { message: `${p.studentName} is booked into ${p.className}.`, route: '/classes/schedule' };
     },
   },
   {
@@ -272,7 +272,7 @@ export const ACTIONS: ActionDef<any>[] = [
       if (b.status !== 'BOOKED') return { status: 'needs_details', message: `This booking is already ${b.status.toLowerCase()}.` };
       const lines: Line[] = [
         { label: 'Student', value: b.student.fullName },
-        { label: 'Class', value: b.session.classType.name },
+        { label: 'Class', value: (b.session.classType?.name ?? 'Yoga Class') },
         { label: 'When', value: fmtTime(b.session.startTimestamp, ctx.org.timezone) },
         ...(i.reason ? [{ label: 'Reason', value: i.reason }] : []),
       ];
@@ -281,14 +281,14 @@ export const ACTIONS: ActionDef<any>[] = [
         title: 'Cancel booking',
         summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
         lines,
-        params: { bookingId: b.id, reason: i.reason ?? null, studentName: b.student.fullName, className: b.session.classType.name },
-        route: '/bookings',
+        params: { bookingId: b.id, reason: i.reason ?? null, studentName: b.student.fullName, className: (b.session.classType?.name ?? 'Yoga Class') },
+        route: '/classes/schedule',
         danger: true,
       };
     },
     execute: async (ctx, p, deps) => {
       await deps.bookings.cancelBooking(ctx.tenantId, p.bookingId, { cancellationReason: p.reason ?? 'Cancelled via Leo' }, ctx.user.id, ctx.branchScope);
-      return { message: `Booking for ${p.studentName} in ${p.className} is cancelled.`, route: '/bookings' };
+      return { message: `Booking for ${p.studentName} in ${p.className} is cancelled.`, route: '/classes/schedule' };
     },
   },
 ];

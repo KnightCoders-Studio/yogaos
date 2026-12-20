@@ -240,7 +240,6 @@ export default function InvoiceDetailPage() {
       </div>
 
       {invoice.gatewayReserved && invoice.balanceDue > 0 && <p className="mb-4 rounded-lg bg-amber-50 p-4 text-sm text-amber-950">Online payment verification is pending. Check the gateway before collecting more money.</p>}
-      {invoice.membershipPlanId && invoice.status === 'PAID' && invoice.studentMembershipId && <p role="status" className="mb-4 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-950">Paid in full · Membership linked. <Link className="underline" href={`/students/${invoice.studentId}`}>View student</Link></p>}
       {invoice.admission && <div className="mb-4 rounded-lg border p-4 text-sm">
         <p>{invoice.admission.status === 'CONFIRMED' ? 'Enrollment confirmed.' : invoice.status === 'PAID' && invoice.admission.status === 'APPROVED' ? 'Fees received. Confirm enrollment to give the student course access.' : 'Course admission · ' + invoice.admission.status.replaceAll('_', ' ')}</p>
         {access.admissions && <Link className="mt-2 inline-block font-semibold underline" href={`${invoice.admission.kind === 'YTTC' && access.academics ? '/yttc' : '/admissions'}#application-${invoice.admission.id}`}>Review admission →</Link>}

@@ -18,7 +18,6 @@ import {
   CreditNoteDetails,
 } from '@yogaos/contracts';
 import { NumberingService } from './numbering.service.js';
-import { CreditLedgerService } from '../student-plans/credit-ledger.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import {
   BranchScopeContext,
@@ -31,7 +30,6 @@ import {
 export class RefundsService {
   constructor(
     private readonly numberingService: NumberingService,
-    private readonly creditLedgerService: CreditLedgerService,
     private readonly audit: AuditService
   ) {}
 
@@ -156,20 +154,6 @@ export class RefundsService {
         });
       }
 
-      // Restore membership credit if requested and linked
-      let creditRestored = false;
-      if (data.restoreMembershipCredit && payment.studentMembershipId) {
-        await this.creditLedgerService.refundCredit(
-          tx,
-          tenantId,
-          payment.studentMembershipId,
-          null,
-          userId,
-          `Monetary refund credit adjustment: ${data.reason}`
-        );
-        creditRestored = true;
-      }
-
       // Create Refund Record
       const refundRecord = await tx.refundRecord.create({
         data: {
@@ -185,7 +169,7 @@ export class RefundsService {
           refundMode,
           utrReference: data.utrReference || null,
           idempotencyKey: data.idempotencyKey || null,
-          creditRestored,
+          creditRestored: false,
           creditNoteId,
           processedByUserId: userId,
         },

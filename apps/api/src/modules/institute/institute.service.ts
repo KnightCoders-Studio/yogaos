@@ -202,43 +202,29 @@ export class InstituteService {
     const tenantId=this.context(user,'products');
     const products=await prisma.instituteProduct.findMany({where:{tenantId},orderBy:{createdAt:'desc'}});
     const ids=products.map(product=>product.id);
-    const salesVisible=Boolean(user.effectivePermissions?.includes('billing:record_payment')||user.effectivePermissions?.includes('billing:view_financials'));
-    const [movements,sales,buyers]=await Promise.all([
-      prisma.instituteStockMovement.groupBy({by:['productId','kind'],where:{tenantId,productId:{in:ids}},_sum:{quantity:true},_max:{createdAt:true}}),
-      salesVisible?prisma.instituteStoreOrder.groupBy({by:['productId'],where:{tenantId,productId:{in:ids}},_count:{id:true},_sum:{quantity:true,totalMinor:true}}):Promise.resolve([]),
-      salesVisible?prisma.instituteStoreOrder.findMany({where:{tenantId,productId:{in:ids},studentId:{not:null}},select:{productId:true,studentId:true},distinct:['productId','studentId']}):Promise.resolve([]),
-    ]);
+    const movements=await prisma.instituteStockMovement.groupBy({by:['productId','kind'],where:{tenantId,productId:{in:ids}},_sum:{quantity:true},_max:{createdAt:true}});
     const balance=new Map<string,number>();
     const lastMovement=new Map<string,Date>();
     for(const movement of movements){balance.set(movement.productId,(balance.get(movement.productId)??0)+(movement.kind==='IN'?1:-1)*(movement._sum.quantity??0));const at=movement._max.createdAt;if(at&&at>(lastMovement.get(movement.productId)??new Date(0)))lastMovement.set(movement.productId,at);}
-    const salesByProduct=new Map(sales.map(sale=>[sale.productId,sale]));
-    const buyersByProduct=new Map<string,number>();for(const buyer of buyers)buyersByProduct.set(buyer.productId,(buyersByProduct.get(buyer.productId)??0)+1);
     return products.map(product=>({
       id:product.id,sku:product.sku,name:product.name,category:product.category,
       priceMinor:product.priceMinor,reorderLevel:product.reorderLevel,status:product.status,
       onHand:balance.get(product.id)??0,
       lowStock:product.status==='ACTIVE'&&(balance.get(product.id)??0)<=product.reorderLevel,
       lastMovementAt:lastMovement.get(product.id)?.toISOString()??null,
-      soldUnits:salesVisible?(salesByProduct.get(product.id)?._sum.quantity??0):null,
-      ordersCount:salesVisible?(salesByProduct.get(product.id)?._count.id??0):null,
-      buyersCount:salesVisible?(buyersByProduct.get(product.id)??0):null,
-      revenueMinor:salesVisible?(salesByProduct.get(product.id)?._sum.totalMinor??0):null,
     }));
   }
   async inventoryProduct(user:AuthenticatedUser,id:string){
     const tenantId=this.context(user,'products');
     const product=await prisma.instituteProduct.findFirst({where:{tenantId,id}});
     if(!product)throw new NotFoundException('Product not found');
-    const salesVisible=Boolean(user.effectivePermissions?.includes('billing:record_payment')||user.effectivePermissions?.includes('billing:view_financials'));
-    const [movements,sales,movementCount,saleCount]=await Promise.all([
+    const [movements,movementCount]=await Promise.all([
       prisma.instituteStockMovement.findMany({where:{tenantId,productId:id},orderBy:{createdAt:'desc'},take:200}),
-      salesVisible?prisma.instituteStoreOrder.findMany({where:{tenantId,productId:id},orderBy:{createdAt:'desc'},take:100,include:{rel_studentId:{select:{fullName:true}}}}):Promise.resolve([]),
       prisma.instituteStockMovement.count({where:{tenantId,productId:id}}),
-      salesVisible?prisma.instituteStoreOrder.count({where:{tenantId,productId:id}}):Promise.resolve(0),
     ]);
     const totals=await prisma.instituteStockMovement.groupBy({by:['kind'],where:{tenantId,productId:id},_sum:{quantity:true}});
     const onHand=totals.reduce((n,row)=>n+(row.kind==='IN'?1:-1)*(row._sum.quantity??0),0);
-    return {product,onHand,movements,movementCount,sales:sales.map(sale=>({...sale,customerName:sale.rel_studentId?.fullName??'Walk-in customer'})),saleCount,salesVisible};
+    return {product,onHand,movements,movementCount};
   }
   async inventoryBulk(user:AuthenticatedUser,raw:unknown){
     const tenantId=this.context(user,'products');
@@ -318,7 +304,7 @@ export class InstituteService {
     await prisma.auditLog.create({data:{tenantId,userId:user.id,action:'YTTC_PROGRESS_SYNC',resourceType:'InstituteEnrollment',resourceId:id}});
     return {id:updated.id,trainingMinutes:updated.trainingMinutes,attendancePercent:updated.attendancePercent};
   }
-  async list(user:AuthenticatedUser,key:string,page:number){const tenantId=this.context(user,key);if(key==='orders'){const orders=await prisma.instituteStoreOrder.findMany({where:{tenantId},orderBy:{createdAt:'desc'},skip:(page-1)*100,take:100,include:{rel_studentId:{select:{fullName:true}}}});return orders.map(order=>({...order,customerName:order.rel_studentId?.fullName??'Walk-in customer'}));}return table(prisma,key).findMany({where:{tenantId},orderBy:{createdAt:'desc'},skip:(page-1)*100,take:100});}
+  async list(user:AuthenticatedUser,key:string,page:number){const tenantId=this.context(user,key);return table(prisma,key).findMany({where:{tenantId},orderBy:{createdAt:'desc'},skip:(page-1)*100,take:100});}
   async options(user:AuthenticatedUser,key:string,fieldKey:string){
     const tenantId=this.context(user,key);const field=getSpec(key).fields.find(f=>f.key===fieldKey&&f.ref);if(!field?.ref)throw new NotFoundException('Unknown reference');
     const ext=external[field.ref];if(field.ref==='invoices'){if(!user.effectivePermissions?.includes('billing:record_payment')&&!user.effectivePermissions?.includes('billing:view_financials'))return [];const rows=await prisma.taxInvoice.findMany({where:{tenantId,status:{notIn:['VOID','CREDITED']},...(key==='programBookings'?{membershipPlanId:null,studentMembershipId:null,academyCourseApplicationId:null,lineItems:{some:{metadata:{path:['kind'],equals:'INSTITUTE_PROGRAM'}}}}:key==='enrollments'?{membershipPlanId:null,studentMembershipId:null,academyCourseApplicationId:null,lineItems:{some:{metadata:{path:['kind'],equals:'INSTITUTE_TRAINING'}}}}:{})},select:{id:true,invoiceNumber:true,customerName:true},orderBy:{createdAt:'desc'},take:1000});return rows.map(r=>({id:r.id,label:`${r.invoiceNumber} — ${r.customerName}`}));}if(field.ref==='products'){const products=await prisma.instituteProduct.findMany({where:{tenantId,...(key==='orders'?{status:'ACTIVE'}:{})},select:{id:true,name:true,sku:true},orderBy:{name:'asc'},take:1000});const balances=await prisma.instituteStockMovement.groupBy({by:['productId','kind'],where:{tenantId,productId:{in:products.map(p=>p.id)}},_sum:{quantity:true}});const stock=new Map<string,number>();for(const row of balances)stock.set(row.productId,(stock.get(row.productId)??0)+(row.kind==='IN'?1:-1)*(row._sum.quantity??0));return products.map(p=>({id:p.id,label:`${p.name} · ${p.sku} · ${stock.get(p.id)??0} in stock`}));}if(ext)return (prisma as any)[ext.model].findMany({where:{tenantId,...ext.filter},select:{id:true,[ext.label]:true},orderBy:{[ext.label]:'asc'},take:1000}).then((rows:any[])=>rows.map(r=>({id:r.id,label:r[ext.label]})));
@@ -424,15 +410,10 @@ export class InstituteService {
       if((!previous||previous.status==='CANCELLED')&&p.feeMinor>0){const inv=data.invoiceId?await this.byId(db,tenantId,'invoices',data.invoiceId):null;if(!inv||inv.status!=='PAID'||inv.currency!=='INR'||Number(inv.balanceDue)!==0||Math.round(Number(inv.amountPaid)*100)<p.feeMinor||inv.membershipPlanId||inv.studentMembershipId)bad('Paid event requires a verified invoice. Contact the institute to confirm booking');}
       if(await table(db,'programBookings').count({where:{tenantId,programId:p.id,status:{not:'CANCELLED'},...(previous?{id:{not:previous.id}}:{})}})>=p.capacity)bad('Program is full');
     }
-    if(key==='stock'||key==='orders'){
+    if(key==='stock'){
       const p=await this.byId(db,tenantId,'products',data.productId);
-      if(key==='orders'&&p.status!=='ACTIVE')bad('Product inactive');
       const balance=await this.stockBalance(db,tenantId,p.id);
-      if((key==='orders'||data.kind==='OUT')&&balance<data.quantity)bad('Insufficient inventory');
-      if(key==='orders'){
-        const total=p.priceMinor*data.quantity;if(total>2147483647)bad('Order total exceeds supported range');
-        Object.assign(data,{unitPriceMinor:p.priceMinor,totalMinor:total});
-      }
+      if(data.kind==='OUT'&&balance<data.quantity)bad('Insufficient inventory');
     }
   }
   private async stockBalance(db:any,tenantId:string,productId:string){const rows=await table(db,'stock').groupBy({by:['kind'],where:{tenantId,productId},_sum:{quantity:true}});return rows.reduce((n:number,r:any)=>n+(r.kind==='IN'?1:-1)*(r._sum.quantity??0),0);}
@@ -441,7 +422,7 @@ export class InstituteService {
   }
   async save(user:AuthenticatedUser,key:string,body:unknown,id?:string){
     const tenantId=this.context(user,key);const spec=getSpec(key);if(id&&spec.createOnly)bad('This record is immutable');
-    return this.transaction(async db=>{const previous=id?await this.byId(db,tenantId,key,id):undefined;const data=validateInstituteInput(spec,body,previous);if(key==='products'&&!id)data.sku=`YOS-${randomUUID().replaceAll('-','').slice(0,12).toUpperCase()}`;if(['enrollments','programBookings'].includes(key)&&data.invoiceId!==(previous?.invoiceId??null)&&!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required to change invoice link');if(key==='enrollments'&&!user.effectivePermissions?.includes('institute:academics_manage')){if(data.trainingMinutes!==(previous?.trainingMinutes??0)||data.attendancePercent!==(previous?.attendancePercent??0)||(data.status==='COMPLETED'&&previous?.status!=='COMPLETED'))throw new ForbiddenException('Academic permission required for progress or completion');}await this.rules(db,tenantId,key,data,previous);const record=id?await table(db,key).update({where:{id,tenantId},data}):await table(db,key).create({data:{...data,tenantId}});if(key==='orders')await table(db,'stock').create({data:{tenantId,productId:data.productId,kind:'OUT',quantity:data.quantity,reason:`Store sale · ${record.id}`}});await db.auditLog.create({data:{tenantId,userId:user.id,action:id?'INSTITUTE_UPDATE':'INSTITUTE_CREATE',resourceType:spec.model,resourceId:record.id}});return record;});
+    return this.transaction(async db=>{const previous=id?await this.byId(db,tenantId,key,id):undefined;const data=validateInstituteInput(spec,body,previous);if(key==='products'&&!id)data.sku=`YOS-${randomUUID().replaceAll('-','').slice(0,12).toUpperCase()}`;if(['enrollments','programBookings'].includes(key)&&data.invoiceId!==(previous?.invoiceId??null)&&!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required to change invoice link');if(key==='enrollments'&&!user.effectivePermissions?.includes('institute:academics_manage')){if(data.trainingMinutes!==(previous?.trainingMinutes??0)||data.attendancePercent!==(previous?.attendancePercent??0)||(data.status==='COMPLETED'&&previous?.status!=='COMPLETED'))throw new ForbiddenException('Academic permission required for progress or completion');}await this.rules(db,tenantId,key,data,previous);const record=id?await table(db,key).update({where:{id,tenantId},data}):await table(db,key).create({data:{...data,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:id?'INSTITUTE_UPDATE':'INSTITUTE_CREATE',resourceType:spec.model,resourceId:record.id}});return record;});
   }
   async remove(user:AuthenticatedUser,key:string,id:string){const tenantId=this.context(user,key);if(getSpec(key).createOnly||['products','orders','staffSalaries','enrollments','programBookings','submissions','results','practice'].includes(key))bad('Historical records cannot be deleted; retire products by marking them inactive');return this.transaction(async db=>{const previous=await this.byId(db,tenantId,key,id);if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:previous.courseId}}}))bad('Assessment requirements cannot change after certification');if(key==='programs'&&await db.taxInvoice.count({where:{tenantId,lineItems:{some:{metadata:{path:['programId'],equals:id}}}}}))bad('Event has invoices; close it instead of deleting');await table(db,key).delete({where:{id,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_DELETE',resourceType:getSpec(key).model,resourceId:id}});return {deleted:true};});}
   /**
@@ -509,10 +490,53 @@ export class InstituteService {
     if(!profile)throw new ForbiddenException('Active teacher profile required');return {tenantId,profile,scope:extractUserBranchScope(user)};
   }
   async teaching(user:AuthenticatedUser){
-    const {tenantId,profile,scope}=await this.teacherContext(user);const courses=await table(prisma,'courses').findMany({where:{tenantId,instructorId:profile.id}});const ids=courses.map((c:any)=>c.id);
+    const tenantId=user.activeTenantId;
+    if(!tenantId)throw new ForbiddenException('Assigned teaching permission required');
+    const hasTeachPerm=Boolean(user.effectivePermissions?.includes('institute:teach_assigned'));
+    const scope=extractUserBranchScope(user);
+    const assignedBatches=await prisma.classBatch.findMany({
+      where:{
+        tenantId,
+        deletedAt:null,
+        ...(scope.allBranches?{}:{branchId:{in:scope.allowedBranchIds}}),
+        OR:[
+          {instructorId:user.id},
+          {sessions:{some:{tenantId,instructorId:user.id,status:{in:['SCHEDULED','IN_PROGRESS']}}}},
+        ],
+      },
+      include:{
+        branch:{select:{name:true}},
+        weeklySlots:{where:{isActive:true},orderBy:[{dayOfWeek:'asc'},{startTime:'asc'}],select:{id:true,dayOfWeek:true,startTime:true,endTime:true}},
+        _count:{select:{enrollments:{where:{status:'ACTIVE'}}}},
+      },
+      orderBy:[{startDate:'desc'},{name:'asc'}],
+    });
+    if(!hasTeachPerm && assignedBatches.length===0){
+      throw new ForbiddenException('Assigned teaching permission required');
+    }
+    const profile=hasTeachPerm
+      ? await prisma.instructorProfile.findFirst({where:{tenantId,userId:user.id,isActive:true}})
+      : null;
+    const batches=assignedBatches.map((b)=>({
+      id:b.id,
+      name:b.name,
+      category:b.category,
+      deliveryMode:b.deliveryMode,
+      status:b.status,
+      branchName:b.branch.name,
+      startDate:b.startDate.toISOString(),
+      endDate:b.endDate?b.endDate.toISOString():null,
+      activeEnrollmentCount:b._count.enrollments,
+      weeklySlots:b.weeklySlots,
+    }));
+    if(!hasTeachPerm || !profile){
+      return {canManageCourses:hasTeachPerm && Boolean(profile),batches,courses:[],enrollments:[],students:[],assignments:[],exams:[],submissions:[],results:[]};
+    }
+    const courses=await table(prisma,'courses').findMany({where:{tenantId,instructorId:profile.id}});const ids=courses.map((c:any)=>c.id);
     const enrollments=await table(prisma,'enrollments').findMany({where:{tenantId,courseId:{in:ids},status:{not:'WITHDRAWN'},rel_studentId:{deletedAt:null,...(scope.allBranches?{}:{homeBranchId:{in:scope.allowedBranchIds}})}}});
     const studentIds=enrollments.map((e:any)=>e.studentId),enrollmentIds=enrollments.map((e:any)=>e.id);
-    const [students,assignments,exams,submissions,results]=await Promise.all([prisma.student.findMany({where:{tenantId,id:{in:studentIds}},select:{id:true,fullName:true}}),table(prisma,'assignments').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'exams').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'submissions').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}}),table(prisma,'results').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}})]);return {courses,enrollments,students,assignments,exams,submissions,results};
+    const [students,assignments,exams,submissions,results]=await Promise.all([prisma.student.findMany({where:{tenantId,id:{in:studentIds}},select:{id:true,fullName:true}}),table(prisma,'assignments').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'exams').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'submissions').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}}),table(prisma,'results').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}})]);
+    return {canManageCourses:true,batches,courses,enrollments,students,assignments,exams,submissions,results};
   }
   async teach(user:AuthenticatedUser,action:string,body:any){
     const {tenantId,profile,scope}=await this.teacherContext(user);if(!body||typeof body!=='object'||Array.isArray(body))bad('Expected an object');

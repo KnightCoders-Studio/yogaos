@@ -1,30 +1,106 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { getApiClient, type AssignedBatchSequence } from '@yogaos/api-client';
-import type { InstructorHubResponse, MyInstructorPayrollResponse } from '@yogaos/contracts';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { getApiClient } from '@yogaos/api-client';
+import type {
+  InstructorBatchSummary,
+  InstructorHubResponse,
+  InstructorHubSession,
+  MyInstructorPayrollResponse,
+} from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
-import { Calendar, Clock, Play, Users, Award, CheckCircle2, Wallet, Video } from 'lucide-react';
-import { StudioLibraryPlayer } from '../../components/studio-library-player';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Button,
+  Badge,
+} from '@yogaos/ui';
+import {
+  Calendar,
+  Clock,
+  Play,
+  Users,
+  Award,
+  CheckCircle2,
+  Wallet,
+  Video,
+  Layers,
+  RefreshCw,
+  AlertCircle,
+  BookOpen,
+  ArrowRight,
+  ClipboardCheck,
+  Loader2,
+  ShieldCheck,
+} from 'lucide-react';
+import {
+  extractConductorSessionId,
+  formatSessionDateLabel,
+  formatSessionTimeRange,
+  getNextTeacherClass,
+  getStatusBadgeVariant,
+  getTeacherSessionActionFlags,
+} from '../../lib/teacher-session-actions';
+
+const CATEGORY_LABELS: Record<string, string> = {
+  YTTC: 'YTTC',
+  PRACTICING: 'Practicing',
+  THERAPY: 'Therapy',
+  OTHER: 'Other',
+};
 
 export default function InstructorHubPage() {
-  const { user, activeTenantId, token } = useAuth();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, activeTenantId, activeRole, token } = useAuth();
+  const requestedInstructorId = searchParams.get('instructorId');
+  const isDelegatedMode = Boolean(
+    activeRole === 'OWNER' &&
+      requestedInstructorId &&
+      user &&
+      requestedInstructorId !== user.id
+  );
+  const targetInstructorId = isDelegatedMode ? requestedInstructorId! : null;
   const [hub, setHub] = useState<InstructorHubResponse | null>(null);
   const [payroll, setPayroll] = useState<MyInstructorPayrollResponse | null>(null);
-  const [assignedFlows, setAssignedFlows] = useState<AssignedBatchSequence[]>([]);
-  const [playingFlow, setPlayingFlow] = useState<AssignedBatchSequence['sequence']>(null);
+  const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [busySessionId, setBusySessionId] = useState<string | null>(null);
+  const [launchingSessionId, setLaunchingSessionId] = useState<string | null>(null);
 
   // Profile form state
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [certificationsText, setCertificationsText] = useState('');
   const [stylesText, setStylesText] = useState('');
+  const [showAccount, setShowAccount] = useState(false);
+
+  useEffect(() => {
+    const syncHash = () => {
+      setShowAccount(
+        window.location.hash === '#account' ||
+          window.location.hash === '#instructor-profile'
+      );
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  const canManageTeaching =
+    activeRole === 'OWNER' ||
+    activeRole === 'MANAGER' ||
+    activeRole === 'INSTRUCTOR' ||
+    activeRole === 'THERAPIST';
 
   const loadHub = useCallback(async () => {
     if (!activeTenantId || !token) return;
@@ -34,28 +110,87 @@ export default function InstructorHubPage() {
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      const [data, myPay, flows] = await Promise.all([
-        client.getInstructorHub(),
-        client.getMyInstructorPayroll().catch(() => null),
-        client.getMyAssignedSequences().catch(() => [] as AssignedBatchSequence[]),
+      const [data, myPay, org] = await Promise.all([
+        targetInstructorId
+          ? client.getDelegatedInstructorHub(targetInstructorId)
+          : client.getInstructorHub(),
+        targetInstructorId
+          ? Promise.resolve(null)
+          : client.getMyInstructorPayroll().catch(() => null),
+        client.getOrganizationSettings().catch(() => null),
       ]);
       setHub(data);
       setPayroll(myPay);
-      setAssignedFlows(flows);
-      setDisplayName(data.profile?.displayName || user?.fullName || '');
+      if (org?.timezone) setTimezone(org.timezone);
+      setDisplayName(
+        data.profile?.displayName || (targetInstructorId ? '' : user?.fullName || '')
+      );
       setBio(data.profile?.bio || '');
       setCertificationsText((data.profile?.certifications || []).join(', '));
       setStylesText((data.profile?.teachingStyles || []).join(', '));
     } catch (err: any) {
-      setError(err?.message || 'Failed to load instructor hub');
+      setError(err?.message || 'Failed to load instructor hub.');
     } finally {
       setLoading(false);
     }
-  }, [activeTenantId, token, user?.fullName]);
+  }, [activeTenantId, token, user?.fullName, targetInstructorId]);
 
   useEffect(() => {
     loadHub();
   }, [loadHub]);
+
+  const handleStatusChange = async (
+    session: InstructorHubSession,
+    nextStatus: 'IN_PROGRESS' | 'COMPLETED'
+  ) => {
+    if (!activeTenantId || !token || busySessionId) return;
+    setBusySessionId(session.id);
+    setActionError(null);
+    setMessage(null);
+    try {
+      const client = getApiClient();
+      client.setAuthToken(token);
+      client.setTenantId(activeTenantId);
+      await client.updateSession(session.id, { status: nextStatus });
+      setMessage(
+        nextStatus === 'IN_PROGRESS'
+          ? `Started "${session.title || session.classTypeName}".`
+          : `Completed "${session.title || session.classTypeName}".`
+      );
+      await loadHub();
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to update class status.');
+    } finally {
+      setBusySessionId(null);
+    }
+  };
+
+  const handleLaunchSequence = async (session: InstructorHubSession) => {
+    if (!activeTenantId || !token || launchingSessionId) return;
+    if (!session.attachedSequenceVersionId) {
+      setActionError(
+        'No published Studio V3 sequence is attached to this class. Ask a manager to attach one in the Calendar.'
+      );
+      return;
+    }
+    setLaunchingSessionId(session.id);
+    setActionError(null);
+    setMessage(null);
+    try {
+      const client = getApiClient();
+      client.setAuthToken(token);
+      client.setTenantId(activeTenantId);
+      const res = await client.launchConductorV2ForClassSession(session.id);
+      const conductorId = extractConductorSessionId(res);
+      if (!conductorId) {
+        throw new Error('Sequence player session could not be resolved.');
+      }
+      router.push(`/conductor-v2/${conductorId}`);
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to launch sequence playback.');
+      setLaunchingSessionId(null);
+    }
+  };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,7 +202,7 @@ export default function InstructorHubPage() {
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      await client.updateInstructorProfile({
+      const profilePayload = {
         displayName: displayName.trim(),
         bio: bio.trim() || null,
         certifications: certificationsText
@@ -79,163 +214,670 @@ export default function InstructorHubPage() {
           .map((s) => s.trim())
           .filter(Boolean),
         isActive: true,
-      });
+      };
+      if (targetInstructorId) {
+        await client.updateTeacherProfile(targetInstructorId, profilePayload);
+      } else {
+        await client.updateInstructorProfile(profilePayload);
+      }
       setMessage('Instructor profile updated.');
       await loadHub();
     } catch (err: any) {
-      setError(err?.message || 'Failed to save instructor profile');
+      setError(err?.message || 'Failed to save instructor profile.');
     } finally {
       setSaving(false);
     }
   };
 
+  const todaySessions = hub?.todaySessions ?? [];
+  const upcomingSessions = hub?.upcomingSessions ?? [];
+  const myBatches: InstructorBatchSummary[] = hub?.myBatches ?? [];
+  const recentCompleted = hub?.recentCompletedSessions ?? [];
+
+  const nextClass = useMemo(
+    () => getNextTeacherClass(todaySessions, upcomingSessions),
+    [todaySessions, upcomingSessions]
+  );
+
+  // Exclude today's classes from upcoming list so rows aren't duplicated
+  const todayIds = useMemo(() => new Set(todaySessions.map((s) => s.id)), [todaySessions]);
+  const laterUpcomingSessions = useMemo(
+    () => upcomingSessions.filter((s) => !todayIds.has(s.id)),
+    [upcomingSessions, todayIds]
+  );
+
   if (!user || !activeTenantId) {
     return (
-      <div className="py-12 text-center text-sm text-stone-500">
-        Sign in and select a studio to view your Instructor Hub.
+      <div className="py-12 text-center text-sm text-stone-500 dark:text-stone-400">
+        Sign in and select a studio to view your Teacher Dashboard.
       </div>
     );
   }
 
+  const renderSessionActions = (session: InstructorHubSession, compact = false) => {
+    const flags = getTeacherSessionActionFlags(session, canManageTeaching);
+    const isBusy = busySessionId === session.id;
+    const isLaunching = launchingSessionId === session.id;
+    const size = compact ? 'sm' : 'sm';
+    const btnClass = compact ? 'h-8 text-xs' : 'h-8 text-xs';
+
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {(activeRole === 'OWNER' || (activeRole === 'INSTRUCTOR' && session.instructorId === user?.id)) && !['COMPLETED','CANCELLED'].includes(session.status) && (
+          <details className="rounded border p-2 text-xs">
+            <summary className="cursor-pointer font-medium">Student Access</summary>
+            {(['classTimeAccess','viewSequence','livePresentation'] as const).map((key,i)=>(
+              <label key={key} className="flex gap-2 mt-2">
+                <input type="checkbox" disabled={isBusy} checked={session.studentAccessConfig?.[key] ?? true} onChange={async e=>{
+                  setBusySessionId(session.id);
+                  try {
+                    await getApiClient().updateSession(session.id,{studentAccessConfig:{...(session.studentAccessConfig ?? {classTimeAccess:true,viewSequence:true,livePresentation:true}),[key]:e.target.checked}});
+                    await loadHub();
+                  } catch(err:any){setActionError(err.message);} finally {setBusySessionId(null);}
+                }}/>
+                {['Class-Time Access','View Sequence','Live Presentation'][i]}
+              </label>
+            ))}
+          </details>
+        )}
+        {flags.canStart && (
+          <Button
+            variant="primary"
+            size={size}
+            className={btnClass}
+            disabled={isBusy || isLaunching}
+            onClick={() => void handleStatusChange(session, 'IN_PROGRESS')}
+          >
+            {isBusy ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+            ) : (
+              <Play className="h-3.5 w-3.5 mr-1" />
+            )}
+            Start Class
+          </Button>
+        )}
+
+        {flags.canComplete && (
+          <Button
+            variant="outline"
+            size={size}
+            className={`${btnClass} border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-300 dark:hover:bg-emerald-950/40`}
+            disabled={isBusy || isLaunching}
+            onClick={() => void handleStatusChange(session, 'COMPLETED')}
+          >
+            {isBusy ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+            )}
+            Complete Class
+          </Button>
+        )}
+
+        {flags.canLaunchSequence && (
+          <Button
+            variant="outline"
+            size={size}
+            className={btnClass}
+            disabled={isLaunching || isBusy}
+            onClick={() => void handleLaunchSequence(session)}
+          >
+            {isLaunching ? (
+              <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+            ) : (
+              <BookOpen className="h-3.5 w-3.5 mr-1" />
+            )}
+            {session.conductorV2SessionId ? 'Resume Sequence' : 'Launch Sequence'}
+          </Button>
+        )}
+
+        {flags.canJoinLive && (
+          <Link href={`/live/${session.id}`}>
+            <Button variant="primary" size={size} className={btnClass}>
+              <Video className="h-3.5 w-3.5 mr-1" />
+              Live Classroom
+            </Button>
+          </Link>
+        )}
+
+        {flags.canTakeAttendance && (
+          <Link href={`/classes/sessions/${session.id}/attendance`}>
+            <Button variant="outline" size={size} className={btnClass}>
+              <ClipboardCheck className="h-3.5 w-3.5 mr-1" />
+              {compact ? 'Attendance' : 'Open Attendance'}
+            </Button>
+          </Link>
+        )}
+
+        {!compact && session.batchId && (
+          <Link href={`/classes/batches/${session.batchId}?tab=calendar`}>
+            <Button variant="outline" size={size} className={btnClass}>
+              View Class
+            </Button>
+          </Link>
+        )}
+      </div>
+    );
+  };
+
+  const renderSessionRow = (s: InstructorHubSession) => {
+    const effectiveTitle = s.title || s.classTypeName;
+    return (
+      <div
+        key={s.id}
+        className="py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+      >
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-sm text-stone-900 dark:text-stone-100">
+              {effectiveTitle}
+            </span>
+            {s.batchName && (
+              <Badge variant="outline" className="text-[11px]">
+                {s.batchName}
+              </Badge>
+            )}
+            <Badge
+              variant={
+                s.deliveryMode === 'ONLINE'
+                  ? 'success'
+                  : s.deliveryMode === 'HYBRID'
+                  ? 'default'
+                  : 'outline'
+              }
+              className="text-[11px]"
+            >
+              {s.deliveryMode || 'OFFLINE'}
+            </Badge>
+            <Badge variant={getStatusBadgeVariant(s.status)} className="text-[11px]">
+              {s.status.replace('_', ' ')}
+            </Badge>
+            {s.isSubstitute && (
+              <Badge
+                variant="outline"
+                className="text-[11px] border-amber-400 text-amber-800 dark:border-amber-600 dark:text-amber-300"
+              >
+                Substitute
+              </Badge>
+            )}
+            {s.isMakeup && (
+              <Badge
+                variant="outline"
+                className="text-[11px] border-sky-400 text-sky-800 dark:border-sky-600 dark:text-sky-300"
+              >
+                Makeup
+              </Badge>
+            )}
+            {s.attachedSequenceVersion && (
+              <Badge
+                variant="outline"
+                className="text-[11px] border-emerald-300 text-emerald-800 dark:border-emerald-700 dark:text-emerald-300"
+              >
+                <BookOpen className="h-3 w-3 mr-1" />
+                {s.attachedSequenceVersion.sequence.title} v{s.attachedSequenceVersion.versionNumber}
+              </Badge>
+            )}
+          </div>
+          {s.description && (
+            <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1">
+              {s.description}
+            </p>
+          )}
+          <p className="text-xs text-stone-600 dark:text-stone-400">
+            {formatSessionDateLabel(s.startTimestamp, timezone)} ·{' '}
+            {formatSessionTimeRange(s.startTimestamp, s.endTimestamp, timezone)} ({timezone}) ·{' '}
+            {s.branchName}
+          </p>
+          {s.status === 'CANCELLED' && s.cancellationReason && (
+            <p className="text-xs text-rose-600 dark:text-rose-400">
+              Cancelled: {s.cancellationReason}
+            </p>
+          )}
+        </div>
+        <div className="shrink-0">{renderSessionActions(s, true)}</div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
-      <Link href="/teaching" className="block rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-semibold text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">Assigned academy courses →</Link>
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 pb-4">
+      {isDelegatedMode && (
+        <div className="flex items-center justify-between">
+          <Link
+            href="/teachers"
+            aria-label="Exit delegated teacher view and return to Teachers"
+            title={`Owner Delegated Mode — Operating Teacher Dashboard${hub?.profile?.displayName ? `: ${hub.profile.displayName}` : ''}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-700 backdrop-blur-sm transition-colors hover:bg-rose-500/25 dark:border-rose-400/30 dark:bg-rose-500/20 dark:text-rose-300 dark:hover:bg-rose-500/30"
+          >
+            ← Back
+          </Link>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 pb-4 dark:border-stone-800">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-900">Instructor Workspace</h1>
-          <p className="text-xs sm:text-sm text-stone-500">
-            Your upcoming classes, teaching hours, student safety rosters, and studio bio.
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            {isDelegatedMode
+              ? `${hub?.profile?.displayName || 'Selected Teacher'} — Teacher Dashboard`
+              : `Welcome back, ${hub?.profile?.displayName || user.fullName || 'Teacher'}`}
+          </h1>
+          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+            Your daily classes, assigned batches, Studio V3 playback, and attendance roster ·{' '}
+            <span className="font-medium text-stone-700 dark:text-stone-300">{timezone}</span>
+            {hub ? ` · ${hub.stats.totalTeachingHours} hrs taught` : ''}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadHub()} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
           <Link href="/instructor/sequences">
-            <Button variant="outline" size="sm">Assigned Sequences</Button>
+            <Button variant="outline" size="sm">
+              <Play className="h-3.5 w-3.5 mr-1.5" />
+              Assigned Sequences
+            </Button>
           </Link>
-          <Link href="/conductor/history">
-            <Button variant="outline" size="sm">Conductor History</Button>
+          <Link href="/classes/schedule">
+            <Button variant="outline" size="sm">
+              <Calendar className="h-3.5 w-3.5 mr-1.5" />
+              Class Calendar
+            </Button>
+          </Link>
+          <Link href="/sequences-v2">
+            <Button variant="outline" size="sm">
+              <BookOpen className="h-3.5 w-3.5 mr-1.5" />
+              My Sequences
+            </Button>
           </Link>
         </div>
       </div>
 
+      {/* Feedback Banners */}
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs font-medium text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void loadHub()}>
+            Retry
+          </Button>
         </div>
       )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-xs font-semibold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {message && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
           {message}
         </div>
       )}
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Summary KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card>
           <CardContent className="pt-5 flex items-center justify-between">
             <div>
-              <p className="text-xs text-stone-500 font-medium">Upcoming Classes</p>
-              <p className="text-2xl font-bold text-stone-900 mt-1">{hub?.stats.upcomingCount ?? 0}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+                Today&apos;s Sessions
+              </p>
+              <p className="text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1">
+                {loading ? '—' : hub?.stats.todayCount ?? todaySessions.length}
+              </p>
             </div>
-            <Calendar className="h-6 w-6 text-emerald-600" />
+            <Clock className="h-6 w-6 text-emerald-600 shrink-0" />
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5 flex items-center justify-between">
             <div>
-              <p className="text-xs text-stone-500 font-medium">Completed Classes</p>
-              <p className="text-2xl font-bold text-stone-900 mt-1">{hub?.stats.completedCount ?? 0}</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+                Upcoming Sessions
+              </p>
+              <p className="text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1">
+                {loading ? '—' : hub?.stats.upcomingCount ?? upcomingSessions.length}
+              </p>
             </div>
-            <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+            <Calendar className="h-6 w-6 text-emerald-600 shrink-0" />
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-5 flex items-center justify-between">
             <div>
-              <p className="text-xs text-stone-500 font-medium">Total Teaching Hours</p>
-              <p className="text-2xl font-bold text-stone-900 mt-1">{hub?.stats.totalTeachingHours ?? 0} hrs</p>
+              <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+                Active Batches
+              </p>
+              <p className="text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1">
+                {loading ? '—' : hub?.stats.batchCount ?? myBatches.length}
+              </p>
             </div>
-            <Clock className="h-6 w-6 text-emerald-600" />
+            <Layers className="h-6 w-6 text-emerald-600 shrink-0" />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+                Completed Sessions
+              </p>
+              <p className="text-2xl font-bold text-stone-900 dark:text-stone-100 mt-1">
+                {loading ? '—' : hub?.stats.completedCount ?? 0}
+              </p>
+            </div>
+            <CheckCircle2 className="h-6 w-6 text-emerald-600 shrink-0" />
           </CardContent>
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Upcoming Classes */}
-        <div className="lg:col-span-2 space-y-6">
+      {/* Next Class Spotlight */}
+      {!loading && nextClass && (
+        <Card className="border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/70 dark:bg-emerald-950/20">
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Badge variant="success" className="text-[11px]">
+                  {nextClass.status === 'IN_PROGRESS' ? 'In Progress Now' : 'Next Class'}
+                </Badge>
+                {nextClass.isSubstitute && (
+                  <Badge
+                    variant="outline"
+                    className="text-[11px] border-amber-400 text-amber-800 dark:border-amber-600 dark:text-amber-300"
+                  >
+                    Substitute Assignment
+                  </Badge>
+                )}
+              </div>
+              <Badge variant="outline" className="text-[11px]">
+                {nextClass.deliveryMode || 'OFFLINE'}
+              </Badge>
+            </div>
+            <CardTitle className="text-xl mt-1">
+              {nextClass.title || nextClass.classTypeName}
+            </CardTitle>
+            <CardDescription className="text-xs text-stone-600 dark:text-stone-300">
+              {nextClass.batchName ? `${nextClass.batchName} · ` : ''}
+              {formatSessionDateLabel(nextClass.startTimestamp, timezone)} ·{' '}
+              {formatSessionTimeRange(nextClass.startTimestamp, nextClass.endTimestamp, timezone)} (
+              {timezone}) · {nextClass.branchName}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {nextClass.description && (
+              <p className="text-xs text-stone-600 dark:text-stone-300">{nextClass.description}</p>
+            )}
+            {nextClass.attachedSequenceVersion ? (
+              <div className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-white/80 px-2.5 py-1 text-xs font-medium text-emerald-900 dark:border-emerald-800 dark:bg-stone-900 dark:text-emerald-200">
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>
+                  Sequence: {nextClass.attachedSequenceVersion.sequence.title} v
+                  {nextClass.attachedSequenceVersion.versionNumber}
+                </span>
+              </div>
+            ) : (
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                No published Studio V3 sequence attached to this class.
+              </p>
+            )}
+            <div className="pt-1">{renderSessionActions(nextClass, false)}</div>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className={showAccount ? 'max-w-2xl mx-auto' : 'space-y-6'}>
+        {showAccount && (
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+              Account &amp; Instructor Profile
+            </h2>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                window.location.hash = '';
+                setShowAccount(false);
+              }}
+            >
+              ← Back to Dashboard
+            </Button>
+          </div>
+        )}
+        {/* Main Teaching Column */}
+        <div className={showAccount ? 'hidden' : 'space-y-6'}>
+          {/* Today's Classes */}
           <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">My Upcoming Classes</CardTitle>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Clock className="h-4 w-4 text-emerald-700" />
+                Today&apos;s Classes
+              </CardTitle>
               <CardDescription className="text-xs">
-                Review student rosters and play the published flow assigned to your batch.
+                Manage live status, launch Studio V3 sequences, and record batch attendance.
               </CardDescription>
             </CardHeader>
             <CardContent>
               {loading ? (
-                <p className="text-xs text-stone-500 py-6 text-center">Loading schedule...</p>
-              ) : !hub || hub.upcomingSessions.length === 0 ? (
-                <div className="py-8 text-center text-xs text-stone-500">
-                  No upcoming sessions assigned to you yet. Ask a Studio Manager to assign you to a batch or schedule one-off classes.
+                <div className="py-6 text-center text-xs text-stone-500">
+                  Loading today&apos;s schedule...
+                </div>
+              ) : todaySessions.length === 0 ? (
+                <div className="py-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                  No classes scheduled for you today.
                 </div>
               ) : (
-                <div className="divide-y divide-stone-200">
-                  {hub.upcomingSessions.map((s) => (
-                    <div key={s.id} className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-sm text-stone-900">{s.classTypeName}</span>
-                          {s.batchName && <Badge variant="outline">{s.batchName}</Badge>}
-                          <Badge variant={s.deliveryMode === 'ONLINE' ? 'success' : 'outline'}>
-                            {s.deliveryMode || 'OFFLINE'}
-                          </Badge>
-                          <Badge variant="success">{s.status}</Badge>
-                        </div>
-                        <p className="text-xs text-stone-600 mt-1">
-                          {new Date(s.startTimestamp).toLocaleString()} • {s.branchName} ({s.roomName})
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {(s.deliveryMode === 'ONLINE' || s.deliveryMode === 'HYBRID') && (
-                          <Link href={`/live/${s.id}`}>
-                            <Button variant="primary" size="sm" className="h-8 text-xs">
-                              <Video className="h-3.5 w-3.5 mr-1" />
-                              Live Classroom
-                            </Button>
-                          </Link>
-                        )}
-                        <Link href={`/bookings/roster/${s.id}`}>
-                          <Button variant="outline" size="sm" className="h-8 text-xs">
-                            <Users className="h-3.5 w-3.5 mr-1" />
-                            Roster
-                          </Button>
-                        </Link>
-                        {assignedFlows.find(flow => flow.batchId === s.batchId)?.sequence && <button type="button" onClick={() => setPlayingFlow(assignedFlows.find(flow => flow.batchId === s.batchId)!.sequence)} className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800"><Play size={14} fill="currentColor"/>Play flow</button>}
-                      </div>
-                    </div>
-                  ))}
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
+                  {todaySessions.map(renderSessionRow)}
                 </div>
               )}
             </CardContent>
           </Card>
 
+          {/* Upcoming Classes */}
           <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Recent Completed Sessions</CardTitle>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-emerald-700" />
+                Upcoming Classes
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Scheduled and substitute sessions assigned to you across your studio branches.
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              {!hub || hub.recentCompletedSessions.length === 0 ? (
-                <p className="text-xs text-stone-500 py-4 text-center">No completed sessions recorded yet.</p>
+              {loading ? (
+                <p className="text-xs text-stone-500 py-6 text-center">Loading schedule...</p>
+              ) : laterUpcomingSessions.length === 0 ? (
+                <div className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                  {todaySessions.length > 0
+                    ? 'No additional upcoming sessions beyond today.'
+                    : 'No upcoming sessions assigned to you yet. Ask a Studio Manager to assign you to a batch.'}
+                </div>
               ) : (
-                <div className="divide-y divide-stone-200">
-                  {hub.recentCompletedSessions.map((s) => (
-                    <div key={s.id} className="py-2.5 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-semibold text-stone-900">{s.classTypeName}</span>
-                        <span className="text-stone-500 ml-2">
-                          {new Date(s.startTimestamp).toLocaleDateString()} • {s.roomName}
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
+                  {laterUpcomingSessions.map(renderSessionRow)}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Assigned Courses & My Batches */}
+          <section
+            id="assigned-courses"
+            aria-label="Assigned Courses"
+            className="scroll-mt-28 space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                  Assigned Courses
+                </h2>
+                <p className="text-xs text-stone-600 dark:text-stone-400">
+                  Academy courses and assigned batches where you teach or cover substitute classes.
+                </p>
+              </div>
+              <Link
+                href="/teaching"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-stone-900 dark:text-emerald-200 dark:hover:bg-emerald-950/60 shrink-0"
+              >
+                <span>Assigned academy courses</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            {/* My Batches */}
+            <Card id="my-batches" className="scroll-mt-28">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-emerald-700" />
+                  My Batches
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Batches where you are the default teacher or covering substitute classes.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {loading ? (
+                  <p className="text-xs text-stone-500 py-6 text-center">Loading batches...</p>
+                ) : myBatches.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                    No batches assigned to you yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {myBatches.map((batch) => {
+                      const categoryLabel =
+                        batch.category === 'OTHER' && batch.customCategoryLabel
+                          ? batch.customCategoryLabel
+                          : CATEGORY_LABELS[batch.category] || batch.category;
+                      return (
+                        <div
+                          key={batch.id}
+                          className="rounded-xl border border-stone-200 p-4 flex flex-col justify-between gap-3 bg-white dark:border-stone-800 dark:bg-stone-900"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="font-semibold text-sm text-stone-900 dark:text-stone-100">
+                                {batch.name}
+                              </h3>
+                              <Badge variant="outline" className="text-[11px]">
+                                {categoryLabel}
+                              </Badge>
+                              <Badge
+                                variant={
+                                  batch.deliveryMode === 'ONLINE'
+                                    ? 'success'
+                                    : batch.deliveryMode === 'HYBRID'
+                                    ? 'default'
+                                    : 'outline'
+                                }
+                                className="text-[11px]"
+                              >
+                                {batch.deliveryMode}
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-stone-600 dark:text-stone-400">
+                              {batch.branchName} · {batch.upcomingSessionCount} upcoming session
+                              {batch.upcomingSessionCount === 1 ? '' : 's'}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {batch.isDefaultTeacher && (
+                                <Badge variant="success" className="text-[10px]">
+                                  Primary Teacher
+                                </Badge>
+                              )}
+                              {batch.hasSubstituteSessions && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] border-amber-400 text-amber-800 dark:border-amber-600 dark:text-amber-300"
+                                >
+                                  Substitute Classes
+                                </Badge>
+                              )}
+                              {batch.defaultSequenceVersion && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {batch.defaultSequenceVersion.sequence.title} v
+                                  {batch.defaultSequenceVersion.versionNumber}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1 border-t border-stone-100 dark:border-stone-800">
+                            <Link href={`/classes/batches/${batch.id}`}>
+                              <Button variant="outline" size="sm" className="h-8 text-xs">
+                                View Batch
+                              </Button>
+                            </Link>
+                            <Link href={`/classes/batches/${batch.id}?tab=calendar`}>
+                              <Button variant="outline" size="sm" className="h-8 text-xs">
+                                <Calendar className="h-3 w-3 mr-1" />
+                                View Calendar
+                              </Button>
+                            </Link>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+
+          {/* Recent Completed Sessions */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg">Recent Completed Classes</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <p className="text-xs text-stone-500 py-4 text-center">Loading history...</p>
+              ) : recentCompleted.length === 0 ? (
+                <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
+                  No completed classes recorded yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
+                  {recentCompleted.map((s) => (
+                    <div
+                      key={s.id}
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-stone-900 dark:text-stone-100">
+                          {s.title || s.classTypeName}
+                        </span>
+                        {s.batchName && <Badge variant="outline">{s.batchName}</Badge>}
+                        <span className="text-stone-500 dark:text-stone-400">
+                          {formatSessionDateLabel(s.startTimestamp, timezone)}
                         </span>
                       </div>
-                      <Link href={`/conductor/history/${s.id}`} className="text-emerald-700 hover:underline">
-                        View Log
+                      <Link
+                        href={`/classes/sessions/${s.id}/attendance`}
+                        className="font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        View Attendance
                       </Link>
                     </div>
                   ))}
@@ -244,6 +886,7 @@ export default function InstructorHubPage() {
             </CardContent>
           </Card>
 
+          {/* Earnings & Payslips */}
           <Card>
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
@@ -258,23 +901,28 @@ export default function InstructorHubPage() {
             </CardHeader>
             <CardContent>
               {!payroll || payroll.payouts.length === 0 ? (
-                <p className="text-xs text-stone-500 py-4 text-center">
-                  No payslips generated yet. Your studio manager creates monthly payslips from Payroll &amp; Fees.
+                <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
+                  No payslips generated yet. Your studio manager creates monthly payslips from
+                  Payroll &amp; Fees.
                 </p>
               ) : (
-                <div className="divide-y divide-stone-200">
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
                   {payroll.payouts.map((p) => (
                     <div key={p.id} className="py-2.5 flex items-center justify-between text-xs">
                       <div>
-                        <div className="font-semibold text-stone-900">
-                          ₹{p.netAmount.toLocaleString('en-IN')} ({p.sessionsCount} classes • {p.totalHours} hrs)
+                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                          ₹{p.netAmount.toLocaleString('en-IN')} ({p.sessionsCount} classes •{' '}
+                          {p.totalHours} hrs)
                         </div>
-                        <div className="text-stone-500">
-                          {new Date(p.periodStart).toLocaleDateString()} – {new Date(p.periodEnd).toLocaleDateString()}
+                        <div className="text-stone-500 dark:text-stone-400">
+                          {new Date(p.periodStart).toLocaleDateString()} –{' '}
+                          {new Date(p.periodEnd).toLocaleDateString()}
                           {p.payoutReference ? ` • Ref: ${p.payoutReference}` : ''}
                         </div>
                       </div>
-                      <Badge variant={p.status === 'PAID' ? 'success' : 'default'}>{p.status}</Badge>
+                      <Badge variant={p.status === 'PAID' ? 'success' : 'default'}>
+                        {p.status}
+                      </Badge>
                     </div>
                   ))}
                 </div>
@@ -283,8 +931,8 @@ export default function InstructorHubPage() {
           </Card>
         </div>
 
-        {/* Instructor Profile */}
-        <div className="lg:col-span-1">
+        {/* Instructor Account & Profile (shown in Account view, no duplicate card on dashboard) */}
+        <div id="instructor-profile" className={showAccount ? 'scroll-mt-28' : 'hidden'}>
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -298,46 +946,60 @@ export default function InstructorHubPage() {
             <CardContent>
               <form onSubmit={handleSaveProfile} className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Display Name</label>
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                    Display Name
+                  </label>
                   <input
                     type="text"
                     required
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="mt-1 w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Certifications (comma-separated)</label>
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                    Certifications (comma-separated)
+                  </label>
                   <input
                     type="text"
                     value={certificationsText}
                     onChange={(e) => setCertificationsText(e.target.value)}
                     placeholder="RYT-500, Ashtanga Mysore, Yoga Alliance"
-                    className="mt-1 w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Teaching Styles (comma-separated)</label>
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                    Teaching Styles (comma-separated)
+                  </label>
                   <input
                     type="text"
                     value={stylesText}
                     onChange={(e) => setStylesText(e.target.value)}
                     placeholder="Hatha, Vinyasa, Pranayama, Yin"
-                    className="mt-1 w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Bio</label>
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                    Bio
+                  </label>
                   <textarea
                     rows={4}
                     value={bio}
                     onChange={(e) => setBio(e.target.value)}
                     placeholder="Teaching lineage, focus areas, and experience..."
-                    className="mt-1 w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
                 </div>
-                <Button type="submit" variant="primary" size="sm" className="w-full" disabled={saving}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  className="w-full"
+                  disabled={saving}
+                >
                   {saving ? 'Saving Profile...' : 'Save Instructor Profile'}
                 </Button>
               </form>
@@ -345,7 +1007,6 @@ export default function InstructorHubPage() {
           </Card>
         </div>
       </div>
-      {playingFlow && <StudioLibraryPlayer key={playingFlow.versionId} assigned={playingFlow} onClose={() => setPlayingFlow(null)}/>}
     </div>
   );
 }

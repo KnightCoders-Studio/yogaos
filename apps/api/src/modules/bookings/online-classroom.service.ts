@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import { prisma } from '@yogaos/database';
-import { ONLINE_CLASS_ACCESS, type OnlineClassAccess } from '@yogaos/contracts';
+import { ONLINE_CLASS_ACCESS, effectiveStudentAccessConfig, type OnlineClassAccess } from '@yogaos/contracts';
 import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
@@ -113,7 +113,7 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     const [booking, portal] = await Promise.all([
       prisma.booking.findUnique({
         where: { joinToken },
-        include: { session: true, attendance: true, studentMembership: true,
+        include: { session: true, attendance: true,
           student: { select: { status: true, deletedAt: true, academyUserId: true, fullName: true } },
           organization: { select: { deletedAt: true } } },
       }),
@@ -132,14 +132,6 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     if (booking.attendanceMode !== 'ONLINE' || booking.session.deliveryMode === 'OFFLINE') {
       throw new ForbiddenException('Studio bookings use front-desk check-in and check-out');
     }
-    const membership = booking.studentMembership;
-    if (!checkout && membership && (membership.deletedAt || membership.status !== 'ACTIVE' ||
-        membership.startDate > booking.session.startTimestamp || membership.expiryDate <= now ||
-        (membership.attendanceModeSnapshot && membership.attendanceModeSnapshot !== 'ONLINE') ||
-        (membership.batchIdSnapshot && membership.batchIdSnapshot !== booking.session.batchId) ||
-        (!membership.isMultiBranchSnapshot && membership.homeBranchId !== booking.session.branchId))) {
-      throw new ForbiddenException('Your membership no longer covers this online booking');
-    }
     if (booking.session.status === 'CANCELLED' || (!checkout && !onlineClassIsOpen(booking.session, now))) {
       throw new BadRequestException('Online class access is available during the scheduled class only');
     }
@@ -148,8 +140,66 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
 
   async issueStudentAccess(joinToken: string, authorization?: string) {
     const booking = await this.studentBooking(joinToken, authorization);
+    if (!effectiveStudentAccessConfig(booking.session.studentAccessConfig).classTimeAccess) throw new ForbiddenException("Class entry is disabled");
     if (booking.attendance?.checkedOutAt) throw new BadRequestException('This booking has already been checked out');
     return this.issueAccess(booking.session, 'student-' + booking.id, booking.student.fullName, false);
+  }
+
+  /**
+   * V2 Enrollment-Based Student LiveKit Access (no Booking or joinToken required).
+   * Issues a participant-only token (camera/mic only; no screen share, no data publish).
+   * Never auto-creates attendance records.
+   */
+  async issueEnrolledStudentAccess(
+    tenantId: string,
+    studentId: string,
+    studentName: string,
+    sessionId: string
+  ) {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: {
+        id: sessionId,
+        tenantId,
+        organization: { deletedAt: null },
+        branch: { deletedAt: null },
+      },
+    });
+    if (!session) {
+      throw new NotFoundException('Class session not found');
+    }
+    if (!effectiveStudentAccessConfig(session.studentAccessConfig).classTimeAccess) throw new ForbiddenException('Class entry is disabled');
+    if (session.deliveryMode === 'OFFLINE') {
+      throw new BadRequestException('This is an offline studio class');
+    }
+    if (session.status === 'CANCELLED' || session.status === 'COMPLETED') {
+      throw new BadRequestException('Online class access is not available for cancelled or completed classes');
+    }
+    if (!session.batchId) {
+      throw new ForbiddenException('This class is not linked to a batch enrollment');
+    }
+
+    const sessionDay = session.sessionDate.toISOString().slice(0, 10);
+    const activeEnrollments = await prisma.batchEnrollment.findMany({
+      where: {
+        tenantId,
+        branchId: session.branchId,
+        batchId: session.batchId,
+        studentId,
+        status: 'ACTIVE',
+      },
+      select: { id: true, startDate: true, endDate: true },
+    });
+
+    const eligible = activeEnrollments.some((enr) => {
+      if (enr.startDate && enr.startDate.toISOString().slice(0, 10) > sessionDay) return false;
+      if (enr.endDate && enr.endDate.toISOString().slice(0, 10) < sessionDay) return false;
+      return true;
+    });
+    if (!eligible) {
+      throw new ForbiddenException('You do not have an active batch enrollment covering this class date');
+    }
+
+    return this.issueAccess(session, 'enrolled-student-' + studentId, studentName, false);
   }
 
   async issueStaffAccess(tenantId: string, sessionId: string, userId: string, branchScope: BranchScopeContext) {
@@ -161,6 +211,12 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     if (session.deliveryMode === 'OFFLINE') throw new BadRequestException('This is a studio class');
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
     return this.issueAccess(session, 'staff-' + userId, user?.fullName || 'Instructor', true);
+  }
+
+  async assertEnrolledStudentConnected(sessionId: string, studentId: string) {
+    if (!this.rooms) throw new ServiceUnavailableException('Online classroom service is unavailable');
+    const participant = await this.rooms.getParticipant(ROOM_PREFIX + sessionId, 'enrolled-student-' + studentId).catch(() => null);
+    if (participant?.state !== ParticipantInfo_State.ACTIVE) throw new ForbiddenException('Connect to the classroom first');
   }
 
   async assertStudentConnected(sessionId: string, bookingId: string) {

@@ -139,7 +139,7 @@ export class PayrollService {
       ];
     }
 
-    const [members, profiles, sessions, payouts, students, invoices, payments, memberships] =
+    const [members, profiles, sessions, payouts, students, invoices, payments] =
       await Promise.all([
         prisma.organizationMember.findMany({
           where: memberWhere,
@@ -189,10 +189,6 @@ export class PayrollService {
         prisma.paymentTransaction.findMany({
           where: { tenantId, status: 'COMPLETED', ...sessionBranchFilter },
           orderBy: { paidAt: 'desc' },
-        }),
-        prisma.studentMembership.findMany({
-          where: { tenantId, ...homeBranchFilter },
-          orderBy: { createdAt: 'desc' },
         }),
       ]);
 
@@ -274,8 +270,6 @@ export class PayrollService {
     const studentFees: StudentFeeLedgerRow[] = students.map((st) => {
       const stInvoices = invoices.filter((inv) => inv.studentId === st.id);
       const stPayments = payments.filter((pay) => pay.studentId === st.id);
-      const stMembership = memberships.find((m) => m.studentId === st.id && m.status === 'ACTIVE')
-        || memberships.find((m) => m.studentId === st.id);
 
       const totalInvoiced = stInvoices.reduce((sum, i) => sum + Number(i.totalAmount), 0);
       const totalPaidFromPayments = stPayments.reduce((sum, p) => sum + Number(p.amount), 0);
@@ -301,8 +295,8 @@ export class PayrollService {
         mobilePhone: st.mobilePhone,
         email: st.email ?? null,
         branchName: st.homeBranch.name,
-        activePlanName: stMembership?.planNameSnapshot ?? null,
-        membershipStatus: stMembership?.status ?? null,
+        activePlanName: null,
+        membershipStatus: null,
         totalInvoiced: Math.round(totalInvoiced * 100) / 100,
         totalPaid: Math.round(totalPaidFromPayments * 100) / 100,
         pendingDue: Math.round(pendingDue * 100) / 100,

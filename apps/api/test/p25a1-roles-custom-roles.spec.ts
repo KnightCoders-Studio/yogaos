@@ -586,10 +586,12 @@ describe('P25a-1 Real DB Integration: Roles, Custom Tenant Roles, Guards & Isola
         rolesService.deleteRole(tenantAId, roleInB.id, ownerAUserId)
       ).rejects.toThrow(NotFoundException);
 
-      // Assigning Tenant B customRoleId when inviting into Tenant A -> 404
+      // Assigning Tenant B customRoleId when provisioning into Tenant A -> 404
       await expect(
-        membershipsService.inviteMember(tenantAId, ownerAUserId, {
+        membershipsService.provisionMember(tenantAId, ownerAUserId, {
+          fullName: 'Cross Tenant Test',
           email: `cross-tenant-${Date.now()}@yogaos-test.in`,
+          password: 'Password123!',
           role: UserRole.MANAGER,
           customRoleId: roleInB.id,
         })

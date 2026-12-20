@@ -11,13 +11,7 @@ import {
   ReminderType,
   NotificationChannel,
   NotificationDeliveryStatus,
-  ConductorSessionStatus,
-  ConductorStepPhase,
-  ExecutionMode,
   PaymentGatewayProvider,
-  PlanType,
-  SequenceLevel,
-  SequenceStatus,
 } from '@yogaos/database';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service.js';
 import { RemindersService } from '../src/modules/billing/reminders.service.js';
@@ -263,34 +257,7 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
       },
     });
 
-    // 7. Active Membership & Expiring Membership
-    const plan = await prisma.membershipPlan.create({
-      data: {
-        tenantId: tenantA,
-        name: 'Unlimited Monthly Flow',
-        planType: PlanType.TIME_UNLIMITED,
-        validityDays: 30,
-        price: 3500,
-      },
-    });
-
-    // Expiring in 2 days
-    const expDate = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
-    await prisma.studentMembership.create({
-      data: {
-        tenantId: tenantA,
-        studentId: studentA1,
-        membershipPlanId: plan.id,
-        planNameSnapshot: plan.name,
-        planTypeSnapshot: plan.planType,
-        priceSnapshot: plan.price,
-        startDate: new Date(now.getTime() - 28 * 24 * 60 * 60 * 1000),
-        expiryDate: expDate,
-        status: 'ACTIVE',
-      },
-    });
-
-    // 8. Financials: Payments & Invoices
+    // 7. Financials: Payments & Invoices
     await prisma.paymentTransaction.create({
       data: {
         tenantId: tenantA,
@@ -347,58 +314,7 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
       },
     });
 
-    // 10. Conductor Session on Session 1
-    // Need a dummy sequence version
-    const asana = await prisma.asana.create({
-      data: {
-        tenantId: tenantA,
-        sanskritName: 'Tadasana',
-        englishName: 'Mountain Pose',
-        category: 'STANDING',
-        difficulty: 'BEGINNER',
-        status: 'PUBLISHED',
-      },
-    });
-
-    const seq = await prisma.sequence.create({
-      data: {
-        tenantId: tenantA,
-        creatorUserId: instructorUserA1.id,
-        title: 'Morning Awakening',
-        targetLevel: SequenceLevel.ALL_LEVELS,
-        status: SequenceStatus.PUBLISHED,
-        activeVersion: 1,
-        estimatedTotalDurationSecs: 300,
-        versions: {
-          create: {
-            tenantId: tenantA,
-            versionNumber: 1,
-            status: SequenceStatus.PUBLISHED,
-            totalEstimatedDurationSecs: 300,
-            publishedAt: new Date(),
-          },
-        },
-      },
-      include: {
-        versions: true,
-      },
-    });
-
-    const seqVer = seq.versions[0];
-
-    await prisma.conductorSession.create({
-      data: {
-        tenantId: tenantA,
-        sessionInstanceId: sess1.id,
-        sequenceVersionId: seqVer.id,
-        conductorInstructorId: instructorUserA1.id,
-        status: ConductorSessionStatus.READY,
-        clientSessionUuid: crypto.randomUUID(),
-        isOfflineReady: true,
-      },
-    });
-
-    // 11. Payment Gateway Config: Test Mode
+    // 10. Payment Gateway Config: Test Mode
     await prisma.paymentGatewayConfig.create({
       data: {
         tenantId: tenantA,
@@ -441,7 +357,7 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
     }
   });
 
-  it('aggregates live operations metrics across sessions, attendance, memberships, and leads', async () => {
+  it('aggregates live operations metrics across sessions, attendance, and leads', async () => {
     const data = await dashboardService.getOperationsData(tenantA, {}, ownerUserA);
 
     expect(data.tenantId).toBe(tenantA);
@@ -452,28 +368,14 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
     expect(data.attendanceSummary.totalNoShow).toBe(1);
     expect(data.attendanceSummary.attendanceRatePercentage).toBe(50); // 1 / 2 = 50%
 
-    // Capacity Utilization: (20 + 15) = 35 total capacity, 2 booked = ~6%
-    expect(data.capacityUtilization.totalCapacity).toBe(35);
-    expect(data.capacityUtilization.totalBooked).toBe(2);
-
-    // Membership Alerts
-    expect(data.membershipAlerts.activeCount).toBe(1);
-    expect(data.membershipAlerts.expiringIn3DaysCount).toBe(1);
-    expect(data.membershipAlerts.expiringIn7DaysCount).toBe(1);
-    expect(data.membershipAlerts.recentExpiring.length).toBe(1);
-
     // Leads
     expect(data.leadPipeline.totalLeads).toBe(2);
     expect(data.leadPipeline.newLeads).toBe(1);
     expect(data.leadPipeline.convertedLeads).toBe(1);
     expect(data.leadPipeline.conversionRatePercentage).toBe(50);
-
-    // Conductor
-    expect(data.conductorSummary.unfinishedSessionsCount).toBe(1);
-    expect(data.conductorSummary.offlineReadySessionsCount).toBe(1);
   });
 
-  it('applies branch filtering accurately to scope sessions and room capacity', async () => {
+  it('applies branch filtering accurately to scope sessions', async () => {
     const dataBranch1 = await dashboardService.getOperationsData(
       tenantA,
       { branchId: branchA1 },
@@ -482,7 +384,6 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
 
     expect(dataBranch1.todaySessions.length).toBe(1);
     expect(dataBranch1.todaySessions[0].branchId).toBe(branchA1);
-    expect(dataBranch1.capacityUtilization.totalCapacity).toBe(20);
     expect(dataBranch1.attendanceSummary.totalAttended).toBe(1);
 
     const dataBranch2 = await dashboardService.getOperationsData(
@@ -492,7 +393,6 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
     );
     expect(dataBranch2.todaySessions.length).toBe(1);
     expect(dataBranch2.todaySessions[0].branchId).toBe(branchA2);
-    expect(dataBranch2.capacityUtilization.totalCapacity).toBe(15);
   });
 
   it('applies date filtering to isolate sessions within requested date boundaries', async () => {
@@ -520,9 +420,7 @@ describe('P19 Real Database Integration Tests (Operational Dashboard & Notificat
     expect(dataB.tenantId).toBe(tenantB);
     expect(dataB.todaySessions.length).toBe(0);
     expect(dataB.attendanceSummary.totalBooked).toBe(0);
-    expect(dataB.membershipAlerts.activeCount).toBe(0);
     expect(dataB.leadPipeline.totalLeads).toBe(0);
-    expect(dataB.conductorSummary.unfinishedSessionsCount).toBe(0);
     expect(dataB.financialSummary?.totalCollectedToday).toBe(0);
     expect(dataB.financialSummary?.totalOverdueAmount).toBe(0);
   });

@@ -1,0 +1,1261 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card.js';
+import { Badge } from './badge.js';
+import { Button } from './button.js';
+
+export type StudentV2DashboardMode = 'SELF' | 'OWNER_DELEGATED';
+
+export interface StudentV2WeeklySlotData {
+  id: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  title: string | null;
+  description: string | null;
+  instructorName: string | null;
+  isActive: boolean;
+}
+
+export interface StudentV2EnrollmentData {
+  id: string;
+  batchId: string;
+  batchName: string;
+  batchDescription: string | null;
+  category: string;
+  customCategoryLabel: string | null;
+  deliveryMode: 'OFFLINE' | 'ONLINE' | 'HYBRID';
+  branchName: string;
+  defaultTeacherName: string | null;
+  status: 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED';
+  enrolledAt: string;
+  startDate: string | null;
+  endDate: string | null;
+  pricingPackageLabel: string | null;
+  weeklySlots: StudentV2WeeklySlotData[];
+}
+
+export interface StudentV2SessionData {
+  id: string;
+  batchId: string;
+  batchName: string;
+  branchName: string;
+  title: string;
+  description: string | null;
+  instructorName: string;
+  sessionDate: string;
+  startTimestamp: string;
+  endTimestamp: string;
+  deliveryMode: 'OFFLINE' | 'ONLINE' | 'HYBRID';
+  status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  isMakeup: boolean;
+  cancellationReason: string | null;
+  sequenceTitle: string | null;
+  canJoinLive: boolean;
+  joinWindowState: 'NOT_APPLICABLE' | 'UPCOMING' | 'OPEN' | 'ENDED' | 'CANCELLED';
+  canViewLivePresentation?: boolean;
+  studentAccess: { classTimeAccess: boolean; viewSequence: boolean; livePresentation: boolean };
+}
+
+export interface StudentV2AttendanceItemData {
+  id: string;
+  sessionInstanceId: string;
+  batchId: string | null;
+  batchName: string | null;
+  sessionDate: string;
+  sessionTitle: string;
+  status: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
+  recordedAt: string;
+  notes: string | null;
+}
+
+export interface StudentProfileUpdatePayload {
+  fullName?: string;
+  mobilePhone?: string;
+  email?: string | null;
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  billingAddress?: Record<string, any> | null;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  emergencyContactRelation?: string;
+}
+
+export interface StudentV2DashboardData {
+  student: {
+    id: string;
+    fullName: string;
+    mobilePhone: string;
+    email: string | null;
+    homeBranchName: string;
+    dateOfBirth?: string | null;
+    gender?: string | null;
+    status?: string;
+    joinedAt?: string;
+    billingAddress?: Record<string, any> | null;
+    billingStateCode?: string | null;
+    emergencyContactName?: string;
+    emergencyContactPhone?: string;
+    emergencyContactRelation?: string;
+  };
+  studio: {
+    id: string;
+    name: string;
+    slug: string;
+    timezone: string;
+  };
+  enrollments: StudentV2EnrollmentData[];
+  upcomingSessions: StudentV2SessionData[];
+  nextClass: StudentV2SessionData | null;
+  attendanceHistory: StudentV2AttendanceItemData[];
+  attendanceSummary: {
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    totalMarked: number;
+  };
+}
+
+export interface StudentV2DashboardViewProps {
+  mode: StudentV2DashboardMode;
+  dashboard: StudentV2DashboardData | null;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  onRefresh?: () => void;
+  /** SELF mode only: joins an eligible ONLINE/HYBRID session using student token */
+  onJoinLiveClass?: (sessionId: string) => void;
+  joiningSessionId?: string | null;
+  joinError?: string | null;
+  /** OWNER_DELEGATED context */
+  ownerActorName?: string;
+  profileHref?: string;
+  ownerBackHref?: string;
+  ownerLiveClassroomHref?: (sessionId: string) => string;
+  ownerAttendanceHref?: (sessionId: string) => string;
+  ownerBatchHref?: (batchId: string) => string;
+  /** Profile edit callback (SELF -> /public/student-portal/profile, OWNER -> PATCH /students/:id) */
+  onUpdateProfile?: (payload: StudentProfileUpdatePayload) => Promise<void>;
+  /** SELF mode read-only Sequence & Live Presentation viewers */
+  onOpenSequence?: (sessionId: string) => void;
+  onOpenLivePresentation?: (sessionId: string) => void;
+}
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const CATEGORY_LABELS: Record<string, string> = {
+  YTTC: 'YTTC',
+  PRACTICING: 'Practicing',
+  THERAPY: 'Therapy',
+  OTHER: 'Other',
+};
+
+function formatDate(iso: string, tz: string): string {
+  try {
+    return new Date(iso).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: tz,
+    });
+  } catch {
+    return new Date(iso).toLocaleDateString('en-IN');
+  }
+}
+
+function formatTimeRange(startIso: string, endIso: string, tz: string): string {
+  try {
+    const start = new Date(startIso).toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: tz,
+    });
+    const end = new Date(endIso).toLocaleTimeString('en-IN', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: tz,
+    });
+    return `${start} – ${end}`;
+  } catch {
+    return `${new Date(startIso).toLocaleTimeString('en-IN')} – ${new Date(endIso).toLocaleTimeString('en-IN')}`;
+  }
+}
+
+function sessionStatusVariant(
+  status: StudentV2SessionData['status']
+): 'success' | 'default' | 'outline' | 'destructive' {
+  if (status === 'IN_PROGRESS') return 'success';
+  if (status === 'COMPLETED') return 'default';
+  if (status === 'CANCELLED') return 'destructive';
+  return 'outline';
+}
+
+function joinStateMessage(s: StudentV2SessionData): string {
+  if (s.status === 'CANCELLED' || s.joinWindowState === 'CANCELLED') return 'Cancelled';
+  if (s.deliveryMode === 'OFFLINE' || s.joinWindowState === 'NOT_APPLICABLE') return 'In-studio class';
+  if (s.joinWindowState === 'ENDED' || s.status === 'COMPLETED') return 'Class ended';
+  if (s.joinWindowState === 'UPCOMING') return 'Opens during class time';
+  return 'Ready to join';
+}
+
+const STUDENT_MODULE_BAR_ITEMS = [
+  { id: 'v2-dashboard', label: 'Dashboard' },
+  { id: 'v2-batches', label: 'My Batches' },
+  { id: 'v2-calendar', label: 'Calendar' },
+  { id: 'v2-attendance', label: 'Attendance' },
+  { id: 'v2-resources', label: 'Practice Resources' },
+  { id: 'v2-account', label: 'Account' },
+] as const;
+
+type StudentModuleBarId = (typeof STUDENT_MODULE_BAR_ITEMS)[number]['id'];
+
+export function StudentV2DashboardView({
+  mode,
+  dashboard,
+  loading = false,
+  error = null,
+  onRetry,
+  onRefresh,
+  onJoinLiveClass,
+  joiningSessionId = null,
+  joinError = null,
+  ownerActorName,
+  profileHref,
+  ownerBackHref,
+  ownerLiveClassroomHref,
+  ownerAttendanceHref,
+  ownerBatchHref,
+  onUpdateProfile,
+  onOpenSequence,
+  onOpenLivePresentation,
+}: StudentV2DashboardViewProps) {
+  const tz = dashboard?.studio.timezone || 'Asia/Kolkata';
+  const [activeSection, setActiveSection] = useState<StudentModuleBarId>('v2-dashboard');
+
+  useEffect(() => {
+    const syncHash = () => {
+      const rawHash = window.location.hash.replace(/^#/, '');
+      const hash = (rawHash === 'v2-profile' ? 'v2-account' : rawHash) as StudentModuleBarId;
+      if (STUDENT_MODULE_BAR_ITEMS.some((item) => item.id === hash)) {
+        setActiveSection(hash);
+      } else if (!hash) {
+        setActiveSection('v2-dashboard');
+      }
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
+  const [formFullName, setFormFullName] = useState('');
+  const [formPhone, setFormPhone] = useState('');
+  const [formEmail, setFormEmail] = useState('');
+  const [formDob, setFormDob] = useState('');
+  const [formGender, setFormGender] = useState('');
+  const [formAddress, setFormAddress] = useState('');
+  const [formEmergencyName, setFormEmergencyName] = useState('');
+  const [formEmergencyRelation, setFormEmergencyRelation] = useState('');
+  const [formEmergencyPhone, setFormEmergencyPhone] = useState('');
+
+  const openProfileEdit = () => {
+    if (!dashboard) return;
+    const s = dashboard.student;
+    setProfileError(null);
+    setProfileSuccess(null);
+    setFormFullName(s.fullName || '');
+    setFormPhone(s.mobilePhone || '');
+    setFormEmail(s.email || '');
+    setFormDob(s.dateOfBirth || '');
+    setFormGender(s.gender || '');
+    const addr = s.billingAddress;
+    setFormAddress(
+      addr && typeof addr === 'object'
+        ? [addr.street, addr.city, addr.state, addr.postalCode].filter(Boolean).join(', ')
+        : ''
+    );
+    setFormEmergencyName(s.emergencyContactName || '');
+    setFormEmergencyRelation(s.emergencyContactRelation || '');
+    setFormEmergencyPhone(s.emergencyContactPhone || '');
+    setEditingProfile(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdateProfile || savingProfile) return;
+    setSavingProfile(true);
+    setProfileError(null);
+    setProfileSuccess(null);
+    try {
+      await onUpdateProfile({
+        fullName: formFullName.trim(),
+        mobilePhone: formPhone.trim(),
+        email: formEmail.trim() || null,
+        dateOfBirth: formDob.trim() || null,
+        gender: formGender.trim() || null,
+        billingAddress: formAddress.trim() ? { street: formAddress.trim() } : null,
+        emergencyContactName: formEmergencyName.trim() || undefined,
+        emergencyContactRelation: formEmergencyRelation.trim() || undefined,
+        emergencyContactPhone: formEmergencyPhone.trim() || undefined,
+      });
+      setEditingProfile(false);
+      setProfileSuccess('Profile updated successfully.');
+    } catch (err: any) {
+      setProfileError(err?.message || 'Failed to update profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const studentInitials = useMemo(() => {
+    const parts = (dashboard?.student.fullName || 'S').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }, [dashboard?.student.fullName]);
+
+  const formattedAddress = useMemo(() => {
+    const addr = dashboard?.student.billingAddress;
+    if (!addr || typeof addr !== 'object') return null;
+    const text = [addr.street, addr.line1, addr.city, addr.state, addr.postalCode]
+      .filter(Boolean)
+      .join(', ');
+    return text || null;
+  }, [dashboard?.student.billingAddress]);
+
+  const activeBatchesCount = useMemo(
+    () => (dashboard?.enrollments ?? []).filter((e) => e.status === 'ACTIVE').length,
+    [dashboard?.enrollments]
+  );
+
+  const activeUpcomingCount = useMemo(
+    () =>
+      (dashboard?.upcomingSessions ?? []).filter(
+        (s) => s.status !== 'CANCELLED' && s.status !== 'COMPLETED'
+      ).length,
+    [dashboard?.upcomingSessions]
+  );
+
+  const groupedSessions = useMemo(() => {
+    const groups = new Map<string, StudentV2SessionData[]>();
+    for (const s of dashboard?.upcomingSessions ?? []) {
+      const list = groups.get(s.sessionDate) ?? [];
+      list.push(s);
+      groups.set(s.sessionDate, list);
+    }
+    return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [dashboard?.upcomingSessions]);
+
+  const sequenceResources = useMemo(() => {
+    const seen = new Set<string>();
+    const items: Array<{ sessionId: string; title: string; batchName: string; sequenceTitle: string; date: string }> = [];
+    for (const s of dashboard?.upcomingSessions ?? []) {
+      if (!s.studentAccess.viewSequence || !s.sequenceTitle || s.status === 'CANCELLED') continue;
+      const key = `${s.batchId}:${s.sequenceTitle}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        sessionId: s.id,
+        title: s.title,
+        batchName: s.batchName,
+        sequenceTitle: s.sequenceTitle,
+        date: s.sessionDate,
+      });
+    }
+    return items;
+  }, [dashboard?.upcomingSessions]);
+
+  return (
+    <div id="v2-dashboard" className="scroll-mt-28 space-y-6">
+      {/* Owner Delegated Back Button (replaces bulky banner) */}
+      {mode === 'OWNER_DELEGATED' && (
+        <div className="flex items-center justify-between">
+          <a
+            href={ownerBackHref || '/students'}
+            aria-label="Exit delegated student view and return to Students"
+            title={`Owner Delegated View — Student Dashboard${dashboard ? `: ${dashboard.student.fullName}` : ''}${ownerActorName ? ` (${ownerActorName})` : ''}. No student session token is forged.`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-700 backdrop-blur-sm transition-colors hover:bg-rose-500/25 dark:border-rose-400/30 dark:bg-rose-500/20 dark:text-rose-300 dark:hover:bg-rose-500/30"
+          >
+            ← Back
+          </a>
+        </div>
+      )}
+
+      {/* Welcome Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 pb-4 dark:border-stone-800">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+            {mode === 'SELF'
+              ? `Welcome, ${dashboard?.student.fullName || 'Student'}`
+              : dashboard?.student.fullName || 'Student Dashboard'}
+          </h2>
+          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+            {dashboard
+              ? `${dashboard.studio.name} · ${dashboard.student.homeBranchName} · ${tz}`
+              : 'Loading your batches, classes, and attendance...'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {profileHref && mode === 'SELF' && (
+            <a
+              href={profileHref}
+              className="inline-flex h-8 items-center rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-800 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
+            >
+              Profile &amp; Settings
+            </a>
+          )}
+          {onRefresh && (
+            <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
+              Refresh
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Student Module Bar */}
+      <nav
+        aria-label="Student dashboard sections"
+        className="sticky top-0 z-20 flex gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white/95 p-1.5 text-xs font-medium shadow-sm backdrop-blur dark:border-stone-800 dark:bg-stone-950/95 md:gap-2 md:px-2 md:text-sm"
+      >
+        {STUDENT_MODULE_BAR_ITEMS.map((item) => {
+          const isActive = activeSection === item.id;
+          return (
+            <a
+              key={item.id}
+              href={`#${item.id}`}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setActiveSection(item.id)}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 transition-colors ${
+                isActive
+                  ? 'bg-emerald-700 text-white shadow-sm'
+                  : 'text-stone-700 hover:bg-stone-100 hover:text-emerald-800 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-emerald-300'
+              }`}
+            >
+              {item.label}
+            </a>
+          );
+        })}
+      </nav>
+
+      {/* Errors */}
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
+        >
+          <span>{error}</span>
+          {onRetry && (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
+
+      {joinError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+        >
+          {joinError}
+        </div>
+      )}
+
+      {loading && !dashboard ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Card key={i} className="animate-pulse">
+              <CardContent className="p-5 space-y-2">
+                <div className="h-3 w-24 rounded bg-stone-200 dark:bg-stone-800" />
+                <div className="h-7 w-12 rounded bg-stone-200 dark:bg-stone-800" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : dashboard ? (
+        <>
+          {/* Summary KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Active Batches
+                </p>
+                <p className="mt-1 text-2xl font-bold text-stone-900 dark:text-stone-100">
+                  {activeBatchesCount}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Upcoming Classes
+                </p>
+                <p className="mt-1 text-2xl font-bold text-stone-900 dark:text-stone-100">
+                  {activeUpcomingCount}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                  Classes Attended
+                </p>
+                <p className="mt-1 text-2xl font-bold text-emerald-800 dark:text-emerald-300">
+                  {dashboard.attendanceSummary.present + dashboard.attendanceSummary.late}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Total Marked
+                </p>
+                <p className="mt-1 text-2xl font-bold text-stone-900 dark:text-stone-100">
+                  {dashboard.attendanceSummary.totalMarked}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Next Class Spotlight */}
+          {dashboard.nextClass ? (
+            <Card className="border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/70 dark:bg-emerald-950/20">
+              <CardHeader className="pb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="success">
+                    {dashboard.nextClass.status === 'IN_PROGRESS' ? 'Live Now' : 'Next Class'}
+                  </Badge>
+                  <Badge variant="outline">{dashboard.nextClass.deliveryMode}</Badge>
+                  <Badge variant={sessionStatusVariant(dashboard.nextClass.status)}>
+                    {dashboard.nextClass.status.replace('_', ' ')}
+                  </Badge>
+                  {dashboard.nextClass.isMakeup && (
+                    <Badge variant="outline" className="border-sky-400 text-sky-800">
+                      Makeup
+                    </Badge>
+                  )}
+                </div>
+                <CardTitle className="text-xl mt-1">{dashboard.nextClass.title}</CardTitle>
+                <CardDescription className="text-xs text-stone-600 dark:text-stone-300">
+                  {dashboard.nextClass.batchName} ·{' '}
+                  {formatDate(dashboard.nextClass.startTimestamp, tz)} ·{' '}
+                  {formatTimeRange(
+                    dashboard.nextClass.startTimestamp,
+                    dashboard.nextClass.endTimestamp,
+                    tz
+                  )}{' '}
+                  ({tz}) · Teacher: {dashboard.nextClass.instructorName}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 pt-0">
+                {dashboard.nextClass.description && (
+                  <p className="text-xs text-stone-600 dark:text-stone-300">
+                    {dashboard.nextClass.description}
+                  </p>
+                )}
+                {dashboard.nextClass.sequenceTitle && (
+                  <p className="text-xs font-medium text-emerald-900 dark:text-emerald-200">
+                    Sequence: {dashboard.nextClass.sequenceTitle}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {mode === 'SELF' ? (
+                    <>
+                      {dashboard.nextClass.studentAccess.classTimeAccess && dashboard.nextClass.canJoinLive && onJoinLiveClass ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={joiningSessionId === dashboard.nextClass.id}
+                          onClick={() => onJoinLiveClass(dashboard.nextClass!.id)}
+                        >
+                          {joiningSessionId === dashboard.nextClass.id
+                            ? 'Joining…'
+                            : 'Join Class'}
+                        </Button>
+                      ) : dashboard.nextClass.studentAccess.classTimeAccess ? (
+                        <span className="rounded-md border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-600 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300">
+                          {joinStateMessage(dashboard.nextClass)}
+                        </span>
+                      ) : null}
+                      {dashboard.nextClass.studentAccess.viewSequence && dashboard.nextClass.sequenceTitle && dashboard.nextClass.status !== 'CANCELLED' && onOpenSequence && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onOpenSequence(dashboard.nextClass!.id)}
+                        >
+                          View Sequence
+                        </Button>
+                      )}
+                      {dashboard.nextClass.canViewLivePresentation && dashboard.nextClass.sequenceTitle && dashboard.nextClass.status !== 'CANCELLED' && onOpenLivePresentation && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onOpenLivePresentation(dashboard.nextClass!.id)}
+                        >
+                          Live Presentation
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {ownerAttendanceHref && (
+                        <a href={ownerAttendanceHref(dashboard.nextClass.id)}>
+                          <Button variant="primary" size="sm">
+                            Open Attendance / Roster
+                          </Button>
+                        </a>
+                      )}
+                      {dashboard.nextClass.deliveryMode !== 'OFFLINE' &&
+                        ownerLiveClassroomHref && (
+                          <a href={ownerLiveClassroomHref(dashboard.nextClass.id)}>
+                            <Button variant="outline" size="sm">
+                              Open Host Live Classroom
+                            </Button>
+                          </a>
+                        )}
+                      <span className="text-[11px] text-stone-500">
+                        Student join window: {joinStateMessage(dashboard.nextClass)}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card>
+              <CardContent className="p-5 text-xs text-stone-500 dark:text-stone-400">
+                No upcoming classes scheduled right now. Enrolled batch sessions will appear here
+                automatically.
+              </CardContent>
+            </Card>
+          )}
+
+          {/* My Batches */}
+          <section id="v2-batches" className="scroll-mt-24 space-y-3">
+            <div>
+              <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                My Batches ({dashboard.enrollments.length})
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Your enrolled batches, weekly routine, and assigned teachers.
+              </p>
+            </div>
+            {dashboard.enrollments.length === 0 ? (
+              <Card>
+                <CardContent className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                  Not enrolled in any batches yet.
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {dashboard.enrollments.map((enr) => {
+                  const categoryLabel =
+                    enr.category === 'OTHER' && enr.customCategoryLabel
+                      ? enr.customCategoryLabel
+                      : CATEGORY_LABELS[enr.category] || enr.category;
+                  const batchNext = dashboard.upcomingSessions.find(
+                    (s) =>
+                      s.batchId === enr.batchId &&
+                      s.status !== 'CANCELLED' &&
+                      s.status !== 'COMPLETED'
+                  );
+                  return (
+                    <Card key={enr.id}>
+                      <CardHeader className="pb-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <CardTitle className="text-base">
+                            {mode === 'OWNER_DELEGATED' && ownerBatchHref ? (
+                              <a
+                                href={ownerBatchHref(enr.batchId)}
+                                className="hover:text-emerald-700 hover:underline"
+                              >
+                                {enr.batchName}
+                              </a>
+                            ) : (
+                              enr.batchName
+                            )}
+                          </CardTitle>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" className="text-[10px]">
+                              {categoryLabel}
+                            </Badge>
+                            <Badge variant="outline" className="text-[10px]">
+                              {enr.deliveryMode}
+                            </Badge>
+                            <Badge
+                              variant={enr.status === 'ACTIVE' ? 'success' : 'outline'}
+                              className="text-[10px]"
+                            >
+                              {enr.status}
+                            </Badge>
+                          </div>
+                        </div>
+                        <CardDescription className="text-xs">
+                          {enr.branchName}
+                          {enr.defaultTeacherName ? ` · Teacher: ${enr.defaultTeacherName}` : ''}
+                          {enr.pricingPackageLabel ? ` · Plan: ${enr.pricingPackageLabel}` : ''}
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="space-y-2.5 text-xs">
+                        {enr.batchDescription && (
+                          <p className="text-stone-600 dark:text-stone-300">
+                            {enr.batchDescription}
+                          </p>
+                        )}
+                        <p className="text-stone-500 dark:text-stone-400">
+                          Enrollment:{' '}
+                          {enr.startDate
+                            ? formatDate(enr.startDate, tz)
+                            : formatDate(enr.enrolledAt, tz)}
+                          {enr.endDate ? ` – ${formatDate(enr.endDate, tz)}` : ' (ongoing)'}
+                        </p>
+                        {enr.weeklySlots.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {enr.weeklySlots.map((slot) => (
+                              <span
+                                key={slot.id}
+                                className="rounded-md border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] dark:border-stone-700 dark:bg-stone-900"
+                              >
+                                {DAY_NAMES[slot.dayOfWeek] ?? slot.dayOfWeek} {slot.startTime}–
+                                {slot.endTime}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <p className="text-[11px] text-emerald-800 dark:text-emerald-300 pt-1 border-t border-stone-100 dark:border-stone-800">
+                          Next class:{' '}
+                          {batchNext
+                            ? `${formatDate(batchNext.startTimestamp, tz)} · ${formatTimeRange(
+                                batchNext.startTimestamp,
+                                batchNext.endTimestamp,
+                                tz
+                              )}`
+                            : 'None scheduled'}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Student Calendar */}
+          <section id="v2-calendar" className="scroll-mt-24 space-y-3">
+            <div>
+              <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                Class Calendar ({dashboard.upcomingSessions.length})
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Eligible upcoming, cancelled, and makeup classes ({tz}).
+              </p>
+            </div>
+            {groupedSessions.length === 0 ? (
+              <Card>
+                <CardContent className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                  No upcoming classes on your calendar yet.
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-3">
+                {groupedSessions.map(([dateKey, items]) => (
+                  <Card key={dateKey}>
+                    <CardHeader className="py-2.5 px-4 bg-stone-50/70 border-b border-stone-100 dark:bg-stone-900/70 dark:border-stone-800">
+                      <CardTitle className="text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-stone-300">
+                        {formatDate(items[0].startTimestamp, tz)} ({dateKey})
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="p-0 divide-y divide-stone-100 dark:divide-stone-800">
+                      {items.map((s) => (
+                        <div
+                          key={s.id}
+                          className="p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-stone-900 dark:text-stone-100">
+                                {s.title}
+                              </span>
+                              <Badge variant="outline" className="text-[10px]">
+                                {s.batchName}
+                              </Badge>
+                              <Badge variant="outline" className="text-[10px]">
+                                {s.deliveryMode}
+                              </Badge>
+                              <Badge variant={sessionStatusVariant(s.status)} className="text-[10px]">
+                                {s.status.replace('_', ' ')}
+                              </Badge>
+                              {s.isMakeup && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] border-sky-400 text-sky-800"
+                                >
+                                  Makeup
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-stone-500 dark:text-stone-400">
+                              {formatTimeRange(s.startTimestamp, s.endTimestamp, tz)} ·{' '}
+                              {s.instructorName} · {s.branchName}
+                              {s.sequenceTitle ? ` · ${s.sequenceTitle}` : ''}
+                            </p>
+                            {s.status === 'CANCELLED' && s.cancellationReason && (
+                              <p className="text-rose-600 dark:text-rose-400">
+                                Cancelled: {s.cancellationReason}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {mode === 'SELF' ? (
+                              <>
+                                {s.studentAccess.classTimeAccess && s.canJoinLive && onJoinLiveClass ? (
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={joiningSessionId === s.id}
+                                    onClick={() => onJoinLiveClass(s.id)}
+                                  >
+                                    {joiningSessionId === s.id ? 'Joining…' : 'Join Class'}
+                                  </Button>
+                                ) : s.studentAccess.classTimeAccess ? (
+                                  <span className="text-[11px] text-stone-500">
+                                    {joinStateMessage(s)}
+                                  </span>
+                                ) : null}
+                                {s.studentAccess.viewSequence && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenSequence && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onOpenSequence(s.id)}
+                                  >
+                                    Sequence
+                                  </Button>
+                                )}
+                                {s.canViewLivePresentation && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenLivePresentation && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onOpenLivePresentation(s.id)}
+                                  >
+                                    Live View
+                                  </Button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                {ownerAttendanceHref && (
+                                  <a href={ownerAttendanceHref(s.id)}>
+                                    <Button size="sm" variant="outline">
+                                      Attendance
+                                    </Button>
+                                  </a>
+                                )}
+                                {s.deliveryMode !== 'OFFLINE' &&
+                                  s.status !== 'CANCELLED' &&
+                                  ownerLiveClassroomHref && (
+                                    <a href={ownerLiveClassroomHref(s.id)}>
+                                      <Button size="sm" variant="outline">
+                                        Host Room
+                                      </Button>
+                                    </a>
+                                  )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Attendance */}
+          <section id="v2-attendance" className="scroll-mt-24 space-y-3">
+            <div>
+              <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                Attendance Summary &amp; History
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Authoritative session attendance recorded by your instructors.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {[
+                ['Total Marked', dashboard.attendanceSummary.totalMarked, 'text-stone-900 dark:text-stone-100'],
+                ['Present', dashboard.attendanceSummary.present, 'text-emerald-700 dark:text-emerald-300'],
+                ['Late', dashboard.attendanceSummary.late, 'text-amber-700 dark:text-amber-300'],
+                ['Excused', dashboard.attendanceSummary.excused, 'text-sky-700 dark:text-sky-300'],
+                ['Absent', dashboard.attendanceSummary.absent, 'text-rose-700 dark:text-rose-300'],
+              ].map(([label, val, color]) => (
+                <Card key={label as string}>
+                  <CardContent className="p-3 text-center">
+                    <p className="text-[11px] font-medium text-stone-500">{label}</p>
+                    <p className={`text-xl font-bold mt-0.5 ${color}`}>{val}</p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+            <Card>
+              <CardContent className="p-0 divide-y divide-stone-100 dark:divide-stone-800">
+                {dashboard.attendanceHistory.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                    No attendance records have been marked yet.
+                  </p>
+                ) : (
+                  dashboard.attendanceHistory.map((row) => (
+                    <div
+                      key={row.id}
+                      className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-stone-900 dark:text-stone-100">
+                          {row.sessionTitle}
+                        </span>
+                        {row.batchName && (
+                          <span className="ml-2 text-stone-500">({row.batchName})</span>
+                        )}
+                        <p className="text-[11px] text-stone-500">
+                          {row.sessionDate}
+                          {row.notes ? ` · ${row.notes}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          variant={
+                            row.status === 'PRESENT'
+                              ? 'success'
+                              : row.status === 'ABSENT'
+                              ? 'destructive'
+                              : 'outline'
+                          }
+                        >
+                          {row.status}
+                        </Badge>
+                        {mode === 'OWNER_DELEGATED' && ownerAttendanceHref && (
+                          <a
+                            href={ownerAttendanceHref(row.sessionInstanceId)}
+                            className="font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                          >
+                            Edit
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </section>
+
+          {/* Practice & Learning Resources (Read-Only) */}
+          <section id="v2-resources" className="scroll-mt-24 space-y-3">
+            <div>
+              <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                Practice &amp; Learning Resources
+              </h3>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Published Studio V3 class sequences assigned to your upcoming sessions.
+              </p>
+            </div>
+            <Card>
+              <CardContent className="p-4 space-y-2 text-xs">
+                {sequenceResources.length === 0 ? (
+                  <p className="py-4 text-center text-stone-500 dark:text-stone-400">
+                    No student-facing practice resources are published yet. When your studio attaches
+                    a practice guide or sequence to your classes, it will appear here.
+                  </p>
+                ) : (
+                  sequenceResources.map((item) => (
+                    <div
+                      key={`${item.sessionId}-${item.sequenceTitle}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-200 p-3 dark:border-stone-800"
+                    >
+                      <div>
+                        <p className="font-semibold text-stone-900 dark:text-stone-100">
+                          {item.sequenceTitle}
+                        </p>
+                        <p className="text-stone-500">
+                          {item.batchName} · {item.title} ({item.date})
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline">Read-Only Sequence</Badge>
+                        {mode === 'SELF' && onOpenSequence && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onOpenSequence(item.sessionId)}
+                          >
+                            View Sequence
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </section>
+
+          {/* Student Profile */}
+          <section
+            id="v2-account"
+            className={activeSection === 'v2-account' ? 'scroll-mt-24 space-y-3' : 'hidden'}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                  Student Profile
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  {mode === 'SELF'
+                    ? 'Your personal, contact, and emergency details.'
+                    : 'Selected student profile details (Owner authorized view).'}
+                </p>
+              </div>
+              {onUpdateProfile && !editingProfile && (
+                <Button size="sm" variant="outline" onClick={openProfileEdit}>
+                  Edit Profile
+                </Button>
+              )}
+            </div>
+
+            {profileSuccess && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+                {profileSuccess}
+              </div>
+            )}
+            {profileError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
+              >
+                {profileError}
+              </div>
+            )}
+
+            <Card>
+              <CardContent className="p-5 space-y-5 text-xs">
+                <div className="flex flex-wrap items-center gap-3 pb-4 border-b border-stone-100 dark:border-stone-800">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-900">
+                    {studentInitials}
+                  </div>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-semibold text-stone-900 dark:text-stone-100">
+                        {dashboard.student.fullName}
+                      </span>
+                      {dashboard.student.status && (
+                        <Badge
+                          variant={dashboard.student.status === 'ACTIVE' ? 'success' : 'outline'}
+                          className="text-[10px]"
+                        >
+                          {dashboard.student.status}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      {dashboard.studio.name} · {dashboard.student.homeBranchName}
+                      {dashboard.student.joinedAt
+                        ? ` · Joined ${formatDate(dashboard.student.joinedAt, tz)}`
+                        : ''}
+                    </p>
+                    <p className="text-[10px] font-mono text-stone-400">
+                      ID: {dashboard.student.id}
+                    </p>
+                  </div>
+                </div>
+
+                {editingProfile ? (
+                  <form onSubmit={handleSaveProfile} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-medium text-stone-700 dark:text-stone-300">
+                          Full Name
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          value={formFullName}
+                          onChange={(e) => setFormFullName(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-stone-700 dark:text-stone-300">
+                          Mobile Number
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={formPhone}
+                          onChange={(e) => setFormPhone(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-stone-700 dark:text-stone-300">
+                          Email
+                        </label>
+                        <input
+                          type="email"
+                          value={formEmail}
+                          onChange={(e) => setFormEmail(e.target.value)}
+                          placeholder="Not provided"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-stone-700 dark:text-stone-300">
+                          Date of Birth
+                        </label>
+                        <input
+                          type="date"
+                          value={formDob}
+                          onChange={(e) => setFormDob(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-stone-700 dark:text-stone-300">
+                          Gender
+                        </label>
+                        <input
+                          type="text"
+                          value={formGender}
+                          onChange={(e) => setFormGender(e.target.value)}
+                          placeholder="Optional"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-stone-700 dark:text-stone-300">
+                          Address
+                        </label>
+                        <input
+                          type="text"
+                          value={formAddress}
+                          onChange={(e) => setFormAddress(e.target.value)}
+                          placeholder="Street, city, state"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-stone-100 dark:border-stone-800 space-y-2">
+                      <p className="font-semibold text-stone-700 dark:text-stone-300">
+                        Emergency Contact
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input
+                          type="text"
+                          value={formEmergencyName}
+                          onChange={(e) => setFormEmergencyName(e.target.value)}
+                          placeholder="Contact name"
+                          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                        <input
+                          type="text"
+                          value={formEmergencyRelation}
+                          onChange={(e) => setFormEmergencyRelation(e.target.value)}
+                          placeholder="Relation"
+                          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                        <input
+                          type="tel"
+                          value={formEmergencyPhone}
+                          onChange={(e) => setFormEmergencyPhone(e.target.value)}
+                          placeholder="Phone number"
+                          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={savingProfile}
+                        onClick={() => {
+                          setEditingProfile(false);
+                          setProfileError(null);
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button type="submit" size="sm" variant="primary" disabled={savingProfile}>
+                        {savingProfile ? 'Saving…' : 'Save Changes'}
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <p className="text-[11px] font-medium text-stone-500">Email</p>
+                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
+                        {dashboard.student.email || 'Not provided'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-stone-500">Mobile</p>
+                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
+                        {dashboard.student.mobilePhone || 'Not provided'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-stone-500">Date of Birth</p>
+                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
+                        {dashboard.student.dateOfBirth || 'Not provided'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-stone-500">Gender</p>
+                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
+                        {dashboard.student.gender || 'Not provided'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-stone-500">Address</p>
+                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
+                        {formattedAddress || 'Not provided'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-medium text-stone-500">Emergency Contact</p>
+                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
+                        {dashboard.student.emergencyContactName
+                          ? `${dashboard.student.emergencyContactName} (${dashboard.student.emergencyContactRelation || 'Contact'}) · ${dashboard.student.emergencyContactPhone || '—'}`
+                          : 'Not provided'}
+                      </p>
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-3 pt-2 border-t border-stone-100 dark:border-stone-800 flex flex-wrap gap-4 text-[11px] text-stone-600 dark:text-stone-400">
+                      <span>
+                        <strong>{activeBatchesCount}</strong> active batch
+                        {activeBatchesCount === 1 ? '' : 'es'}
+                      </span>
+                      <span>
+                        <strong>{dashboard.enrollments.length}</strong> total enrollment
+                        {dashboard.enrollments.length === 1 ? '' : 's'}
+                      </span>
+                      <span>
+                        Profile photo: <em>Not supported yet (showing initials)</em>
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}

@@ -16,15 +16,12 @@ import {
   CancelBookingRequest,
   CancelBookingSchema,
   BookingListQuerySchema,
-  JoinWaitlistRequest,
-  JoinWaitlistSchema,
   MarkAttendanceRequest,
   MarkAttendanceSchema,
   CheckOutAttendanceRequest,
   CheckOutAttendanceSchema,
 } from '@yogaos/contracts';
 import { BookingsService } from './bookings.service.js';
-import { WaitlistService } from './waitlist.service.js';
 import { AttendanceService } from './attendance.service.js';
 import { OnlineClassroomService } from './online-classroom.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
@@ -39,7 +36,6 @@ import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js'
 export class BookingsController {
   constructor(
     private readonly bookingsService: BookingsService,
-    private readonly waitlistService: WaitlistService,
     private readonly attendanceService: AttendanceService,
     private readonly onlineClassroom: OnlineClassroomService,
   ) {}
@@ -187,71 +183,6 @@ export class BookingsController {
     return {
       success: true,
       data: cancelled,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('waitlist')
-  @HttpCode(HttpStatus.CREATED)
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST', 'INSTRUCTOR')
-  async joinWaitlist(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: JoinWaitlistRequest
-  ) {
-    if (!user.activeTenantId) {
-      throw new BadRequestException('No active organization context selected');
-    }
-    const validated = JoinWaitlistSchema.parse(body);
-    const entry = await this.waitlistService.joinWaitlist(
-      user.activeTenantId,
-      validated,
-      user.id,
-      extractUserBranchScope(user)
-    );
-    return {
-      success: true,
-      data: entry,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('waitlist/:id/cancel')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST', 'INSTRUCTOR')
-  async cancelWaitlist(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string
-  ) {
-    if (!user.activeTenantId) {
-      throw new BadRequestException('No active organization context selected');
-    }
-    await this.waitlistService.cancelWaitlist(
-      user.activeTenantId,
-      id,
-      user.id,
-      extractUserBranchScope(user)
-    );
-  }
-
-  @Post('waitlist/:id/promote')
-  @HttpCode(HttpStatus.OK)
-  @RequireRoles('OWNER', 'MANAGER', 'RECEPTIONIST', 'INSTRUCTOR')
-  async promoteWaitlist(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string
-  ) {
-    if (!user.activeTenantId) {
-      throw new BadRequestException('No active organization context selected');
-    }
-    const booking = await this.waitlistService.promoteWaitlistEntry(
-      user.activeTenantId,
-      id,
-      user.id,
-      extractUserBranchScope(user)
-    );
-    return {
-      success: true,
-      data: booking,
       timestamp: new Date().toISOString(),
     };
   }
