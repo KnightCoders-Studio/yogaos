@@ -781,19 +781,31 @@ export const instituteResources: Record<string, InstituteResource> = {
     "fields": [
       {
         "key": "title",
-        "label": "Expense",
+        "label": "Expense description",
         "type": "text",
         "required": true
       },
       {
         "key": "category",
         "label": "Category",
-        "type": "text",
-        "required": true
+        "type": "select",
+        "required": true,
+        "options": [
+          "RENT",
+          "UTILITIES",
+          "MAINTENANCE",
+          "MARKETING",
+          "SUPPLIES",
+          "SOFTWARE",
+          "TRAVEL",
+          "PROFESSIONAL_FEES",
+          "TAXES_LICENCES",
+          "OTHER"
+        ]
       },
       {
         "key": "amountMinor",
-        "label": "Amount (minor currency units)",
+        "label": "Amount (₹)",
         "type": "int",
         "required": true,
         "min": 1,
@@ -807,7 +819,7 @@ export const instituteResources: Record<string, InstituteResource> = {
       },
       {
         "key": "reference",
-        "label": "Reference",
+        "label": "Bill / receipt number",
         "type": "text",
         "required": false
       }
@@ -829,13 +841,13 @@ export const instituteResources: Record<string, InstituteResource> = {
       },
       {
         "key": "period",
-        "label": "Salary month (YYYY-MM)",
+        "label": "Salary month",
         "type": "month",
         "required": true
       },
       {
         "key": "amountMinor",
-        "label": "Amount (minor currency units)",
+        "label": "Net salary (₹)",
         "type": "int",
         "required": true,
         "min": 1,

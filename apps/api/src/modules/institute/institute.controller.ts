@@ -15,7 +15,7 @@ export class InstituteController{
  @Get('inventory/summary') async inventorySummary(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.inventorySummary(u));}
  @Get('inventory/product/:id') async inventoryProduct(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string){return ok(await this.service.inventoryProduct(u,id));}
  @Post('inventory/bulk') async inventoryBulk(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.inventoryBulk(u,body));}
- @Get('reports') async reports(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.reports(u));}
+ @Get('reports') async reports(@CurrentUser() u:AuthenticatedUser,@Query('from') from?:string,@Query('to') to?:string){return ok(await this.service.reports(u,from,to));}
  @Get('teaching') async teaching(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.teaching(u));}
  @Get('academics/workspace') async academicsWorkspace(@CurrentUser() u:AuthenticatedUser,@Query('courseId') courseId?:string){return ok(await this.service.academicsWorkspace(u,courseId));}
  @Get('academics/training-invoices') async trainingInvoices(@CurrentUser() u:AuthenticatedUser,@Query('courseId') courseId:string,@Query('studentId') studentId:string){return ok(await this.service.trainingInvoices(u,courseId,studentId));}

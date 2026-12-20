@@ -22,10 +22,13 @@ export function AdmissionDecision({
   application,
   reload,
   compact = false,
+  onDone,
 }: {
   application: Application;
   reload: () => Promise<void>;
   compact?: boolean;
+  /** Called after a review action succeeds, so the page can confirm it and move the workflow on. */
+  onDone?: (action: string) => void;
 }) {
   const { memberships, activeTenantId, token } = useAuth();
   const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
@@ -67,6 +70,7 @@ export function AdmissionDecision({
         });
         setNote('');
         await reload();
+        onDone?.(action);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update the application.');

@@ -6,9 +6,9 @@ import {SequencesV2Service} from '../src/modules/sequences/sequences-v2.service.
 import {PracticeActivitiesService} from '../src/modules/practice-activities/practice-activities.service.js';
 import {extractTimelineRange,normalizeTimeline} from '@yogaos/timeline-engine';
 
-it('creates, lists, updates and reloads folder sequences and extracted Asanas in yogaos_dev:5433',async()=>{
+it('creates, lists, updates and reloads folder sequences and extracted Asanas in the local yogaos_dev database',async()=>{
  const url=new URL(getEnv().DATABASE_URL);
- expect(['localhost','127.0.0.1']).toContain(url.hostname);expect(url.port).toBe('5433');expect(url.pathname).toBe('/yogaos_dev');
+ expect(['localhost','127.0.0.1']).toContain(url.hostname);expect(url.port).toBe(String(getEnv().POSTGRES_PORT));expect(url.pathname).toBe('/yogaos_dev');
  const member=await prisma.organizationMember.findFirst({select:{tenantId:true,userId:true}});
  expect(member,'A studio member is required for this DB workflow test').toBeTruthy();
  const {tenantId,userId}=member!;

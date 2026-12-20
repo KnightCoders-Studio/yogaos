@@ -120,8 +120,11 @@ export class InvoicesController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    if (!reason || reason.trim().length < 3) {
+    if (typeof reason !== 'string' || reason.trim().length < 3) {
       throw new BadRequestException('A reason of at least 3 characters is required to void an invoice');
+    }
+    if (reason.trim().length > 500) {
+      throw new BadRequestException('Void reason must be at most 500 characters');
     }
     const invoice = await this.invoicesService.voidInvoice(
       user.activeTenantId,

@@ -362,7 +362,7 @@ export default function StudentsListPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-stone-700">Mobile Phone</label>
-                  <input
+                  <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={mobilePhone}
                     onChange={(e) => setMobilePhone(e.target.value)}
@@ -400,7 +400,7 @@ export default function StudentsListPage() {
                   </div>
                   <div>
                     <label className="block text-xs text-stone-600">Contact Phone</label>
-                    <input
+                    <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                       type="tel"
                       value={emergencyPhone}
                       onChange={(e) => setEmergencyPhone(e.target.value)}

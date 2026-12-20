@@ -89,7 +89,7 @@ export const CreateBatchSchema = z.object({
   defaultSequenceVersionId: z.string().uuid().optional().nullable(),
   startDate: z.string().datetime(), // ISO string
   endDate: z.string().datetime().optional().nullable(),
-  capacity: z.number().int().min(1, 'Capacity must be at least 1'),
+  capacity: z.number().int().min(1, 'Capacity must be at least 1').max(1000, 'Capacity is too large'),
   sessionDurationMins: z.number().int().min(15).max(360).default(60),
   daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1, 'At least one day of the week must be selected'),
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Start time must be HH:mm (24-hour format)'),
@@ -97,6 +97,16 @@ export const CreateBatchSchema = z.object({
 });
 
 export type CreateBatchRequest = z.input<typeof CreateBatchSchema>;
+
+/** Create-batch input with cross-field checks (end after start). Use this for parsing requests. */
+export const CreateBatchRequestSchema = CreateBatchSchema.superRefine((batch, ctx) => {
+  if (batch.endDate && Date.parse(batch.endDate) < Date.parse(batch.startDate)) {
+    ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after the start date' });
+  }
+  if (batch.endTime <= batch.startTime) {
+    ctx.addIssue({ code: 'custom', path: ['endTime'], message: 'End time must be after the start time' });
+  }
+});
 
 export const UpdateBatchSchema = z.object({
   name: z.string().min(2).max(150).optional(),

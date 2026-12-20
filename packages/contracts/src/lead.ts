@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { phoneField } from './common.js';
 
 export const LeadStatusEnum = z.enum(['NEW', 'CONTACTED', 'TRIAL_BOOKED', 'CONVERTED', 'LOST']);
 export type LeadStatusType = z.infer<typeof LeadStatusEnum>;
@@ -9,7 +10,7 @@ export type LeadSourceType = z.infer<typeof LeadSourceEnum>;
 export const CreateLeadSchema = z.object({
   branchId: z.string().uuid().optional().nullable(),
   fullName: z.string().min(2, 'Full name must be at least 2 characters').max(150),
-  phone: z.string().min(6, 'Valid phone number is required').max(32),
+  phone: phoneField(),
   email: z.string().email('Invalid email address').optional().nullable(),
   source: LeadSourceEnum.optional().default('WALK_IN'),
   interestedProgram: z.string().max(100).optional().nullable(),
@@ -23,7 +24,7 @@ export type CreateLeadRequest = z.input<typeof CreateLeadSchema>;
 export const UpdateLeadSchema = z.object({
   branchId: z.string().uuid().optional().nullable(),
   fullName: z.string().min(2).max(150).optional(),
-  phone: z.string().min(6).max(32).optional(),
+  phone: phoneField().optional(),
   email: z.string().email().optional().nullable(),
   source: LeadSourceEnum.optional(),
   interestedProgram: z.string().max(100).optional().nullable(),
@@ -56,7 +57,7 @@ export type LeadActivity = {
 export const ConvertLeadSchema = z.object({
   homeBranchId: z.string().uuid('Home branch ID is required for converted student'),
   emergencyContactName: z.string().min(2, 'Emergency contact name is required').max(150),
-  emergencyContactPhone: z.string().min(6, 'Emergency contact phone is required').max(32),
+  emergencyContactPhone: phoneField('Enter a valid emergency contact phone (8–15 digits)'),
   emergencyContactRelation: z.string().min(2, 'Emergency contact relation is required').max(64),
   dateOfBirth: z.string().datetime().optional().nullable(),
   gender: z.string().max(32).optional().nullable(),

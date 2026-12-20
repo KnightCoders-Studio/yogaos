@@ -225,7 +225,7 @@ export function WalkInModal({ open, onClose, onSuccess, defaultSessionId }: Walk
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-stone-700">Mobile Phone</label>
-                  <input
+                  <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     required
                     value={mobilePhone}
@@ -275,7 +275,7 @@ export function WalkInModal({ open, onClose, onSuccess, defaultSessionId }: Walk
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-stone-700">Emergency Phone</label>
-                  <input
+                  <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={emergencyContactPhone}
                     onChange={(e) => setEmergencyContactPhone(e.target.value)}

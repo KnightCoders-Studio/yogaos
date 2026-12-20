@@ -489,6 +489,11 @@ export default function StudioSettingsPage() {
           <p className="text-sm text-stone-500 dark:text-stone-400">
             Manage studio profile, physical branches, shala rooms, and teachers/staff in one place.
           </p>
+          {loading && (
+            <p role="status" className="mt-1 text-xs font-medium text-stone-400 animate-pulse">
+              Loading settings…
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -613,7 +618,7 @@ export default function StudioSettingsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">GSTIN (Optional)</label>
-                    <input
+                    <input pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" title="Enter a valid 15-character GSTIN, e.g. 29ABCDE1234F1Z5"
                       type="text"
                       value={gstin}
                       onChange={(e) => setGstin(e.target.value.toUpperCase())}
@@ -988,7 +993,7 @@ export default function StudioSettingsPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-stone-700">Phone (Optional)</label>
-                  <input
+                  <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={provPhone}
                     onChange={(e) => setProvPhone(e.target.value)}
@@ -1359,7 +1364,7 @@ export default function StudioSettingsPage() {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-xs font-medium text-stone-700">Phone</label>
-                  <input
+                  <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}

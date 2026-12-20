@@ -84,7 +84,7 @@ export default function RegisterPage() {
 
             <div className="space-y-1">
               <label className="text-xs font-medium text-stone-700">Mobile Phone (+91)</label>
-              <input
+              <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -94,11 +94,14 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-700">Password (8+ chars)</label>
+              <label className="text-xs font-medium text-stone-700">Password (8+ characters, with a letter and a number)</label>
               <input
                 type="password"
                 required
                 minLength={8}
+                maxLength={128}
+                pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,128}"
+                title="Use at least 8 characters, including a letter and a number"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"

@@ -5,6 +5,8 @@ async function seed() {
   if(process.env.NODE_ENV==='production')throw new Error('Demo seeding is disabled in production');
   console.log('Seeding YogaOS demo workspace...');
 
+  // Demo password for every seeded account. Local manual QA accounts created through the Academy
+  // register page (yttc.trainee@example.test, yttc.trainee2@example.test) use the same password.
   const passwordHash = await bcrypt.hash('YogaOS@2026', 12);
 
   // 1. Demo Users

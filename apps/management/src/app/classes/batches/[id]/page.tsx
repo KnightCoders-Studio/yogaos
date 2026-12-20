@@ -3,7 +3,7 @@
 import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
-import { getApiClient } from '@yogaos/api-client';
+import { getApiClient, type BatchStudentRoster } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type { BatchDetails, InstructorSummary, SessionDetails } from '@yogaos/contracts';
 import { SequenceBatchAssignment } from '../../../../components/sequence-batch-assignment';
@@ -17,6 +17,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const { activeTenantId, activeRole, token } = useAuth();
   const [batch, setBatch] = useState<BatchDetails | null>(null);
   const [sessions, setSessions] = useState<SessionDetails[]>([]);
+  const [roster, setRoster] = useState<BatchStudentRoster | null>(null);
+  const [rosterError, setRosterError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -45,10 +47,17 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     try {
       setLoading(true);
       setError(null);
-      const [b, instList] = await Promise.all([
+      setRosterError(null);
+      const [b, instList, studentRoster] = await Promise.all([
         client.getBatch(batchId),
         client.getInstructors().catch(() => []),
+        // The roster needs student permissions; the rest of the page still works without it.
+        client.getBatchStudents(batchId).catch((rosterErr: any) => {
+          setRosterError(rosterErr?.message || 'Could not load students');
+          return null;
+        }),
       ]);
+      setRoster(studentRoster);
       setBatch(b);
       setInstructors(instList);
       setSelectedInstructorId(b.instructorId);
@@ -253,6 +262,11 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
             <CardTitle className="text-sm font-medium text-stone-500">Capacity & Dates</CardTitle>
           </CardHeader>
           <CardContent>
+            {roster && (
+              <div className="mb-1 text-xs font-semibold text-emerald-700">
+                {roster.activeCount} of {batch.capacity} seats filled
+              </div>
+            )}
             <div className="text-xl font-bold text-stone-900">
               {batch.capacity} Students{' '}
               <span className="text-xs text-stone-400 font-normal">
@@ -266,6 +280,75 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           </CardContent>
         </Card>
       </div>
+
+      <Card className="mb-8">
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-base">Students in this batch</CardTitle>
+            <CardDescription>
+              Course trainees are added automatically when their admission is confirmed. Members appear when their plan is tied to this batch.
+            </CardDescription>
+          </div>
+          {roster && (
+            <span className="text-xs font-medium text-stone-500">
+              {roster.activeCount} active / {batch.capacity} seats
+            </span>
+          )}
+        </CardHeader>
+        <CardContent className="p-0">
+          {rosterError ? (
+            <p className="px-4 pb-4 text-sm text-stone-500">{rosterError}</p>
+          ) : !roster ? (
+            <p className="px-4 pb-4 text-sm text-stone-500" role="status">Loading students…</p>
+          ) : roster.students.length === 0 ? (
+            <p className="px-4 pb-4 text-sm text-stone-500">
+              No students yet. Confirm a course admission for this batch, or assign a plan tied to it.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm text-stone-700">
+                <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500">
+                  <tr>
+                    <th className="px-4 py-3">Student</th>
+                    <th className="px-4 py-3">Phone</th>
+                    <th className="px-4 py-3">Joined through</th>
+                    <th className="px-4 py-3">Since</th>
+                    <th className="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {roster.students.map((row) => (
+                    <tr key={`${row.source}-${row.studentId}-${row.program}`}>
+                      <td className="px-4 py-3">
+                        <Link href={`/students/${row.studentId}`} className="font-medium text-stone-900 hover:text-emerald-700 hover:underline">
+                          {row.fullName}
+                        </Link>
+                        {row.email && <div className="text-xs text-stone-500">{row.email}</div>}
+                      </td>
+                      <td className="px-4 py-3">{row.mobilePhone || '—'}</td>
+                      <td className="px-4 py-3">
+                        <span className={`mr-2 rounded px-1.5 py-0.5 text-[10px] font-semibold ${row.source === 'COURSE' ? 'bg-indigo-50 text-indigo-700' : 'bg-stone-100 text-stone-600'}`}>
+                          {row.source === 'COURSE' ? (row.programKind === 'YTTC' ? 'YTTC' : 'Course') : 'Plan'}
+                        </span>
+                        {row.program}
+                      </td>
+                      <td className="px-4 py-3">
+                        {new Date(row.since).toLocaleDateString()}
+                        {row.until && <div className="text-xs text-stone-500">until {new Date(row.until).toLocaleDateString()}</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={row.status === 'ACTIVE' ? 'success' : row.status === 'COMPLETED' ? 'outline' : 'warning'}>
+                          {row.status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card className="mb-8">
         <CardHeader className="flex flex-row items-center justify-between">

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { phoneField } from './common.js';
 
 export const UserRoleSchema = z.enum([
   'OWNER',
@@ -23,18 +24,23 @@ export const MemberStatusSchema = z.enum(['INVITED', 'ACTIVE', 'SUSPENDED']);
 export type MemberStatus = z.infer<typeof MemberStatusSchema>;
 
 export const RegisterRequestSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8, 'Password must be at least 8 characters long'),
-  fullName: z.string().min(2, 'Full name must be at least 2 characters long'),
-  phone: z.string().optional(),
+  email: z.string().trim().toLowerCase().max(254, 'Email is too long').email('Enter a valid email address'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters long')
+    .max(128, 'Password must be at most 128 characters long')
+    .regex(/[A-Za-z]/, 'Password must contain at least one letter')
+    .regex(/\d/, 'Password must contain at least one number'),
+  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters long').max(150, 'Full name is too long'),
+  phone: z.preprocess((value) => (value === '' || value === null ? undefined : value), phoneField().optional()),
   portal: z.enum(['ACADEMY','MANAGEMENT']).optional(),
   academyJourney: z.enum(['student','training','careers']).optional(),
 });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
 
 export const LoginRequestSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1, 'Password is required'),
+  email: z.string().trim().toLowerCase().max(254).email('Enter a valid email address'),
+  password: z.string().min(1, 'Password is required').max(128),
   portal: z.enum(['ACADEMY','MANAGEMENT']).optional(),
   academyJourney: z.enum(['student','training','careers']).optional(),
 });

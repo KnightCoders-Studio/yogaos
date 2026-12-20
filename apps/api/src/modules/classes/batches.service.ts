@@ -168,6 +168,71 @@ export class BatchesService {
     };
   }
 
+  /**
+   * Everyone who belongs to this batch: course trainees (YTTC etc., added on admission Confirm)
+   * and members whose fixed-batch plan is tied to it. Access checks reuse getBatch.
+   */
+  async getBatchStudents(
+    tenantId: string,
+    id: string,
+    branchScope?: BranchScopeContext,
+    allowedInstructorId?: string,
+  ) {
+    const batch = await this.getBatch(tenantId, id, branchScope, allowedInstructorId);
+    const now = new Date();
+    const studentSelect = { id: true, fullName: true, mobilePhone: true, email: true, status: true, deletedAt: true } as const;
+    const [enrollments, memberships] = await Promise.all([
+      prisma.instituteEnrollment.findMany({
+        where: { tenantId, batchId: id, status: { not: 'WITHDRAWN' } },
+        select: {
+          id: true, status: true, createdAt: true, attendancePercent: true,
+          rel_courseId: { select: { name: true, kind: true } },
+          rel_studentId: { select: studentSelect },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+      prisma.studentMembership.findMany({
+        where: { tenantId, batchIdSnapshot: id, deletedAt: null, status: { in: ['ACTIVE', 'FROZEN'] }, expiryDate: { gte: now } },
+        select: { id: true, status: true, startDate: true, expiryDate: true, planNameSnapshot: true, student: { select: studentSelect } },
+        orderBy: { startDate: 'asc' },
+      }),
+    ]);
+    const rows = [
+      ...enrollments
+        .filter((e) => !e.rel_studentId.deletedAt)
+        .map((e) => ({
+          studentId: e.rel_studentId.id,
+          fullName: e.rel_studentId.fullName,
+          mobilePhone: e.rel_studentId.mobilePhone,
+          email: e.rel_studentId.email,
+          source: 'COURSE' as const,
+          program: e.rel_courseId.name,
+          programKind: e.rel_courseId.kind,
+          status: e.status,
+          since: e.createdAt.toISOString(),
+          until: null as string | null,
+          attendancePercent: e.attendancePercent,
+        })),
+      ...memberships
+        .filter((m) => !m.student.deletedAt)
+        .map((m) => ({
+          studentId: m.student.id,
+          fullName: m.student.fullName,
+          mobilePhone: m.student.mobilePhone,
+          email: m.student.email,
+          source: 'MEMBERSHIP' as const,
+          program: m.planNameSnapshot,
+          programKind: null as string | null,
+          status: m.status,
+          since: m.startDate.toISOString(),
+          until: m.expiryDate.toISOString(),
+          attendancePercent: null as number | null,
+        })),
+    ];
+    const active = new Set(rows.filter((r) => r.status === 'ACTIVE').map((r) => r.studentId)).size;
+    return { batchId: batch.id, capacity: batch.capacity, activeCount: active, students: rows };
+  }
+
   async getBatch(
     tenantId: string,
     id: string,

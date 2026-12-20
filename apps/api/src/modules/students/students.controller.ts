@@ -211,6 +211,12 @@ export class StudentsController {
   }
 
   @Get(':id/timeline')
+  @RequireAnyPermission(
+    Permissions.STUDENT_CREATE,
+    Permissions.STUDENT_EDIT_PROFILE,
+    Permissions.STUDENT_VIEW_BILLING_ONLY,
+    Permissions.STUDENT_HEALTH_VIEW
+  )
   async getTimeline(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string
@@ -231,6 +237,12 @@ export class StudentsController {
   }
 
   @Get(':id/tracking')
+  @RequireAnyPermission(
+    Permissions.STUDENT_CREATE,
+    Permissions.STUDENT_EDIT_PROFILE,
+    Permissions.STUDENT_VIEW_BILLING_ONLY,
+    Permissions.STUDENT_HEALTH_VIEW
+  )
   async getTracking(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string

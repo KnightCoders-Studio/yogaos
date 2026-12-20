@@ -16,7 +16,7 @@ describe('functional cue Kokoro preparation',()=>{
   const exhale=await service.saveGeneratedAudio('tenant',{title:'Cue: Exhale',text:'Exhale',language:'en-us',voiceId:'af_bella',speed:1},'user',{protocol:'http',host:'api.test'});
   expect(synthesize).toHaveBeenCalledTimes(3);expect(synthesize).toHaveBeenCalledWith({text:'5',language:'en-us',voiceId:'af_bella',speed:1});
   expect(timer.asset.ttsConfig).toMatchObject({provider:'kokoro-onnx',language:'en-us',voiceId:'af_bella',text:'5'});
-  expect(inhale.asset.url).toContain('/v1/media/files/');expect(exhale.asset.ttsConfig.text).toBe('Exhale');
+  expect(inhale.asset.url).toContain('/v1/media/files/');expect(exhale.asset.ttsConfig).toMatchObject({text:'Exhale'});
   expect(createMedia.mock.calls.map(call=>call[1].sourceKind)).toEqual(['TTS_GENERATED','TTS_GENERATED','TTS_GENERATED']);
  });
  it('rejects a voice that is unavailable for the selected language',async()=>{

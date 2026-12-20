@@ -84,9 +84,9 @@ export type UpdateOrganizationTaxSettingsRequest = z.input<typeof UpdateOrganiza
 // ----------------------------------------------------------------------------
 export const CreateInvoiceLineItemSchema = z.object({
   description: z.string().trim().min(1, 'Description is required').max(255),
-  sacCode: z.string().trim().default('9992'),
-  quantity: z.coerce.number<number>().int().min(1).default(1),
-  unitPrice: z.coerce.number<number>().min(0, 'Unit price cannot be negative'),
+  sacCode: z.string().trim().regex(/^\d{4,8}$/, 'SAC/HSN code must be 4–8 digits').default('9992'),
+  quantity: z.coerce.number<number>().int('Quantity must be a whole number').min(1, 'Quantity must be at least 1').max(1000, 'Quantity is too large').default(1),
+  unitPrice: z.coerce.number<number>().min(0, 'Unit price cannot be negative').max(10_000_000, 'Unit price is too large'),
   discountAmount: z.coerce.number<number>().min(0).default(0),
   taxRatePercent: z.coerce.number<number>().min(0).max(100).optional(),
 });
@@ -119,8 +119,18 @@ export const CreateInvoiceSchema = z.object({
   branchId: z.string().uuid().optional().nullable(),
   studentMembershipId: z.string().uuid().optional().nullable(),
   membershipPlanId: z.string().uuid().optional().nullable(),
-  dueDate: z.string().optional().nullable(),
-  customerGstin: z.string().trim().optional().nullable(),
+  dueDate: z
+    .string()
+    .refine((value) => Number.isFinite(Date.parse(value)), 'Due date must be a valid date')
+    .optional()
+    .nullable(),
+  customerGstin: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((value) => value === '' || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value), 'Enter a valid 15-character GSTIN')
+    .optional()
+    .nullable(),
   customerStateCode: z.string().trim().max(2).optional().nullable(),
   discountAmount: z.coerce.number<number>().min(0).default(0),
   notes: z.string().trim().max(500).optional().nullable(),
@@ -199,7 +209,11 @@ export const RecordPaymentSchema = z.object({
   invoiceId: z.string().uuid().optional().nullable(),
   studentMembershipId: z.string().uuid().optional().nullable(),
   branchId: z.string().uuid().optional().nullable(),
-  amount: z.coerce.number<number>().positive('Payment amount must be greater than zero'),
+  amount: z.coerce
+    .number<number>()
+    .positive('Payment amount must be greater than zero')
+    .max(10_000_000, 'Payment amount is too large')
+    .refine((value) => Math.round(value * 100) === value * 100 || Math.abs(Math.round(value * 100) - value * 100) < 1e-6, 'Payment amount can have at most 2 decimal places'),
   paymentMode: PaymentModeEnum,
   utrReference: z.string().trim().max(100).optional().nullable(),
   notes: z.string().trim().max(500).optional().nullable(),

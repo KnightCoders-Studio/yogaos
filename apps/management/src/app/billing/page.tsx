@@ -303,6 +303,11 @@ export default function BillingDashboardPage() {
           <p className="text-sm text-stone-500">
             Multi-mode payments, renewals, gateways, automated reminders, and daily reconciliation.
           </p>
+          {loading && (
+            <p role="status" className="mt-1 text-xs font-medium text-stone-400 animate-pulse">
+              Loading billing data…
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <Link href="/billing/invoices">
@@ -1084,7 +1089,7 @@ export default function BillingDashboardPage() {
                   <label className="block text-xs font-semibold text-stone-700 uppercase mb-1">
                     GSTIN *
                   </label>
-                  <input
+                  <input pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" title="Enter a valid 15-character GSTIN, e.g. 29ABCDE1234F1Z5"
                     type="text"
                     value={taxFormGstin}
                     onChange={(e) => setTaxFormGstin(e.target.value.toUpperCase())}

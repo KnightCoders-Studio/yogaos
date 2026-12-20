@@ -1,10 +1,13 @@
-import type {Journey} from './journey';
+import {type Journey,safeApplication} from './journey';
 const staffPaths=['/instructor','/teaching','/live','/asana-library','/bookings','/conductor','/media-library','/sequences','/accept-invite','/dashboard','/institute','/admissions','/settings','/billing','/payroll','/students','/teachers','/classes','/memberships','/kiosk','/leads'];
 const isUnder=(path:string,base:string)=>path===base||path.startsWith(base+'/');
-export function workspaceRedirect(role:Journey|null,path:string,hasAccount:boolean,hasLearning:boolean){
+export function workspaceRedirect(role:Journey|null,path:string,hasAccount:boolean,hasLearning:boolean,next?:string|null):string|null{
  if(staffPaths.some(p=>isUnder(path,p)))return role?`/${role}`:'/';
  if(!role)return null;
  const home=`/${role}`;
+ // After sign-in or registration from an application link, return to that application instead of the dashboard.
+ const application=(path==='/login'||path==='/register')?safeApplication(next??null):null;
+ if(application)return workspaceRedirect(role,application,hasAccount,hasLearning)??application;
  if(['/','/student','/training','/careers','/login','/register'].includes(path)&&path!==home)return home;
  if(role==='careers'&&(['/portal','/academy','/join'].some(p=>isUnder(path,p))||/^\/site\/[^/]+\/apply\/course(?:\/|$)/.test(path)))return home;
  if(role!=='careers'&&/^\/site\/[^/]+\/apply\/teacher(?:\/|$)/.test(path))return home;

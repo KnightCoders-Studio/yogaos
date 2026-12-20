@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { UserProfile, MembershipSummary } from '@yogaos/contracts';
-import { getApiClient } from '@yogaos/api-client';
+import { getApiClient, retryTransient, isTransientFailure } from '@yogaos/api-client';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -43,14 +43,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       client.setTenantId(storedTenant || undefined);
 
       let profile;
-      try { profile = await client.getMe(); }
+      try { profile = await retryTransient(() => client.getMe()); }
       catch (err) {
-        if (!storedTenant) throw err;
+        // Drop the saved institute only when the server refused it, not when it was unreachable.
+        if (!storedTenant || isTransientFailure(err)) throw err;
         client.setTenantId(undefined);
         localStorage.removeItem('yogaos_management_tenant_id');
-        profile = await client.getMe();
+        profile = await retryTransient(() => client.getMe());
       }
-      if (profile.portal !== 'MANAGEMENT') throw new Error('Wrong portal session');
+      if (profile.portal !== 'MANAGEMENT') throw Object.assign(new Error('Wrong portal session'), { status: 401 });
       client.setTenantId(profile.activeTenantId || undefined);
       if (profile.activeTenantId) localStorage.setItem('yogaos_management_tenant_id', profile.activeTenantId);
       else localStorage.removeItem('yogaos_management_tenant_id');
@@ -61,8 +62,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setToken(storedToken);
     } catch (err) {
       console.warn('Failed to restore session:', err);
-      localStorage.removeItem('yogaos_management_token');
-      localStorage.removeItem('yogaos_management_tenant_id');
+      // Keep the saved sign-in if the API was only unreachable; a reload signs back in once it is up.
+      if (!isTransientFailure(err)) {
+        localStorage.removeItem('yogaos_management_token');
+        localStorage.removeItem('yogaos_management_tenant_id');
+      }
       setUser(null);
       setToken(null);
       setMemberships([]);

@@ -507,7 +507,7 @@ export default function LeadsPipelinePage() {
               <form onSubmit={saveLeadDetails} className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
                 <div className="flex items-center justify-between"><h3 className="font-semibold text-stone-900">Contact & follow-up</h3><span className="text-xs text-stone-500">Edit and save</span></div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs font-medium text-stone-700">Phone number<input type="tel" required minLength={6} value={detailPhone} onChange={(e) => setDetailPhone(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
+                  <label className="text-xs font-medium text-stone-700">Phone number<input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code" type="tel" required minLength={6} value={detailPhone} onChange={(e) => setDetailPhone(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
                   <label className="text-xs font-medium text-stone-700">Email<input type="email" value={detailEmail} onChange={(e) => setDetailEmail(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
                   <label className="text-xs font-medium text-stone-700">Status<select value={detailStatus} onChange={(e) => setDetailStatus(e.target.value as LeadStatusType)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm">{STAGES.filter((stage) => stage.value !== 'CONVERTED' || selectedLead.status === 'CONVERTED').map((stage) => <option key={stage.value} value={stage.value}>{stage.label}</option>)}</select></label>
                   <label className="text-xs font-medium text-stone-700">Next follow-up<input type="date" value={detailFollowUp} onChange={(e) => setDetailFollowUp(e.target.value)} className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" /></label>
@@ -570,7 +570,7 @@ export default function LeadsPipelinePage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-stone-700">Phone Number</label>
-                  <input
+                  <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={leadPhone}
                     onChange={(e) => setLeadPhone(e.target.value)}
@@ -690,7 +690,7 @@ export default function LeadsPipelinePage() {
                     required
                     className="block w-full rounded border border-stone-300 bg-white px-2 py-1 text-xs mb-2"
                   />
-                  <input
+                  <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={emergencyPhone}
                     onChange={(e) => setEmergencyPhone(e.target.value)}

@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import {
   CreateBatchRequest,
-  CreateBatchSchema,
+  CreateBatchRequestSchema,
   UpdateBatchRequest,
   UpdateBatchSchema,
   BatchListQuerySchema,
@@ -25,7 +25,8 @@ import { BatchesService } from './batches.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
-import { RequireRoles } from '../../common/decorators/roles.decorator.js';
+import { RequireRoles, RequireAnyPermission } from '../../common/decorators/roles.decorator.js';
+import { Permissions } from '@yogaos/permissions';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 
@@ -91,6 +92,26 @@ export class BatchesController {
     };
   }
 
+  @Get(':id/students')
+  @RequireAnyPermission(
+    Permissions.STUDENT_CREATE,
+    Permissions.STUDENT_EDIT_PROFILE,
+    Permissions.STUDENT_VIEW_BILLING_ONLY,
+    Permissions.STUDENT_HEALTH_VIEW
+  )
+  async students(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    return {
+      success: true,
+      data: await this.batchesService.getBatchStudents(
+        user.activeTenantId,
+        id,
+        extractUserBranchScope(user),
+        user.activeRole === 'INSTRUCTOR' || user.activeRole === 'THERAPIST' ? user.id : undefined,
+      ),
+    };
+  }
+
   @Patch(':id/default-sequence')
   @RequireRoles('OWNER', 'MANAGER')
   async assignDefaultSequence(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: { sequenceVersionId: string }) {
@@ -116,7 +137,7 @@ export class BatchesController {
     if (!user.activeTenantId) {
       throw new BadRequestException('No active organization context selected');
     }
-    const validated = CreateBatchSchema.parse(body);
+    const validated = CreateBatchRequestSchema.parse(body);
     const created = await this.batchesService.createBatch(
       user.activeTenantId,
       validated,

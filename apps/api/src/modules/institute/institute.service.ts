@@ -26,6 +26,8 @@ const table = (db:any,key:string) => {
   return db[model[0]!.toLowerCase()+model.slice(1)];
 };
 const bad = (message:string):never => {throw new BadRequestException(message);};
+/** Today's date (YYYY-MM-DD) in India time, matching how institute dates are entered. */
+const instituteToday = () => new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
 export function validateInstituteInput(spec:InstituteResource, raw:unknown, previous?:Record<string,any>) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return bad('Expected an object');
   const body=raw as Record<string,unknown>;
@@ -349,6 +351,15 @@ export class InstituteService {
         if(!tagged)bad('Invoice does not belong to this training course. Create a training invoice first');
       }
     }}
+    if(key==='expenses'){
+      // Expenses are recorded after they happen; a future date would distort the month's books.
+      if(data.expenseDate>instituteToday())bad('Expense date cannot be in the future');
+      if(data.expenseDate<'2000-01-01')bad('Expense date is too far in the past');
+    }
+    if(key==='staffSalaries'){
+      if(data.period>instituteToday().slice(0,7))bad('Salary month cannot be in the future');
+      if(previous?.status==='PAID'&&data.status!=='PAID')bad('A paid salary cannot be moved back to pending');
+    }
     if(key==='courses'){
       if(data.kind==='YTTC'&&![50,100,200,300,500].includes(data.hours))bad('YTTC hours must be 50, 100, 200, 300 or 500');
       if(previous&&await table(db,'enrollments').count({where:{tenantId,courseId:previous.id,status:{not:'WITHDRAWN'}}})>data.capacity)bad('Capacity below current enrollment count');
@@ -432,7 +443,58 @@ export class InstituteService {
     return this.transaction(async db=>{const previous=id?await this.byId(db,tenantId,key,id):undefined;const data=validateInstituteInput(spec,body,previous);if(key==='products'&&!id)data.sku=`YOS-${randomUUID().replaceAll('-','').slice(0,12).toUpperCase()}`;if(['enrollments','programBookings'].includes(key)&&data.invoiceId!==(previous?.invoiceId??null)&&!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required to change invoice link');if(key==='enrollments'&&!user.effectivePermissions?.includes('institute:academics_manage')){if(data.trainingMinutes!==(previous?.trainingMinutes??0)||data.attendancePercent!==(previous?.attendancePercent??0)||(data.status==='COMPLETED'&&previous?.status!=='COMPLETED'))throw new ForbiddenException('Academic permission required for progress or completion');}await this.rules(db,tenantId,key,data,previous);const record=id?await table(db,key).update({where:{id,tenantId},data}):await table(db,key).create({data:{...data,tenantId}});if(key==='orders')await table(db,'stock').create({data:{tenantId,productId:data.productId,kind:'OUT',quantity:data.quantity,reason:`Store sale · ${record.id}`}});await db.auditLog.create({data:{tenantId,userId:user.id,action:id?'INSTITUTE_UPDATE':'INSTITUTE_CREATE',resourceType:spec.model,resourceId:record.id}});return record;});
   }
   async remove(user:AuthenticatedUser,key:string,id:string){const tenantId=this.context(user,key);if(getSpec(key).createOnly||['products','orders','staffSalaries','enrollments','programBookings','submissions','results','practice'].includes(key))bad('Historical records cannot be deleted; retire products by marking them inactive');return this.transaction(async db=>{const previous=await this.byId(db,tenantId,key,id);if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:previous.courseId}}}))bad('Assessment requirements cannot change after certification');if(key==='programs'&&await db.taxInvoice.count({where:{tenantId,lineItems:{some:{metadata:{path:['programId'],equals:id}}}}}))bad('Event has invoices; close it instead of deleting');await table(db,key).delete({where:{id,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_DELETE',resourceType:getSpec(key).model,resourceId:id}});return {deleted:true};});}
-  async reports(user:AuthenticatedUser){const tenantId=this.context(user);if(!user.effectivePermissions?.includes('billing:view_financials'))throw new ForbiddenException('Financial reports permission required');const where={tenantId};const [courses,enrollments,programs,bookings,certificates,products,orders,expenses,salaries]=await Promise.all(['courses','enrollments','programs','programBookings','certificates','products','orders','expenses','staffSalaries'].map(key=>table(prisma,key).count({where})));const [sales,cost,payroll,items]=await Promise.all([table(prisma,'orders').aggregate({where,_sum:{totalMinor:true}}),table(prisma,'expenses').aggregate({where,_sum:{amountMinor:true}}),table(prisma,'staffSalaries').aggregate({where:{...where,status:'PAID'},_sum:{amountMinor:true}}),table(prisma,'products').findMany({where,select:{id:true,name:true,sku:true,reorderLevel:true}})]);const inventory=await Promise.all(items.map(async(p:any)=>({...p,onHand:await this.stockBalance(prisma,tenantId,p.id)})));return {courses,enrollments,programs,bookings,certificates,products,orders,expenses,salaries,storeSalesMinor:sales._sum.totalMinor??0,recordedExpensesMinor:cost._sum.amountMinor??0,paidStaffSalaryMinor:payroll._sum.amountMinor??0,inventory};}
+  /**
+   * Finance summary for a date range (defaults to the current month, India time).
+   * Money in = fees collected (net of refunds) + store sales. Money out = expenses + salaries marked paid.
+   * Amounts are in paise.
+   */
+  async reports(user:AuthenticatedUser,fromRaw?:string,toRaw?:string){
+    const tenantId=this.context(user);
+    if(!user.effectivePermissions?.includes('billing:view_financials'))throw new ForbiddenException('Financial reports permission required');
+    const today=instituteToday();
+    const isDay=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+    const from=fromRaw?String(fromRaw):today.slice(0,8)+'01',to=toRaw?String(toRaw):today;
+    if(!isDay(from)||!isDay(to))bad('Dates must be valid YYYY-MM-DD values');
+    if(from>to)bad('Start date must be on or before the end date');
+    if((Date.parse(to)-Date.parse(from))/86400000>366*3)bad('Choose a range of at most 3 years');
+    // India is UTC+5:30, so a local day starts at 18:30 UTC the day before.
+    const start=new Date(Date.parse(from+'T00:00:00+05:30')),end=new Date(Date.parse(to+'T00:00:00+05:30')+86400000);
+    const where={tenantId};
+    const paise=(v:unknown)=>Math.round(Number(v??0)*100);
+    const [courses,enrollments,programs,bookings,certificates,products]=await Promise.all(['courses','enrollments','programs','programBookings','certificates','products'].map(key=>table(prisma,key).count({where})));
+    const [payments,orders,expenses,salaries,openInvoices,items]=await Promise.all([
+      prisma.paymentTransaction.findMany({where:{tenantId,status:{in:['COMPLETED','PARTIALLY_REFUNDED','REFUNDED']},paidAt:{gte:start,lt:end}},select:{amount:true,refundedAmount:true,invoice:{select:{membershipPlanId:true,studentMembershipId:true,academyCourseApplicationId:true}}}}),
+      prisma.instituteStoreOrder.aggregate({where:{tenantId,createdAt:{gte:start,lt:end}},_sum:{totalMinor:true},_count:true}),
+      prisma.instituteExpense.groupBy({by:['category'],where:{tenantId,expenseDate:{gte:from,lte:to}},_sum:{amountMinor:true},_count:true}),
+      prisma.instituteStaffSalary.groupBy({by:['status'],where:{tenantId,period:{gte:from.slice(0,7),lte:to.slice(0,7)}},_sum:{amountMinor:true},_count:true}),
+      prisma.taxInvoice.aggregate({where:{tenantId,status:{in:['ISSUED','PARTIALLY_PAID']}},_sum:{balanceDue:true},_count:true}),
+      table(prisma,'products').findMany({where,select:{id:true,name:true,sku:true,reorderLevel:true}}),
+    ]);
+    const fees={courseAdmissionsMinor:0,membershipsMinor:0,otherInvoicesMinor:0,refundsMinor:0};
+    for(const p of payments){
+      const net=paise(p.amount)-paise(p.refundedAmount);fees.refundsMinor+=paise(p.refundedAmount);
+      if(p.invoice?.academyCourseApplicationId)fees.courseAdmissionsMinor+=net;
+      else if(p.invoice?.membershipPlanId||p.invoice?.studentMembershipId)fees.membershipsMinor+=net;
+      else fees.otherInvoicesMinor+=net;
+    }
+    const storeSalesMinor=orders._sum.totalMinor??0;
+    const feesCollectedMinor=fees.courseAdmissionsMinor+fees.membershipsMinor+fees.otherInvoicesMinor;
+    const expensesByCategory=expenses.map(e=>({category:e.category,count:e._count,amountMinor:e._sum.amountMinor??0})).sort((a,b)=>b.amountMinor-a.amountMinor);
+    const expensesMinor=expensesByCategory.reduce((sum,e)=>sum+e.amountMinor,0);
+    const salary=(status:string)=>salaries.find(row=>row.status===status);
+    const salariesPaidMinor=salary('PAID')?._sum.amountMinor??0,salariesPendingMinor=salary('PENDING')?._sum.amountMinor??0;
+    const moneyInMinor=feesCollectedMinor+storeSalesMinor,moneyOutMinor=expensesMinor+salariesPaidMinor;
+    const inventory=await Promise.all(items.map(async(p:any)=>({...p,onHand:await this.stockBalance(prisma,tenantId,p.id)})));
+    return {
+      range:{from,to},
+      moneyInMinor,moneyOutMinor,netMinor:moneyInMinor-moneyOutMinor,
+      income:{...fees,feesCollectedMinor,paymentCount:payments.length,storeSalesMinor,storeOrderCount:orders._count},
+      outgoings:{expensesMinor,expensesByCategory,salariesPaidMinor,salariesPaidCount:salary('PAID')?._count??0,salariesPendingMinor,salariesPendingCount:salary('PENDING')?._count??0},
+      outstanding:{invoiceCount:openInvoices._count,balanceDueMinor:paise(openInvoices._sum.balanceDue)},
+      activity:{courses,enrollments,programs,bookings,certificates,products},
+      inventory,
+    };
+  }
   async verify(number:string){if(!/^[0-9a-f-]{36}$/i.test(number))throw new NotFoundException('Certificate not found');const c=await table(prisma,'certificates').findFirst({where:{number,organization:{deletedAt:null}},select:{number:true,studentName:true,courseName:true,trainingHours:true,instituteName:true,signatureName:true,completionDate:true}});if(!c)throw new NotFoundException('Certificate not found');return c;}
   async publicSite(slug:string){const org=await prisma.organization.findFirst({where:{slug,deletedAt:null},select:{id:true,name:true,slug:true,currency:true}});if(!org)throw new NotFoundException('Institute not found');const tenantId=org.id;const [pages,courses,programs]=await Promise.all([table(prisma,'pages').findMany({where:{tenantId,status:'PUBLISHED'},select:{slug:true,title:true,content:true,imageUrl:true}}),table(prisma,'courses').findMany({where:{tenantId,status:'OPEN'},select:{name:true,kind:true,hours:true,syllabus:true,feeMinor:true,imageUrl:true}}),table(prisma,'programs').findMany({where:{tenantId,status:'OPEN'},select:{name:true,kind:true,location:true,startDate:true,endDate:true,feeMinor:true,imageUrl:true}})]);return {name:org.name,slug:org.slug,currency:org.currency,pages,courses,programs};}
   private async portal(auth?:string){if(!auth?.startsWith('Bearer '))throw new UnauthorizedException('Student sign-in required');const session=await prisma.studentPortalSession.findUnique({where:{tokenHash:this.crypto.hashToken(auth.slice(7))},include:{student:true,organization:true}});if(!session||session.revokedAt||session.expiresAt<new Date()||session.student.deletedAt||session.student.status!=='ACTIVE'||session.organization.deletedAt||session.student.tenantId!==session.tenantId)throw new UnauthorizedException('Student session expired or inactive');await assertStudentSessionOrigin(session);return session;}

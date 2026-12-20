@@ -1,5 +1,5 @@
 'use client';
-import { staffHome } from '../lib/staff-access';
+import { canOpenStaffPath, staffAccess, staffHome } from '../lib/staff-access';
 import { useAuth } from '../context/auth-context';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
@@ -32,6 +32,8 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
   const admin = ['OWNER', 'MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'].includes(activeRole || '');
   const onboarding = !!user?.canCreateStudio && !activeRole && !memberships.length;
   const allowedTeaching = teachingRoutes.some((p) => path === p || path.startsWith(p + '/'));
+  const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
+  const allowedAdmin = admin && canOpenStaffPath(activeRole, access, path);
   const redirect = path === '/dashboard' && staffHome(activeRole) !== '/dashboard';
   useEffect(() => {
     if (!isLoading && redirect) router.replace(staffHome(activeRole));
@@ -49,7 +51,7 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
       </div>
     );
   if (redirect) return <p>Opening workspace…</p>;
-  if (admin || (teaching && allowedTeaching) || (onboarding && path === '/dashboard'))
+  if (allowedAdmin || (teaching && allowedTeaching) || (onboarding && path === '/dashboard'))
     return <div key={activeTenantId}>{children}</div>;
   return (
     <div className="mx-auto max-w-lg space-y-4 rounded-2xl border p-8">
@@ -60,13 +62,18 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
           Return to instructor dashboard
         </Link>
       )}
+      {admin && (
+        <Link className="block underline" href={staffHome(activeRole)}>
+          Return to your workspace
+        </Link>
+      )}
       {!activeRole && (
         <Link className="block underline" href="/accept-invite">
           Accept a staff invitation
         </Link>
       )}
       {memberships
-        .filter((m) => ['OWNER', 'MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'].includes(m.role))
+        .filter((m) => m.tenantId !== activeTenantId && ['OWNER', 'MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'].includes(m.role))
         .map((m) => (
           <button key={m.id} className="block underline" onClick={() => void switchTenant(m.tenantId)}>
             Switch to {m.organizationName}

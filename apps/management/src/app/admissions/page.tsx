@@ -200,12 +200,17 @@ function AdmissionsView() {
                   Batch
                   <select name="batchId" required className={inputStyle}>
                     <option value="">Select batch</option>
-                    {data.batches.map((b: any) => (
+                    {data.batches.filter((b: any) => !b.assignedTo).map((b: any) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
                       </option>
                     ))}
                   </select>
+                  {data.batches.some((b: any) => b.assignedTo) && (
+                    <span className="mt-1 block text-xs text-stone-500">
+                      Batches already assigned to a running course are hidden.
+                    </span>
+                  )}
                 </label>
                 <label>
                   Admissions open

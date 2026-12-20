@@ -164,6 +164,54 @@ import type {
   TimelineDocumentV2,
 } from '@yogaos/timeline-engine';
 
+/** True when the server itself rejected the credentials (expired, revoked or wrong account). */
+export function isAuthRejection(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status;
+  return status === 401 || status === 403;
+}
+
+/** True for failures worth retrying: no response at all (API restarting, offline) or a 5xx. */
+export function isTransientFailure(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status;
+  return status === undefined || status >= 500;
+}
+
+/** Runs fn, retrying transient failures with a short backoff (0.5s, 1s, 2s, ...). */
+export async function retryTransient<T>(fn: () => Promise<T>, attempts = 4): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (!isTransientFailure(err) || attempt === attempts - 1) break;
+      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+    }
+  }
+  throw lastError;
+}
+
+export interface BatchStudentRow {
+  studentId: string;
+  fullName: string;
+  mobilePhone: string | null;
+  email: string | null;
+  /** COURSE = trainee added on admission Confirm; MEMBERSHIP = fixed-batch plan. */
+  source: 'COURSE' | 'MEMBERSHIP';
+  program: string;
+  programKind: string | null;
+  status: string;
+  since: string;
+  until: string | null;
+  attendancePercent: number | null;
+}
+export interface BatchStudentRoster {
+  batchId: string;
+  capacity: number;
+  activeCount: number;
+  students: BatchStudentRow[];
+}
+
 export type AssignedBatchSequence = {
   batchId: string;
   batchName: string;
@@ -816,6 +864,10 @@ export class ApiClient {
 
   async getBatch(id: string): Promise<BatchDetails> {
     return this.request<BatchDetails>(`/classes/batches/${id}`);
+  }
+
+  async getBatchStudents(id: string): Promise<BatchStudentRoster> {
+    return this.request<BatchStudentRoster>(`/classes/batches/${id}/students`);
   }
 
   async getMyAssignedSequences(): Promise<AssignedBatchSequence[]> {

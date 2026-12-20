@@ -7,7 +7,7 @@ import { useAuth } from '../../context/auth-context';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../../lib/institute-api';
 
 type Course = { id: string; name: string; kind: string; feeMinor: number };
-type Batch = { id: string; name: string; startDate: string; endDate: string | null };
+type Batch = { id: string; name: string; startDate: string; endDate: string | null; assignedTo?: string | null };
 type Offering = {
   id: string; status: string; opensAt: string; closesAt: string;
   course: { name: string; kind: string; hours: number }; batch: { name: string };
@@ -100,7 +100,10 @@ export default function YttcManagement() {
   const pendingCount = allApplications.filter(row => ['SUBMITTED', 'UNDER_REVIEW', 'WAITLISTED', 'APPROVED'].includes(row.status)).length;
   const confirmedCount = allApplications.filter(row => row.status === 'CONFIRMED').length;
   const hasCourse = data?.courses.some(course => course.kind === 'YTTC') ?? false;
-  const hasBatch = Boolean(data?.batches.length);
+  // A class batch already running a course stays hidden until that course is closed and its trainees finish.
+  const freeBatches = useMemo(() => data?.batches.filter(batch => !batch.assignedTo) ?? [], [data]);
+  const busyBatches = (data?.batches.length ?? 0) - freeBatches.length;
+  const hasBatch = freeBatches.length > 0;
 
   const update = async (path: string, method: 'POST' | 'PATCH', body: unknown, success: string): Promise<boolean> => {
     if (!token || !activeTenantId) return false;
@@ -150,7 +153,7 @@ export default function YttcManagement() {
     </header>
 
     <nav aria-label="YTTC workflow" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-      {views.map(item => <button key={item.id} type="button" onClick={() => { setView(item.id); setQuery(''); }} aria-current={view === item.id ? 'step' : undefined} className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${view === item.id ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100' : 'border-stone-200 bg-white hover:border-emerald-400 dark:border-stone-800 dark:bg-stone-900'}`}>
+      {views.map(item => <button key={item.id} type="button" onClick={() => { setView(item.id); setQuery(''); setMessage(''); }} aria-current={view === item.id ? 'step' : undefined} className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${view === item.id ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100' : 'border-stone-200 bg-white hover:border-emerald-400 dark:border-stone-800 dark:bg-stone-900'}`}>
         <span><span className="block font-semibold">{item.label}</span><span className="block text-xs text-stone-500">{item.hint}</span></span>
         <span className="rounded-full bg-white px-2 py-1 text-xs font-bold text-emerald-800 dark:bg-stone-800 dark:text-emerald-200">{item.count}</span>
       </button>)}
@@ -161,10 +164,10 @@ export default function YttcManagement() {
     {!data ? <p>{error ? 'YTTC data unavailable. Refresh to retry.' : 'Loading YTTC records…'}</p> : <>
       {view === 'setup' && <section className={`${cardStyle} space-y-5`}>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">YTTC batches</h2><p className="mt-1 text-sm text-stone-500">Choose a course and class batch, then open applications.</p></div><button type="button" onClick={() => setShowPublish(value => !value)} className={buttonStyle}>{showPublish ? 'Close form' : '+ Add YTTC batch'}</button></div>
-        {(!hasCourse || !hasBatch) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Before publishing: {!hasCourse && <Link className="font-semibold underline" href={institute('courses')}>create a YTTC course</Link>}{!hasCourse && !hasBatch ? ' and ' : ''}{!hasBatch && <Link className="font-semibold underline" href="/classes">create an active class batch</Link>}.</div>}
+        {(!hasCourse || !hasBatch) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Before publishing: {!hasCourse && <><Link className="font-semibold underline" href={institute('courses')}>open a YTTC course for admissions</Link> (create one, or edit a draft course and set its Admission status to OPEN)</>}{!hasCourse && !hasBatch ? ' and ' : ''}{!hasBatch && <Link className="font-semibold underline" href="/classes">{busyBatches ? 'create a new class batch (all current batches are assigned to a running course)' : 'create an active class batch'}</Link>}.</div>}
         {showPublish && <form onSubmit={event => void publish(event)} className="grid gap-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 sm:grid-cols-2 dark:border-emerald-900 dark:bg-emerald-950/20">
           <label className="text-sm font-medium">YTTC course<select name="courseId" className={`${inputStyle} mt-1`} required><option value="">Select course</option>{data.courses.filter(course => course.kind === 'YTTC').map(course => <option key={course.id} value={course.id}>{course.name} · {money(course.feeMinor)}</option>)}</select></label>
-          <label className="text-sm font-medium">Class batch<select name="batchId" className={`${inputStyle} mt-1`} required><option value="">Select batch</option>{data.batches.map(batch => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select></label>
+          <label className="text-sm font-medium">Class batch<select name="batchId" className={`${inputStyle} mt-1`} required><option value="">Select batch</option>{freeBatches.map(batch => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select>{busyBatches > 0 && <span className="mt-1 block text-xs font-normal text-stone-500">{busyBatches} batch{busyBatches === 1 ? ' is' : 'es are'} hidden because {busyBatches === 1 ? 'it is' : 'they are'} assigned to a running course.</span>}</label>
           <label className="text-sm font-medium">Applications open<input name="opensAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
           <label className="text-sm font-medium">Applications close<input name="closesAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
           <label className="text-sm font-medium">Save as<select name="status" className={`${inputStyle} mt-1`}><option value="PUBLISHED">Publish now</option><option value="DRAFT">Draft</option></select></label>
@@ -178,7 +181,12 @@ export default function YttcManagement() {
         {allApplications.some(row => row.status === 'REJECTED') && <button type="button" className="text-sm font-medium text-emerald-700 underline" onClick={() => setShowRejected(value => !value)}>{showRejected ? 'Hide rejected applications' : 'Show rejected applications'}</button>}
         {applications.length ? <div className="space-y-2">{applications.map(application => <article key={application.id} id={`application-${application.id}`} className="scroll-mt-32 rounded-xl border border-stone-200 dark:border-stone-800">
           <button type="button" aria-expanded={openApplicationId === application.id} onClick={() => setOpenApplicationId(openApplicationId === application.id ? null : application.id)} className="flex w-full flex-wrap items-center justify-between gap-2 p-4 text-left"><span><span className="block font-semibold">{application.fullName}</span><span className="block text-xs text-stone-500">{application.offering.course.name} · {application.offering.batch.name}</span></span><span className="flex items-center gap-2"><span className="rounded-full bg-stone-100 px-2 py-1 text-xs font-medium text-stone-700">{application.status.replaceAll('_', ' ')}</span><span aria-hidden="true">{openApplicationId === application.id ? '−' : '+'}</span></span></button>
-          {openApplicationId === application.id && <div className="border-t border-stone-200 p-4 text-sm dark:border-stone-800"><p><a className="font-medium text-emerald-700 underline" href={`mailto:${application.user.email}`}>{application.user.email}</a> · <a className="font-medium text-emerald-700 underline" href={`tel:${application.phone.replace(/[^+\d]/g, '')}`}>{application.phone}</a></p><p className="mt-1 text-stone-500">Experience: {application.experience || 'Not provided'} · Emergency: {application.emergencyName} ({application.emergencyPhone})</p><p className="mt-1">Course fee: {money(application.feeMinor)}</p>{application.reviewNote && <p className="mt-2">Review: {application.reviewNote}</p>}<AdmissionDecision application={application} reload={load} compact /></div>}
+          {openApplicationId === application.id && <div className="border-t border-stone-200 p-4 text-sm dark:border-stone-800"><p><a className="font-medium text-emerald-700 underline" href={`mailto:${application.user.email}`}>{application.user.email}</a> · <a className="font-medium text-emerald-700 underline" href={`tel:${application.phone.replace(/[^+\d]/g, '')}`}>{application.phone}</a></p><p className="mt-1 text-stone-500">Experience: {application.experience || 'Not provided'} · Emergency: {application.emergencyName} ({application.emergencyPhone})</p><p className="mt-1">Course fee: {money(application.feeMinor)}</p>{application.reviewNote && <p className="mt-2">Review: {application.reviewNote}</p>}<AdmissionDecision application={application} reload={load} compact onDone={action => {
+            const done: Record<string, string> = { APPROVE: `${application.fullName} approved. Generate the training invoice next.`, REVIEW: `${application.fullName} marked in review.`, WAITLIST: `${application.fullName} waitlisted.`, REJECT: `${application.fullName}'s application rejected.`, CONFIRM: `${application.fullName} enrolled. Track their progress under Trainees.` };
+            setError('');
+            setMessage(done[action] ?? 'Application updated.');
+            if (action === 'CONFIRM') { setOpenApplicationId(null); setQuery(''); setView('training'); }
+          }} /></div>}
         </article>)}</div> : <p className="py-6 text-center text-sm text-stone-500">No matching applications. Confirmed trainees are under Trainees.</p>}
       </section>}
 

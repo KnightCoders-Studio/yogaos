@@ -478,7 +478,7 @@ export default function StudentDetailPage() {
                 <form onSubmit={handleUpdateContact} className="space-y-3">
                   <div>
                     <label className="block text-xs font-medium text-stone-700">Mobile Phone</label>
-                    <input
+                    <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                       type="tel"
                       value={editPhone}
                       onChange={(e) => setEditPhone(e.target.value)}
@@ -520,7 +520,7 @@ export default function StudentDetailPage() {
                         required
                         className="block w-full rounded border border-stone-300 px-2 py-1 text-xs"
                       />
-                      <input
+                      <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                         type="tel"
                         value={editEmergencyPhone}
                         onChange={(e) => setEditEmergencyPhone(e.target.value)}

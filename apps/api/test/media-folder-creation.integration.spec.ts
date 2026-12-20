@@ -13,7 +13,7 @@ import {basename,resolve} from 'node:path';
 import {existsSync,unlinkSync} from 'node:fs';
 
 it('persists imported/uploaded media, generated and cached voiceovers, tools, moves and picker-scoped listings',async()=>{
- const url=new URL(getEnv().DATABASE_URL);expect(url.port).toBe('5433');expect(url.pathname).toBe('/yogaos_dev');expect(['localhost','127.0.0.1']).toContain(url.hostname);
+ const url=new URL(getEnv().DATABASE_URL);expect(url.port).toBe(String(getEnv().POSTGRES_PORT));expect(url.pathname).toBe('/yogaos_dev');expect(['localhost','127.0.0.1']).toContain(url.hostname);
  const member=await prisma.organizationMember.findFirst({select:{tenantId:true,userId:true}});expect(member).toBeTruthy();const {tenantId,userId}=member!;
  const foldersService=new MediaFoldersService();const audit={log:vi.fn().mockResolvedValue(undefined)} as any;const media=new MediaService(audit);const elements=new ElementTemplatesService(audit);
  const folderIds:string[]=[];const mediaIds:string[]=[];const elementIds:string[]=[];const files=new Set<string>();

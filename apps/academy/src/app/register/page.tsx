@@ -12,7 +12,8 @@ export default function RegisterPage() {
   const router = useRouter();
   const { login,logout,user } = useAuth();
   const [journey,setJourney]=useState<Journey>('student');
-  useEffect(()=>setJourney(readJourney()),[]);
+  const [next,setNext]=useState<string|null>(null);
+  useEffect(()=>{setJourney(readJourney());setNext(safeApplication(new URLSearchParams(window.location.search).get('next')));},[]);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -42,9 +43,8 @@ export default function RegisterPage() {
         password,
       });
       await login(email, password,journey);
-      const next = new URLSearchParams(window.location.search).get('next');
       saveJourney(journey);
-      router.push(safeApplication(next)||journeyPath(journey));
+      router.replace(next||journeyPath(journey));
     } catch (err: any) {
       setError(err?.message || 'Registration failed. Please check inputs.');
     } finally {
@@ -64,14 +64,15 @@ export default function RegisterPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="rounded bg-red-50 p-3 text-sm font-medium text-red-800 border border-red-200">
+              <div role="alert" className="rounded bg-red-50 p-3 text-sm font-medium text-red-800 border border-red-200">
                 {error}
               </div>
             )}
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-700">Full Name</label>
+              <label htmlFor="reg-name" className="text-xs font-medium text-stone-700">Full Name</label>
               <input
+                id="reg-name"
                 type="text"
                 required
                 value={fullName}
@@ -82,8 +83,9 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-700">Email Address</label>
+              <label htmlFor="reg-email" className="text-xs font-medium text-stone-700">Email Address</label>
               <input
+                id="reg-email"
                 type="email"
                 required
                 value={email}
@@ -94,8 +96,9 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-700">Mobile Phone (+91)</label>
-              <input
+              <label htmlFor="reg-phone" className="text-xs font-medium text-stone-700">Mobile Phone (+91)</label>
+              <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
+                id="reg-phone"
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -105,14 +108,19 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-medium text-stone-700">Password (8+ chars)</label>
+              <label htmlFor="reg-password" className="text-xs font-medium text-stone-700">Password (8+ characters, with a letter and a number)</label>
               <input
+                id="reg-password"
                 type="password"
                 required
                 minLength={8}
+                maxLength={128}
+                pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,128}"
+                title="Use at least 8 characters, including a letter and a number"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
+                autoComplete="new-password"
                 className="w-full rounded border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -123,7 +131,7 @@ export default function RegisterPage() {
 
             <p className="text-center text-xs text-stone-500 mt-4">
               Already have an account?{' '}
-              <Link href={`/login?mode=${journey}`} className="text-emerald-700 font-medium hover:underline">
+              <Link href={`/login?mode=${journey}${next?`&next=${encodeURIComponent(next)}`:''}`} className="text-emerald-700 font-medium hover:underline">
                 Sign In
               </Link>
             </p>

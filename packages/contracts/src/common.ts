@@ -28,3 +28,17 @@ export const PaginationParamsSchema = z.object({
 
 export type PaginationParams = z.infer<typeof PaginationParamsSchema>;
 export type ApiError = z.infer<typeof ApiErrorSchema>;
+
+const PHONE_MESSAGE = 'Enter a valid phone number (8–15 digits, optional + country code)';
+/** Shared phone rule for every form: digits with optional +, spaces, dashes, dots or brackets; 8–15 digits. */
+export const phoneField = (message = PHONE_MESSAGE) =>
+  z
+    .string()
+    .trim()
+    .min(1, message)
+    .max(32, message)
+    .refine((value) => {
+      if (!/^\+?[\d\s().-]+$/.test(value)) return false;
+      const digits = value.replace(/\D/g, '').length;
+      return digits >= 8 && digits <= 15;
+    }, message);

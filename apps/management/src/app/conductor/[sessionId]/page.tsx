@@ -952,9 +952,12 @@ export default function ConductorWorkspacePage() {
           <button
             onClick={handleManualSync}
             disabled={isSyncing}
+            title={syncError ? `Last sync failed: ${syncError}. Click to retry.` : undefined}
             className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs border transition ${
               isSyncing
                 ? 'border-sky-700 bg-sky-950/80 text-sky-300 animate-pulse'
+                : syncError
+                ? 'border-rose-700 bg-rose-950 text-rose-200 hover:bg-rose-900 cursor-pointer'
                 : unsyncedCount > 0
                 ? 'border-amber-600 bg-amber-950 text-amber-200 hover:bg-amber-900 cursor-pointer'
                 : 'border-emerald-800 bg-emerald-950/40 text-emerald-300'
@@ -962,6 +965,8 @@ export default function ConductorWorkspacePage() {
           >
             {isSyncing ? (
               <span>🔄 SYNCING...</span>
+            ) : syncError ? (
+              <span>✕ SYNC FAILED{unsyncedCount > 0 ? ` · ${unsyncedCount} PENDING` : ''} (RETRY)</span>
             ) : unsyncedCount > 0 ? (
               <span>⚠️ {unsyncedCount} UNSYNCED (SYNC)</span>
             ) : (

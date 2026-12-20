@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { phoneField } from './common.js';
 
 export const StudentStatusEnum = z.enum(['LEAD', 'TRIAL', 'ACTIVE', 'INACTIVE', 'SUSPENDED']);
 export type StudentStatusType = z.infer<typeof StudentStatusEnum>;
@@ -23,12 +24,12 @@ export type StudentConsentInput = z.infer<typeof StudentConsentInputSchema>;
 export const CreateStudentSchema = z.object({
   homeBranchId: z.string().uuid('Valid home branch ID is required'),
   fullName: z.string().min(2, 'Full name must be at least 2 characters').max(150),
-  mobilePhone: z.string().min(6, 'Valid mobile phone number is required').max(32),
+  mobilePhone: phoneField('Enter a valid mobile number (8–15 digits)'),
   email: z.string().email('Invalid email address').optional().nullable(),
   dateOfBirth: z.string().datetime().optional().nullable(),
   gender: z.string().max(32).optional().nullable(),
   emergencyContactName: z.string().min(2, 'Emergency contact name is required').max(150),
-  emergencyContactPhone: z.string().min(6, 'Emergency contact phone is required').max(32),
+  emergencyContactPhone: phoneField('Enter a valid emergency contact phone (8–15 digits)'),
   emergencyContactRelation: z.string().min(2, 'Emergency contact relation is required').max(64),
   status: StudentStatusEnum.optional().default('ACTIVE'),
   billingAddress: z.record(z.string(), z.any()).optional().nullable(),
@@ -42,12 +43,12 @@ export type CreateStudentRequest = z.input<typeof CreateStudentSchema>;
 export const UpdateStudentSchema = z.object({
   homeBranchId: z.string().uuid().optional(),
   fullName: z.string().min(2).max(150).optional(),
-  mobilePhone: z.string().min(6).max(32).optional(),
+  mobilePhone: phoneField('Enter a valid mobile number (8–15 digits)').optional(),
   email: z.string().email().optional().nullable(),
   dateOfBirth: z.string().datetime().optional().nullable(),
   gender: z.string().max(32).optional().nullable(),
   emergencyContactName: z.string().min(2).max(150).optional(),
-  emergencyContactPhone: z.string().min(6).max(32).optional(),
+  emergencyContactPhone: phoneField('Enter a valid emergency contact phone (8–15 digits)').optional(),
   emergencyContactRelation: z.string().min(2).max(64).optional(),
   status: StudentStatusEnum.optional(),
   billingAddress: z.record(z.string(), z.any()).optional().nullable(),
@@ -218,13 +219,13 @@ export const StudentTrackingResponseSchema = z.object({
 export type StudentTrackingResponse = z.infer<typeof StudentTrackingResponseSchema>;
 
 export const StudentRequestOtpSchema = z.object({
-  mobilePhone: z.string().min(6, 'Valid mobile phone number is required').max(32),
+  mobilePhone: phoneField('Enter a valid mobile number (8–15 digits)'),
   studioSlug: z.string().optional(),
 });
 export type StudentRequestOtpInput = z.input<typeof StudentRequestOtpSchema>;
 
 export const StudentVerifyOtpSchema = z.object({
-  mobilePhone: z.string().min(6, 'Valid mobile phone number is required').max(32),
+  mobilePhone: phoneField('Enter a valid mobile number (8–15 digits)'),
   otp: z.string().min(4, 'OTP code is required').max(10),
   studioSlug: z.string().optional(),
 });
@@ -242,7 +243,7 @@ export const StudentPortalBookSchema = z.object({
 export type StudentPortalBookInput = z.input<typeof StudentPortalBookSchema>;
 
 export const StudentPinLoginSchema = z.object({
-  mobilePhone: z.string().min(6, 'Valid mobile phone number is required').max(32),
+  mobilePhone: phoneField('Enter a valid mobile number (8–15 digits)'),
   pinOrPassword: z.string().min(4, 'PIN or password is required').max(64),
   studioSlug: z.string().optional(),
 });

@@ -7,7 +7,7 @@ import {PracticeActivitiesService} from '../src/modules/practice-activities/prac
 import {SequencesV2Service} from '../src/modules/sequences/sequences-v2.service.js';
 
 it('loads canonical Asana folder contents and saves, moves, reloads and duplicates the parent hierarchy',async()=>{
- const url=new URL(getEnv().DATABASE_URL);expect(url.port).toBe('5433');expect(url.pathname).toBe('/yogaos_dev');expect(['localhost','127.0.0.1']).toContain(url.hostname);
+ const url=new URL(getEnv().DATABASE_URL);expect(url.port).toBe(String(getEnv().POSTGRES_PORT));expect(url.pathname).toBe('/yogaos_dev');expect(['localhost','127.0.0.1']).toContain(url.hostname);
  const member=await prisma.organizationMember.findFirst({select:{tenantId:true,userId:true}});expect(member).toBeTruthy();const {tenantId,userId}=member!;
  const folders:string[]=[];const sequences:string[]=[];let asanaId:string|undefined;
  try{

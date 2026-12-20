@@ -369,7 +369,7 @@ function InvoiceList() {
                   <label className="block text-xs font-semibold text-stone-700 uppercase mb-1">
                     Customer GSTIN (Optional B2B)
                   </label>
-                  <input
+                  <input pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" title="Enter a valid 15-character GSTIN, e.g. 29ABCDE1234F1Z5"
                     type="text"
                     maxLength={15}
                     value={customerGstin}

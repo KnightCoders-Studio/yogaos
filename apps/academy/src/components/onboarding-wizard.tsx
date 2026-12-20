@@ -361,7 +361,7 @@ export function StudioOnboardingWizard({ onComplete, onCancel }: OnboardingWizar
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-stone-700">Branch Phone</label>
-                <input
+                <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                   type="text"
                   required
                   value={phone}

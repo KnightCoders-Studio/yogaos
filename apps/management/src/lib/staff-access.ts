@@ -27,3 +27,30 @@ export function staffAccess(member?: MembershipSummary) {
     voidInvoice: allowed('billing:issue_refund'),
   };
 }
+
+type StaffAccess = ReturnType<typeof staffAccess>;
+const isUnder = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
+
+/** Pages each limited office role may open. Owners and managers may open every staff page. */
+const limitedRolePaths: Record<string, readonly string[]> = {
+  ACCOUNTANT: ['/billing', '/payroll', '/institute'],
+  RECEPTIONIST: ['/dashboard', '/students', '/billing/invoices', '/classes', '/admissions', '/bookings', '/leads', '/kiosk'],
+};
+
+/**
+ * Single source of truth for which office pages a role may open.
+ * Used by the navigation menu and by the route boundary, so a hidden menu item
+ * is also blocked when its URL is typed directly.
+ */
+export function canOpenStaffPath(role: string | null | undefined, access: StaffAccess, path: string): boolean {
+  if (!role) return false;
+  if (role !== 'OWNER' && role !== 'MANAGER') {
+    const allowed = limitedRolePaths[role];
+    if (!allowed?.some((base) => isUnder(path, base))) return false;
+  }
+  if (isUnder(path, '/yttc')) return access.academics;
+  if (isUnder(path, '/admissions')) return access.admissions || access.recruitment;
+  if (isUnder(path, '/billing/invoices')) return access.invoices;
+  if (isUnder(path, '/billing')) return access.financials;
+  return true;
+}

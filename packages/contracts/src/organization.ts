@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { phoneField } from './common.js';
 import {
   UserRoleSchema,
   BaseCustomRoleSchema,
@@ -7,11 +8,16 @@ import {
 } from './auth.js';
 
 export const CreateOrganizationRequestSchema = z.object({
-  name: z.string().min(2, 'Organization name must be at least 2 characters long'),
-  slug: z.string().min(2).regex(/^[a-z0-9-]+$/, 'Slug must be lowercase alphanumeric with hyphens'),
-  legalEntityName: z.string().optional(),
-  currency: z.string().optional().default('INR'),
-  timezone: z.string().optional().default('Asia/Kolkata'),
+  name: z.string().trim().min(2, 'Organization name must be at least 2 characters long').max(150, 'Organization name is too long'),
+  slug: z.string().trim().min(2, 'Web address must be at least 2 characters').max(60, 'Web address is too long').regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Web address can use lowercase letters, numbers and single hyphens'),
+  legalEntityName: z.string().trim().max(200, 'Legal entity name is too long').optional(),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Currency must be a 3-letter code such as INR').optional().default('INR'),
+  timezone: z
+    .string()
+    .trim()
+    .refine((value) => { try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; } }, 'Unknown timezone')
+    .optional()
+    .default('Asia/Kolkata'),
 });
 export type CreateOrganizationRequest = z.infer<typeof CreateOrganizationRequestSchema>;
 
@@ -41,7 +47,7 @@ export type InviteMemberRequest = z.infer<typeof InviteMemberRequestSchema>;
 export const ProvisionMemberRequestSchema = z.object({
   fullName: z.string().min(2, 'Full name is required').max(150),
   email: z.string().email('Valid email is required'),
-  phone: z.string().min(6).max(32).optional().nullable(),
+  phone: phoneField().optional().nullable(),
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
   role: UserRoleSchema.default('INSTRUCTOR'),
   customRoleId: z.string().uuid().optional().nullable(),
@@ -129,7 +135,7 @@ export type TenantRoleDetails = z.infer<typeof TenantRoleDetailsSchema>;
 
 export const PublicTrialInquiryRequestSchema = z.object({
   fullName: z.string().min(2, 'Full name is required').max(150),
-  phone: z.string().min(6, 'Valid phone number is required').max(32),
+  phone: phoneField(),
   email: z.string().email().optional().nullable(),
   branchId: z.string().uuid().optional().nullable(),
   sessionInstanceId: z.string().uuid().optional().nullable(),

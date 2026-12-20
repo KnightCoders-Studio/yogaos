@@ -1,5 +1,5 @@
 'use client';
-import { staffAccess, staffHome } from '../lib/staff-access';
+import { canOpenStaffPath, staffAccess, staffHome } from '../lib/staff-access';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -74,36 +74,8 @@ export function NavHeader() {
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [error, setError] = useState('');
   const instructor = activeRole === 'INSTRUCTOR' || activeRole === 'THERAPIST';
-  const owner = activeRole === 'OWNER' || activeRole === 'MANAGER';
   const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
-  const menu = instructor
-    ? teaching
-    : owner
-      ? operations
-      : activeRole === 'ACCOUNTANT'
-        ? operations.filter((l) => ['/billing/invoices', '/billing', '/payroll', '/institute'].includes(l[1]))
-        : activeRole === 'RECEPTIONIST'
-          ? operations.filter((l) =>
-              [
-                '/dashboard',
-                '/students',
-                '/billing/invoices',
-                '/classes/schedule',
-                '/admissions',
-                '/classes',
-                '/bookings',
-                '/leads',
-                '/kiosk',
-              ].includes(l[1]),
-            )
-          : [];
-  const links = menu.filter(([, href]) => {
-    if (href === '/admissions') return access.admissions;
-    if (href === '/yttc') return access.academics;
-    if (href === '/billing/invoices') return access.invoices;
-    if (href === '/billing') return access.financials;
-    return true;
-  });
+  const links = instructor ? teaching : operations.filter(([, href]) => canOpenStaffPath(activeRole, access, href));
   const activeHref = links
     .filter(([, href]) => path === href || path.startsWith(`${href}/`))
     .sort((a, b) => b[1].length - a[1].length)[0]?.[1];

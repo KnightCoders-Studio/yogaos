@@ -1,14 +1,15 @@
 import { z } from 'zod';
+import { phoneField } from './common.js';
 
 export const CreateBranchSchema = z.object({
   name: z.string().min(2, 'Branch name must be at least 2 characters').max(150),
   slug: z.string().min(2).max(100).regex(/^[a-z0-9-]+$/, 'Slug must be URL-safe (lowercase letters, numbers, hyphens)'),
-  streetAddress: z.string().min(3, 'Street address is required'),
+  streetAddress: z.string().trim().min(3, 'Street address is required').max(300, 'Street address is too long'),
   city: z.string().min(2, 'City is required').max(100),
   state: z.string().min(2, 'State is required').max(100),
-  stateCode: z.string().length(2, 'State code must be 2 digits (Indian GST state code)'),
+  stateCode: z.string().regex(/^\d{2}$/, 'State code must be 2 digits (Indian GST state code)'),
   postalCode: z.string().min(3).max(16),
-  phone: z.string().min(6).max(32),
+  phone: phoneField(),
   email: z.string().email('Invalid email address'),
   operatingHours: z.record(z.string(), z.any()).optional().nullable(),
   isActive: z.boolean().default(true),
