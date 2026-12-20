@@ -23,6 +23,7 @@ import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { LoginHardeningService } from './login-hardening.service.js';
 import { EphemeralAuthStoreService } from './ephemeral-auth-store.service.js';
+import { getStudentPasswordHash, isOwnerStudentPassword } from '../students/owner-student-password.js';
 
 const DUMMY_BCRYPT_HASH =
   '$2a$12$LJ3m4ys3Lk0TSwH0J.v4G.7xJ7gT1N0qJ7xJ7gT1N0qJ7xJ7gT1N0';
@@ -45,6 +46,7 @@ type InternalVerifiedChoice = UnifiedWorkspaceChoice &
       }
     | {
         kind: 'MANAGEMENT_STUDENT';
+        credentialFingerprint: string;
         studentId: string;
         tenantId: string;
       }
@@ -131,7 +133,10 @@ export class UnifiedAuthService {
     data: UnifiedLoginRequest,
     meta: { ip?: string; userAgent?: string } = {}
   ): Promise<UnifiedLoginResponse> {
-    const normalizedEmail = data.email.trim().toLowerCase();
+    const loginId = data.email.trim().toLowerCase();
+    const isEmail = loginId.includes('@');
+    const phoneDigits = loginId.replace(/\D/g, '');
+    const normalizedEmail = isEmail ? loginId : phoneDigits.slice(-10);
     const clientIp = meta.ip || 'unknown';
 
     if (await this.loginHardening.checkAcctIpBlocked(normalizedEmail, clientIp)) {
@@ -151,7 +156,7 @@ export class UnifiedAuthService {
     // SECURITY: An email match NEVER establishes identity equivalence —
     // the password is verified independently against EVERY candidate hash.
     const [user, studentCandidates] = await Promise.all([
-      prisma.user.findUnique({
+      isEmail ? prisma.user.findUnique({
         where: { email: normalizedEmail },
         include: {
           credentials: { where: { type: 'PASSWORD' } },
@@ -164,14 +169,15 @@ export class UnifiedAuthService {
             },
           },
         },
-      }),
+      }) : Promise.resolve(null),
       prisma.student.findMany({
         where: {
           deletedAt: null,
           status: { notIn: ['INACTIVE', 'SUSPENDED'] },
           academyUserId: null,
           portalPinHash: { not: null },
-          email: { equals: normalizedEmail, mode: 'insensitive' },
+          courseApplications: { none: {} },
+          ...(isEmail ? { email: { equals: normalizedEmail, mode: 'insensitive' as const } } : { OR: [{ mobilePhone: loginId }, { mobilePhone: phoneDigits }, { mobilePhone: { endsWith: normalizedEmail } }] }),
           organization: { deletedAt: null },
         },
         include: {
@@ -278,13 +284,23 @@ export class UnifiedAuthService {
 
     // 2. Independently verify each Management-created Student with portalPinHash
     for (const s of studentCandidates) {
-      if (!s.portalPinHash) continue;
+      if (!s.portalPinHash || (!isEmail && !s.mobilePhone.replace(/\D/g, "").endsWith(normalizedEmail))) continue;
       checkedAnyCredential = true;
-      const studentOk = await this.crypto.comparePassword(data.password, s.portalPinHash);
+      const ownerManaged = isOwnerStudentPassword(s.portalPinHash);
+      const studentRateKey = `student:${s.id}`;
+      if (ownerManaged && (await this.loginHardening.checkAcctIpBlocked(studentRateKey, clientIp) ||
+          await this.loginHardening.isGlobalSprayActive(studentRateKey))) continue;
+      const studentOk = (!ownerManaged || /^[0-9]{8}$/.test(data.password)) &&
+        await this.crypto.comparePassword(data.password, getStudentPasswordHash(s.portalPinHash));
+      if (ownerManaged) {
+        if (studentOk) await this.loginHardening.clearAcctIpFailures(studentRateKey, clientIp);
+        else await this.loginHardening.recordFailedAttempt(studentRateKey, clientIp);
+      }
       if (studentOk) {
         verifiedChoices.push({
           choiceId: `stu:${s.id}`,
           kind: 'MANAGEMENT_STUDENT',
+          credentialFingerprint: this.crypto.hashToken(s.portalPinHash),
           studentId: s.id,
           tenantId: s.tenantId,
           app: 'ACADEMY',
@@ -310,7 +326,7 @@ export class UnifiedAuthService {
         ipAddress: clientIp,
         userAgent: meta.userAgent,
       });
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Invalid email, mobile number or password');
     }
 
     await this.loginHardening.clearAcctIpFailures(normalizedEmail, clientIp);
@@ -532,29 +548,35 @@ export class UnifiedAuthService {
         memberships: [],
       };
     } else {
-      const student = await prisma.student.findFirst({
-        where: {
-          id: choice.studentId,
-          tenantId: choice.tenantId,
-          deletedAt: null,
-          status: { notIn: ['INACTIVE', 'SUSPENDED'] },
-        },
-        include: {
-          organization: { select: { id: true, name: true, slug: true, timezone: true, deletedAt: true } },
-        },
-      });
-      if (!student || student.organization.deletedAt) {
-        throw new UnauthorizedException('Student account is unavailable.');
-      }
-
       const rawToken = `st_${crypto.randomBytes(32).toString('hex')}`;
-      await prisma.studentPortalSession.create({
-        data: {
-          studentId: student.id,
-          tenantId: student.tenantId,
-          tokenHash: this.crypto.hashToken(rawToken),
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        },
+      const student = await prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM "Student" WHERE id = ${choice.studentId} AND "tenantId" = ${choice.tenantId} FOR UPDATE`;
+        const current = await tx.student.findFirst({
+          where: {
+            id: choice.studentId,
+            tenantId: choice.tenantId,
+            deletedAt: null,
+            status: { notIn: ['INACTIVE', 'SUSPENDED'] },
+            academyUserId: null,
+            courseApplications: { none: {} },
+          },
+          include: {
+            organization: { select: { id: true, name: true, slug: true, timezone: true, deletedAt: true } },
+          },
+        });
+        if (!current || current.organization.deletedAt || !current.portalPinHash ||
+            this.crypto.hashToken(current.portalPinHash) !== choice.credentialFingerprint) {
+          throw new UnauthorizedException('Student credentials changed. Sign in again.');
+        }
+        await tx.studentPortalSession.create({
+          data: {
+            studentId: current.id,
+            tenantId: current.tenantId,
+            tokenHash: this.crypto.hashToken(rawToken),
+            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          },
+        });
+        return current;
       });
 
       await this.audit.log({

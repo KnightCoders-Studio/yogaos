@@ -82,6 +82,19 @@ export default function InstructorHubPage() {
   const [bio, setBio] = useState('');
   const [certificationsText, setCertificationsText] = useState('');
   const [stylesText, setStylesText] = useState('');
+  const [showAccount, setShowAccount] = useState(false);
+
+  useEffect(() => {
+    const syncHash = () => {
+      setShowAccount(
+        window.location.hash === '#account' ||
+          window.location.hash === '#instructor-profile'
+      );
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
 
   const canManageTeaching =
     activeRole === 'OWNER' ||
@@ -250,6 +263,23 @@ export default function InstructorHubPage() {
 
     return (
       <div className="flex flex-wrap items-center gap-2">
+        {(activeRole === 'OWNER' || (activeRole === 'INSTRUCTOR' && session.instructorId === user?.id)) && !['COMPLETED','CANCELLED'].includes(session.status) && (
+          <details className="rounded border p-2 text-xs">
+            <summary className="cursor-pointer font-medium">Student Access</summary>
+            {(['classTimeAccess','viewSequence','livePresentation'] as const).map((key,i)=>(
+              <label key={key} className="flex gap-2 mt-2">
+                <input type="checkbox" disabled={isBusy} checked={session.studentAccessConfig?.[key] ?? true} onChange={async e=>{
+                  setBusySessionId(session.id);
+                  try {
+                    await getApiClient().updateSession(session.id,{studentAccessConfig:{...(session.studentAccessConfig ?? {classTimeAccess:true,viewSequence:true,livePresentation:true}),[key]:e.target.checked}});
+                    await loadHub();
+                  } catch(err:any){setActionError(err.message);} finally {setBusySessionId(null);}
+                }}/>
+                {['Class-Time Access','View Sequence','Live Presentation'][i]}
+              </label>
+            ))}
+          </details>
+        )}
         {flags.canStart && (
           <Button
             variant="primary"
@@ -412,43 +442,17 @@ export default function InstructorHubPage() {
   return (
     <div className="space-y-6">
       {isDelegatedMode && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100">
-          <div className="flex items-start gap-2.5">
-            <ShieldCheck className="h-4 w-4 mt-0.5 shrink-0 text-amber-700 dark:text-amber-400" />
-            <div>
-              <p className="font-semibold">
-                Owner Delegated Mode — Operating Teacher Dashboard
-                {hub?.profile?.displayName ? `: ${hub.profile.displayName}` : ''}
-              </p>
-              <p className="opacity-85">
-                You remain authenticated as Owner ({user.fullName}). All actions (status updates,
-                sequence launch, attendance, profile edits) are executed and audited under your
-                Owner account.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link href="/teachers">
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                Back to Teachers
-              </Button>
-            </Link>
-            <Link href="/instructor">
-              <Button variant="outline" size="sm" className="h-8 text-xs">
-                My View
-              </Button>
-            </Link>
-          </div>
+        <div className="flex items-center justify-between">
+          <Link
+            href="/teachers"
+            aria-label="Exit delegated teacher view and return to Teachers"
+            title={`Owner Delegated Mode — Operating Teacher Dashboard${hub?.profile?.displayName ? `: ${hub.profile.displayName}` : ''}`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-700 backdrop-blur-sm transition-colors hover:bg-rose-500/25 dark:border-rose-400/30 dark:bg-rose-500/20 dark:text-rose-300 dark:hover:bg-rose-500/30"
+          >
+            ← Back
+          </Link>
         </div>
       )}
-
-      <Link
-        href="/teaching"
-        className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100"
-      >
-        <span>Assigned academy courses</span>
-        <ArrowRight className="h-4 w-4" />
-      </Link>
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 pb-4 dark:border-stone-800">
@@ -635,9 +639,27 @@ export default function InstructorHubPage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className={showAccount ? 'max-w-2xl mx-auto' : 'space-y-6'}>
+        {showAccount && (
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+              Account &amp; Instructor Profile
+            </h2>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                window.location.hash = '';
+                setShowAccount(false);
+              }}
+            >
+              ← Back to Dashboard
+            </Button>
+          </div>
+        )}
         {/* Main Teaching Column */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className={showAccount ? 'hidden' : 'space-y-6'}>
           {/* Today's Classes */}
           <Card>
             <CardHeader className="pb-2">
@@ -694,103 +716,128 @@ export default function InstructorHubPage() {
             </CardContent>
           </Card>
 
-          {/* My Batches */}
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Layers className="h-4 w-4 text-emerald-700" />
-                My Batches
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Batches where you are the default teacher or covering substitute classes.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <p className="text-xs text-stone-500 py-6 text-center">Loading batches...</p>
-              ) : myBatches.length === 0 ? (
-                <div className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
-                  No batches assigned to you yet.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {myBatches.map((batch) => {
-                    const categoryLabel =
-                      batch.category === 'OTHER' && batch.customCategoryLabel
-                        ? batch.customCategoryLabel
-                        : CATEGORY_LABELS[batch.category] || batch.category;
-                    return (
-                      <div
-                        key={batch.id}
-                        className="rounded-xl border border-stone-200 p-4 flex flex-col justify-between gap-3 bg-white dark:border-stone-800 dark:bg-stone-900"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h3 className="font-semibold text-sm text-stone-900 dark:text-stone-100">
-                              {batch.name}
-                            </h3>
-                            <Badge variant="outline" className="text-[11px]">
-                              {categoryLabel}
-                            </Badge>
-                            <Badge
-                              variant={
-                                batch.deliveryMode === 'ONLINE'
-                                  ? 'success'
-                                  : batch.deliveryMode === 'HYBRID'
-                                  ? 'default'
-                                  : 'outline'
-                              }
-                              className="text-[11px]"
-                            >
-                              {batch.deliveryMode}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-stone-600 dark:text-stone-400">
-                            {batch.branchName} · {batch.upcomingSessionCount} upcoming session
-                            {batch.upcomingSessionCount === 1 ? '' : 's'}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                            {batch.isDefaultTeacher && (
-                              <Badge variant="success" className="text-[10px]">
-                                Primary Teacher
+          {/* Assigned Courses & My Batches */}
+          <section
+            id="assigned-courses"
+            aria-label="Assigned Courses"
+            className="scroll-mt-28 space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                  Assigned Courses
+                </h2>
+                <p className="text-xs text-stone-600 dark:text-stone-400">
+                  Academy courses and assigned batches where you teach or cover substitute classes.
+                </p>
+              </div>
+              <Link
+                href="/teaching"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-stone-900 dark:text-emerald-200 dark:hover:bg-emerald-950/60 shrink-0"
+              >
+                <span>Assigned academy courses</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            {/* My Batches */}
+            <Card id="my-batches" className="scroll-mt-28">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-emerald-700" />
+                  My Batches
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Batches where you are the default teacher or covering substitute classes.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {loading ? (
+                  <p className="text-xs text-stone-500 py-6 text-center">Loading batches...</p>
+                ) : myBatches.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                    No batches assigned to you yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {myBatches.map((batch) => {
+                      const categoryLabel =
+                        batch.category === 'OTHER' && batch.customCategoryLabel
+                          ? batch.customCategoryLabel
+                          : CATEGORY_LABELS[batch.category] || batch.category;
+                      return (
+                        <div
+                          key={batch.id}
+                          className="rounded-xl border border-stone-200 p-4 flex flex-col justify-between gap-3 bg-white dark:border-stone-800 dark:bg-stone-900"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="font-semibold text-sm text-stone-900 dark:text-stone-100">
+                                {batch.name}
+                              </h3>
+                              <Badge variant="outline" className="text-[11px]">
+                                {categoryLabel}
                               </Badge>
-                            )}
-                            {batch.hasSubstituteSessions && (
                               <Badge
-                                variant="outline"
-                                className="text-[10px] border-amber-400 text-amber-800 dark:border-amber-600 dark:text-amber-300"
+                                variant={
+                                  batch.deliveryMode === 'ONLINE'
+                                    ? 'success'
+                                    : batch.deliveryMode === 'HYBRID'
+                                    ? 'default'
+                                    : 'outline'
+                                }
+                                className="text-[11px]"
                               >
-                                Substitute Classes
+                                {batch.deliveryMode}
                               </Badge>
-                            )}
-                            {batch.defaultSequenceVersion && (
-                              <Badge variant="outline" className="text-[10px]">
-                                {batch.defaultSequenceVersion.sequence.title} v
-                                {batch.defaultSequenceVersion.versionNumber}
-                              </Badge>
-                            )}
+                            </div>
+                            <p className="text-xs text-stone-600 dark:text-stone-400">
+                              {batch.branchName} · {batch.upcomingSessionCount} upcoming session
+                              {batch.upcomingSessionCount === 1 ? '' : 's'}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {batch.isDefaultTeacher && (
+                                <Badge variant="success" className="text-[10px]">
+                                  Primary Teacher
+                                </Badge>
+                              )}
+                              {batch.hasSubstituteSessions && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] border-amber-400 text-amber-800 dark:border-amber-600 dark:text-amber-300"
+                                >
+                                  Substitute Classes
+                                </Badge>
+                              )}
+                              {batch.defaultSequenceVersion && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {batch.defaultSequenceVersion.sequence.title} v
+                                  {batch.defaultSequenceVersion.versionNumber}
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 pt-1 border-t border-stone-100 dark:border-stone-800">
+                            <Link href={`/classes/batches/${batch.id}`}>
+                              <Button variant="outline" size="sm" className="h-8 text-xs">
+                                View Batch
+                              </Button>
+                            </Link>
+                            <Link href={`/classes/batches/${batch.id}?tab=calendar`}>
+                              <Button variant="outline" size="sm" className="h-8 text-xs">
+                                <Calendar className="h-3 w-3 mr-1" />
+                                View Calendar
+                              </Button>
+                            </Link>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 pt-1 border-t border-stone-100 dark:border-stone-800">
-                          <Link href={`/classes/batches/${batch.id}`}>
-                            <Button variant="outline" size="sm" className="h-8 text-xs">
-                              View Batch
-                            </Button>
-                          </Link>
-                          <Link href={`/classes/batches/${batch.id}?tab=calendar`}>
-                            <Button variant="outline" size="sm" className="h-8 text-xs">
-                              <Calendar className="h-3 w-3 mr-1" />
-                              View Calendar
-                            </Button>
-                          </Link>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </section>
 
           {/* Recent Completed Sessions */}
           <Card>
@@ -878,8 +925,8 @@ export default function InstructorHubPage() {
           </Card>
         </div>
 
-        {/* Instructor Profile Sidebar */}
-        <div className="lg:col-span-1">
+        {/* Instructor Account & Profile (shown in Account view, no duplicate card on dashboard) */}
+        <div id="instructor-profile" className={showAccount ? 'scroll-mt-28' : 'hidden'}>
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">

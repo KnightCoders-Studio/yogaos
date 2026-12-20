@@ -35,6 +35,7 @@ export const ProvisionMemberRequestSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
   role: UserRoleSchema.default('INSTRUCTOR'),
   customRoleId: z.string().uuid().optional().nullable(),
+  professionTags: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
   allBranches: z.boolean().optional().default(true),
   allowedBranchIds: z.array(z.string().uuid()).optional(),
 });
@@ -47,6 +48,7 @@ export const OrganizationMemberDetailsSchema = z.object({
   role: UserRoleSchema,
   customRoleId: z.string().uuid().nullable().optional(),
   customRoleName: z.string().nullable().optional(),
+  professionTags: z.array(z.string()).optional().default([]),
   effectivePermissions: z.array(z.string()).optional(),
   status: MemberStatusSchema,
   allBranches: z.boolean().optional(),
@@ -62,6 +64,7 @@ export const UpdateMemberStatusRequestSchema = z.object({
   status: MemberStatusSchema.optional(),
   role: UserRoleSchema.optional(),
   customRoleId: z.string().uuid().nullable().optional(),
+  professionTags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   allBranches: z.boolean().optional(),
   allowedBranchIds: z.array(z.string().uuid()).optional(),
 });

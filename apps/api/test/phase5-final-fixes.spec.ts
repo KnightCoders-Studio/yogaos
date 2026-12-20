@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { prisma, UserRole, MemberStatus } from '@yogaos/database';
 import { TIMELINE_SCHEMA_VERSION } from '@yogaos/timeline-engine';
 import { AuditService } from '../src/common/services/audit.service.js';
 import { CryptoService } from '../src/common/services/crypto.service.js';
 import { ConflictValidationService } from '../src/modules/classes/conflict-validation.service.js';
+import { SessionsController } from '../src/modules/classes/sessions.controller.js';
 import { SessionsService } from '../src/modules/classes/sessions.service.js';
 import { SessionAttendanceService } from '../src/modules/classes/session-attendance.service.js';
 import { ConductorV2Service } from '../src/modules/conductor/conductor-v2.service.js';
@@ -24,7 +25,8 @@ describe('YogaOS Phase 5 Final Fixes: Attendance Idempotency, Practice Sequences
     null as any,
     null as any,
     onlineClassroom,
-    audit
+    audit,
+    attendanceService
   );
 
   const createdOrgIds: string[] = [];
@@ -318,6 +320,8 @@ describe('YogaOS Phase 5 Final Fixes: Attendance Idempotency, Practice Sequences
     expect(live.active).toBe(true);
     expect(live.conductorStatus).toBe('RUNNING');
     expect(live.activeStep?.title).toBe('Sun Salutation');
+    expect(live.display?.session.id).toBe(launched.session.id);
+    expect(live.display?.session.timeline).toEqual((await conductorService.get(tenantId, launched.session.id)).session.timeline);
 
     // Non-enrolled student blocked from live presentation
     await expect(
@@ -330,4 +334,45 @@ describe('YogaOS Phase 5 Final Fixes: Attendance Idempotency, Practice Sequences
     expect(ended.active).toBe(false);
     expect(ended.conductorStatus).toBe('COMPLETED');
   });
+  it('enforces per-class access and verifies the connected participant before attendance', async () => {
+    const config = { classTimeAccess: false, viewSequence: false, livePresentation: false };
+    await prisma.classSessionInstance.update({ where: { id: sessionId }, data: { studentAccessConfig: config } });
+    await expect(portalService.getSessionSequenceForStudent(studentToken, sessionId)).rejects.toThrow();
+    await expect(portalService.getLivePresentationForStudent(studentToken, sessionId)).rejects.toThrow();
+    await expect(portalService.getEnrolledStudentVideoAccess(studentToken, sessionId)).rejects.toThrow();
+    const dashboard = await portalService.getV2Dashboard(studentToken);
+    expect(dashboard.upcomingSessions.find(s => s.id === sessionId)?.studentAccess).toEqual(config);
+    await prisma.classSessionInstance.update({ where: { id: sessionId }, data: { studentAccessConfig: { classTimeAccess: true, viewSequence: true, livePresentation: true } } });
+    const connected = vi.spyOn(onlineClassroom, 'assertEnrolledStudentConnected').mockRejectedValueOnce(new Error('Disconnected'));
+    await expect(portalService.confirmClassJoin(studentToken, sessionId)).rejects.toThrow('Disconnected');
+    connected.mockResolvedValue(undefined);
+    await expect(portalService.confirmClassJoin(otherStudentToken, sessionId)).rejects.toThrow();
+    // The prior manual ABSENT decision must survive verified re-entry.
+    expect(await portalService.confirmClassJoin(studentToken, sessionId)).toEqual({ recorded: false });
+    expect(await prisma.sessionAttendance.findUnique({ where: { sessionInstanceId_studentId: { sessionInstanceId: sessionId, studentId } } })).toMatchObject({ status: 'ABSENT' });
+    // Use the second isolated test class as a fresh join target.
+    await prisma.classSessionInstance.update({ where: { id: draftSessionId }, data: { startTimestamp: new Date(Date.now()-1000), endTimestamp: new Date(Date.now()+60000) } });
+    expect(await portalService.confirmClassJoin(studentToken, draftSessionId)).toEqual({ recorded: true });
+    expect(await portalService.confirmClassJoin(studentToken, draftSessionId)).toEqual({ recorded: false });
+    expect(await prisma.sessionAttendance.count({ where: { sessionInstanceId: draftSessionId, studentId, status: 'PRESENT' } })).toBe(1);
+    connected.mockRestore();
+  });
+
+  it('persists each access combination through the assigned teacher endpoint and rejects another teacher', async () => {
+    const controller = new SessionsController(sessionsService, audit);
+    const teacher = { id: teacherId, activeTenantId: tenantId, activeRole: 'INSTRUCTOR', allBranches: true } as any;
+    for (const config of [
+      { classTimeAccess: false, viewSequence: true, livePresentation: false },
+      { classTimeAccess: false, viewSequence: false, livePresentation: true },
+      { classTimeAccess: true, viewSequence: false, livePresentation: false },
+      { classTimeAccess: true, viewSequence: true, livePresentation: true },
+      { classTimeAccess: false, viewSequence: false, livePresentation: false },
+    ]) {
+      await controller.updateSession(teacher, sessionId, { studentAccessConfig: config });
+      expect((await portalService.getV2Dashboard(studentToken)).upcomingSessions.find(s => s.id === sessionId)?.studentAccess).toEqual(config);
+    }
+    await expect(controller.updateSession({ ...teacher, id: otherStudentId }, sessionId, { studentAccessConfig: { classTimeAccess: true, viewSequence: true, livePresentation: true } })).rejects.toThrow();
+    await expect(controller.updateSession(teacher, sessionId, { studentAccessConfig: { classTimeAccess: 'yes' } } as any)).rejects.toThrow();
+  });
+
 });

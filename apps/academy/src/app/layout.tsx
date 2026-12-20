@@ -4,6 +4,7 @@ import { AuthProvider } from '../context/auth-context';
 import { ThemeProvider } from '../context/theme-context';
 import {AcademyAccess} from '../components/academy-access';
 import { NavHeader } from '../components/nav-header';
+import { AcademyMain } from '../components/academy-main';
 
 export const metadata: Metadata = {
   title: 'YogaOS Academy',
@@ -21,7 +22,7 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <NavHeader />
-            <main className="w-full px-3 py-4 sm:px-6 lg:px-8 sm:py-6"><AcademyAccess>{children}</AcademyAccess></main>
+            <AcademyMain><AcademyAccess>{children}</AcademyAccess></AcademyMain>
           </AuthProvider>
         </ThemeProvider>
       </body>

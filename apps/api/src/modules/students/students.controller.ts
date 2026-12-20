@@ -9,6 +9,7 @@ import {
   Req,
   UseGuards,
   HttpCode,
+  Header,
   HttpStatus,
   BadRequestException,
   NotFoundException,
@@ -28,6 +29,7 @@ import {
   CreateStudentNoteRequest,
   CreateStudentNoteSchema,
   ProvisionLocalTestStudentLoginSchema,
+  OwnerStudentPasswordSchema,
 } from '@yogaos/contracts';
 import { Permissions } from '@yogaos/permissions';
 import { StudentsService } from './students.service.js';
@@ -92,6 +94,21 @@ export class StudentsController {
       data: dashboard,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @Post(':id/login-access/password')
+  @Header('Cache-Control', 'no-store')
+  @RequireRoles('OWNER')
+  @HttpCode(HttpStatus.OK)
+  async setStudentPassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: unknown
+  ) {
+    if (!user.activeTenantId || user.activeRole !== 'OWNER') throw new BadRequestException('Owner organization context required');
+    const input = OwnerStudentPasswordSchema.parse(body);
+    const data = await this.studentPortalService.setOwnerStudentPassword(user.activeTenantId, id, user.id, input);
+    return { success: true, data, timestamp: new Date().toISOString() };
   }
 
   @Get(':id/login-access')

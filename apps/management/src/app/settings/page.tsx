@@ -330,6 +330,56 @@ export default function StudioSettingsPage() {
     setShowRoleModal(true);
   };
 
+  const openDuplicateRoleModal = (role: TenantRoleDetails) => {
+    setEditingRole(null);
+    setRoleName(`${role.name} Copy`);
+    setRoleDescription(role.description || '');
+    setRoleBaseRole((role.baseRole === 'OWNER' ? 'MANAGER' : role.baseRole) as BaseCustomRole);
+    setRolePermissions([...role.permissions]);
+    setShowRoleModal(true);
+  };
+
+  const applyPermissionPreset = (preset: 'ALL' | 'MANAGER' | 'BASIC' | 'NONE') => {
+    if (preset === 'NONE') {
+      setRolePermissions([]);
+      return;
+    }
+    if (preset === 'ALL') {
+      setRolePermissions(
+        permissionCatalog
+          .map((item) => item.key)
+          .filter((key) => callerPermissions.includes(key))
+      );
+      return;
+    }
+    if (preset === 'MANAGER') {
+      const mgr = defaultRolePermissions.MANAGER || [];
+      setRolePermissions(mgr.filter((key) => callerPermissions.includes(key)));
+      return;
+    }
+    // BASIC
+    const basic = defaultRolePermissions.RECEPTIONIST || ['staff:view'];
+    setRolePermissions(basic.filter((key) => callerPermissions.includes(key)));
+  };
+
+  const handleEditProfessionTags = async (member: OrganizationMemberDetails) => {
+    const current = (member.professionTags || []).join(', ');
+    const input = window.prompt(
+      `Profession / Work Tags for ${member.user.fullName} (comma-separated, e.g. Yoga Teacher, Therapist, Trainer).\n\nNote: Tags describe work duties only — they do NOT grant access permissions.`,
+      current
+    );
+    if (input === null) return;
+    const tags = [...new Set(input.split(',').map((t) => t.trim()).filter(Boolean))];
+    try {
+      setError(null);
+      await client.updateMemberStatus(member.id, { professionTags: tags });
+      setMessage(`Updated work tags for ${member.user.fullName}`);
+      loadData(true);
+    } catch (err: any) {
+      setError(err.message || 'Failed to update profession tags');
+    }
+  };
+
   const toggleRolePermission = (permKey: string) => {
     setRolePermissions((prev) =>
       prev.includes(permKey) ? prev.filter((p) => p !== permKey) : [...prev, permKey]
@@ -673,6 +723,23 @@ export default function StudioSettingsPage() {
                           )}
                         </div>
                         <p className="text-xs text-stone-500 mt-0.5 dark:text-stone-400">{m.user.email}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {(m.professionTags || []).map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => void handleEditProfessionTags(m)}
+                            className="text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                          >
+                            {(m.professionTags || []).length > 0 ? 'Edit work tags' : '+ Add work tags'}
+                          </button>
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <select
@@ -767,7 +834,11 @@ export default function StudioSettingsPage() {
                 </div>
               ) : (
                 <div className="divide-y divide-stone-200 dark:divide-stone-800">
-                  {tenantRoles.map((r) => (
+                  {tenantRoles.map((r) => {
+                    const assignedNames = members
+                      .filter((m) => m.customRoleId === r.id)
+                      .map((m) => m.user.fullName);
+                    return (
                     <div
                       key={r.id}
                       className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
@@ -777,10 +848,14 @@ export default function StudioSettingsPage() {
                           <span className="font-semibold text-stone-900 text-sm dark:text-stone-100">
                             {r.name}
                           </span>
-                          <Badge variant="outline">Base: {r.baseRole}</Badge>
                           <Badge variant="outline">{r.permissions.length} perms</Badge>
                           <Badge variant="outline">{r.memberCount} staff</Badge>
                         </div>
+                        {assignedNames.length > 0 && (
+                          <p className="text-[11px] text-stone-500 mt-0.5 dark:text-stone-400">
+                            Used by: {assignedNames.join(', ')}
+                          </p>
+                        )}
                         {r.description && (
                           <p className="text-xs text-stone-500 mt-0.5 dark:text-stone-400">
                             {r.description}
@@ -788,7 +863,7 @@ export default function StudioSettingsPage() {
                         )}
                       </div>
                       {callerPermissions.includes('roles:manage') && (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button
                             variant="outline"
                             size="sm"
@@ -796,6 +871,14 @@ export default function StudioSettingsPage() {
                             className="h-7 px-2 text-xs"
                           >
                             Edit Permissions
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openDuplicateRoleModal(r)}
+                            className="h-7 px-2 text-xs"
+                          >
+                            Duplicate
                           </Button>
                           <Button
                             variant="outline"
@@ -810,7 +893,8 @@ export default function StudioSettingsPage() {
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>
@@ -892,7 +976,7 @@ export default function StudioSettingsPage() {
                       <option value="">None — use built-in {provRole} permissions</option>
                       {tenantRoles.map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.name} (base: {r.baseRole})
+                          {r.name}
                         </option>
                       ))}
                     </select>
@@ -1158,56 +1242,39 @@ export default function StudioSettingsPage() {
               {editingRole ? `Edit Role: ${editingRole.name}` : 'Create Custom Role'}
             </h2>
             <p className="text-xs text-stone-500 mb-4">
-              Select a base role template and choose exact permissions. You can only grant permissions you hold yourself.
+              Name this role template, optionally apply a quick preset, then check or uncheck any individual permission. Presets only populate the checklist.
             </p>
             <form onSubmit={handleSaveCustomRole} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Role Name *</label>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    maxLength={60}
-                    value={roleName}
-                    onChange={(e) => setRoleName(e.target.value)}
-                    placeholder="e.g. Front Desk Billing Lead"
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700">Base Role Template *</label>
-                  <div className="mt-1 flex gap-2">
-                    <select
-                      value={roleBaseRole}
-                      onChange={(e) => {
-                        const nextBase = e.target.value as BaseCustomRole;
-                        setRoleBaseRole(nextBase);
-                        if (nextBase === 'ACCOUNTANT') {
-                          setRolePermissions((prev) =>
-                            prev.filter((p) => p !== 'student:health_view' && !p.startsWith('therapy:'))
-                          );
-                        }
-                      }}
-                      className="block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                    >
-                      <option value="RECEPTIONIST">RECEPTIONIST</option>
-                      <option value="INSTRUCTOR">INSTRUCTOR</option>
-                      <option value="THERAPIST">THERAPIST</option>
-                      <option value="ACCOUNTANT">ACCOUNTANT</option>
-                      <option value="MANAGER">MANAGER</option>
-                    </select>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setRolePermissions(defaultRolePermissions[roleBaseRole] || ['staff:view'])
-                      }
-                    >
-                      Load Defaults
-                    </Button>
-                  </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-700">Role Name *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={60}
+                  value={roleName}
+                  onChange={(e) => setRoleName(e.target.value)}
+                  placeholder="e.g. Front Desk Billing Lead"
+                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-700 mb-1.5">
+                  Quick Permission Presets
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('ALL')}>
+                    Select All
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('MANAGER')}>
+                    Manager Level
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('BASIC')}>
+                    Basic
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('NONE')}>
+                    None
+                  </Button>
                 </div>
               </div>
               <div>

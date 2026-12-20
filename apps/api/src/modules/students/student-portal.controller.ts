@@ -171,6 +171,11 @@ export class StudentPortalController {
     };
   }
 
+  @Post('sessions/:sessionId/confirm-join')
+  async confirmJoin(@Headers('authorization') auth: string | undefined, @Param('sessionId') id: string) {
+    return { success: true, data: await this.studentPortalService.confirmClassJoin(extractBearer(auth), id) };
+  }
+
   @Get('sessions/:sessionId/sequence')
   async getSessionSequence(
     @Headers('authorization') authHeader: string | undefined,

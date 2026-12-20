@@ -1,13 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getApiClient } from '@yogaos/api-client';
-import type {
-  StudentActivationActionResponse,
-  StudentLoginAccessSummary,
-} from '@yogaos/contracts';
+import type { StudentLoginAccessSummary } from '@yogaos/contracts';
 import { Badge, Button } from '@yogaos/ui';
-import { AlertCircle, CheckCircle2, Copy, KeyRound, Loader2, Shield, X } from 'lucide-react';
+import { Copy, KeyRound, X } from 'lucide-react';
 
 interface StudentLoginAccessModalProps {
   studentId: string;
@@ -16,357 +14,105 @@ interface StudentLoginAccessModalProps {
   onStatusChanged?: () => void;
 }
 
-const STATUS_BADGE: Record<
-  string,
-  { label: string; variant: 'success' | 'default' | 'outline' }
-> = {
-  ACTIVE: { label: 'Active', variant: 'success' },
-  ACTIVATION_PENDING: { label: 'Activation Pending', variant: 'default' },
-  NOT_ACTIVATED: { label: 'Not Activated', variant: 'outline' },
-};
-
 export function StudentLoginAccessModal({
-  studentId,
-  studentName,
-  onClose,
-  onStatusChanged,
+  studentId, studentName, onClose, onStatusChanged,
 }: StudentLoginAccessModalProps) {
-  const client = getApiClient();
+  const dialog = useRef<HTMLDialogElement>(null);
   const [summary, setSummary] = useState<StudentLoginAccessSummary | null>(null);
-  const [actionResult, setActionResult] = useState<StudentActivationActionResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'ACTIVATE' | 'PIN_RESET' | 'TEST_LOGIN' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [testEmail, setTestEmail] = useState('');
-  const [testLoginResult, setTestLoginResult] = useState<{
-    email: string;
-    testPassword: string;
-    message: string;
-  } | null>(null);
-
-  const loadSummary = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await client.getStudentLoginAccess(studentId);
-      setSummary(data);
-      setTestEmail((prev) => prev || data.email || '');
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load student login access status.');
-    } finally {
-      setLoading(false);
-    }
-  }, [studentId]);
+  const [password, setPassword] = useState('');
+  const [generated, setGenerated] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
-    void loadSummary();
-  }, [loadSummary]);
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
 
-  const handleAction = async (purpose: 'ACTIVATE' | 'PIN_RESET') => {
-    if (busy) return;
-    setBusy(purpose);
-    setError(null);
-    setActionResult(null);
-    setCopied(false);
-    try {
-      const res =
-        purpose === 'PIN_RESET'
-          ? await client.initiateStudentPinReset(studentId)
-          : await client.startStudentActivation(studentId);
-      setActionResult(res);
-      await loadSummary();
-      onStatusChanged?.();
-    } catch (err: any) {
-      setError(err?.message || 'Action failed.');
-    } finally {
-      setBusy(null);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    getApiClient().getStudentLoginAccess(studentId).then(data => {
+      if (active) setSummary(data);
+    }).catch(err => { if (active) setError(err.message || 'Unable to load login access.'); });
+    return () => { active = false; };
+  }, [studentId]);
 
-  const handleEnableTestLogin = async () => {
+  async function save(mode: 'manual' | 'generate') {
     if (busy) return;
-    setBusy('TEST_LOGIN');
-    setError(null);
-    setTestLoginResult(null);
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setGenerated(null);
     try {
-      const emailToSend = testEmail.trim() || summary?.email || undefined;
-      const res = await client.provisionLocalTestStudentLogin(
-        studentId,
-        emailToSend ? { email: emailToSend } : undefined
+      const result = await getApiClient().setOwnerStudentPassword(
+        studentId, mode === 'generate' ? { mode } : { mode, password },
       );
-      setTestLoginResult({
-        email: res.email,
-        testPassword: res.testPassword,
-        message: res.message,
+      setPassword('');
+      setGenerated(result.generatedPassword ?? null);
+      setSummary(previous => previous && {
+        ...previous, status: 'ACTIVE', hasPortalPin: true,
+        passwordConfigured: true, ownerPasswordManaged: true, loginId: result.loginId,
       });
-      await loadSummary();
+      setMessage('Password saved. Previous student sessions have been signed out.');
       onStatusChanged?.();
     } catch (err: any) {
-      setError(err?.message || 'Unable to enable local test login.');
+      setError(err.message || 'Unable to save password.');
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
-  };
+  }
 
-  const devOrigin =
-    typeof window !== 'undefined'
-      ? process.env.NEXT_PUBLIC_ACADEMY_URL ||
-        window.location.origin.replace(':3001', ':3000')
-      : 'http://localhost:3000';
-  const devActivationUrl = actionResult?.devActivationPath
-    ? `${devOrigin}${actionResult.devActivationPath}`
-    : null;
+  const configured = summary?.passwordConfigured ?? summary?.hasPortalPin ?? false;
+  const valid = /^[0-9]{8}$/.test(password);
 
-  const copyLink = async () => {
-    if (!devActivationUrl) return;
-    try {
-      await navigator.clipboard.writeText(devActivationUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard may be blocked in some contexts
-    }
-  };
-
-  const statusMeta = STATUS_BADGE[summary?.status ?? 'NOT_ACTIVATED'] ?? STATUS_BADGE.NOT_ACTIVATED;
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="login-access-title"
-    >
-      <div className="w-full max-w-md rounded-xl border border-stone-200 bg-white p-5 shadow-2xl space-y-4 dark:border-stone-800 dark:bg-stone-900">
-        <div className="flex items-start justify-between gap-2">
+  return createPortal(
+    <dialog ref={dialog} aria-labelledby="login-access-title"
+      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
+      className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md max-h-[90vh] overflow-y-auto rounded-xl bg-white p-5 shadow-2xl backdrop:bg-black/50 dark:bg-stone-900 dark:text-stone-100">
+      <div className="space-y-4">
+        <header className="flex items-start justify-between gap-2">
           <div>
-            <h2
-              id="login-access-title"
-              className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2"
-            >
-              <KeyRound className="h-4 w-4 text-emerald-600" />
-              Manage Login Access
-            </h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">{studentName}</p>
+            <h2 id="login-access-title" className="flex items-center gap-2 text-base font-bold"><KeyRound size={16} /> Login Access</h2>
+            <p className="mt-1 text-sm text-stone-500">{studentName}</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer dark:hover:bg-stone-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {error && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
-          >
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {loading ? (
-          <div className="py-8 text-center text-xs text-stone-500">
-            Loading login access status...
-          </div>
-        ) : summary ? (
-          <div className="space-y-3 text-xs">
-            <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-3 space-y-2 dark:border-stone-800 dark:bg-stone-950/60">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-stone-600 dark:text-stone-400">
-                  Login Access Status
-                </span>
-                <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+          <button type="button" disabled={busy} onClick={onClose} aria-label="Close" className="rounded p-1"><X size={18}/></button>
+        </header>
+        {error && <p role="alert" className="rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
+        {!summary && !error && <p role="status" className="text-sm text-stone-500">Loading login access?</p>}
+        {summary && <>
+          <dl className="space-y-2 rounded-lg border border-stone-200 p-3 text-sm dark:border-stone-700">
+            <div><dt className="text-xs text-stone-500">Login ID</dt><dd className="break-all font-medium">{summary.loginId || summary.email || summary.mobilePhone}</dd></div>
+            <div className="flex items-center justify-between"><dt>Password status</dt><dd><Badge variant={configured ? 'success' : 'outline'}>{configured ? 'Configured' : 'Not Configured'}</Badge></dd></div>
+          </dl>
+          {summary.canManagePassword ? <>
+            {configured && !summary.ownerPasswordManaged && <p className="text-xs text-stone-500">This student has a previous login credential. Reset it to an 8-digit studio password.</p>}
+            <form onSubmit={event => { event.preventDefault(); if (valid) void save('manual'); }} className="space-y-3">
+              <label className="block text-sm font-medium" htmlFor="student-password">{configured ? 'New password' : 'Set password'}</label>
+              <input id="student-password" type="password" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} required value={password}
+                onChange={event => setPassword(event.target.value)} placeholder="8 numeric digits" className="w-full rounded-lg border border-stone-300 bg-transparent p-2 text-sm dark:border-stone-700" />
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={busy || !valid}>{configured ? 'Reset Password' : 'Set Password'}</Button>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => void save('generate')}>Auto Generate Password</Button>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-stone-500">Mobile</span>
-                <span className="font-medium text-stone-800 dark:text-stone-200">
-                  {summary.mobilePhone || '—'}
-                </span>
+            </form>
+            {message && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}
+            {generated && <div className="rounded-lg border border-emerald-300 p-3">
+              <p className="text-xs font-semibold">Generated password</p>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <code className="select-all text-xl font-bold tracking-wider">{generated}</code>
+                <Button size="sm" variant="outline" onClick={async () => {
+                  try { await navigator.clipboard.writeText(generated); setMessage('Password copied.'); }
+                  catch { setMessage('Select and copy the displayed password.'); }
+                }}><Copy size={14}/> Copy</Button>
               </div>
-              {summary.email && (
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-stone-500">Email</span>
-                  <span className="font-medium text-stone-800 dark:text-stone-200 truncate">
-                    {summary.email}
-                  </span>
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-stone-500">Auth Method</span>
-                <span className="font-medium text-stone-800 dark:text-stone-200">
-                  {summary.hasAcademyAccount
-                    ? 'Academy Account'
-                    : summary.hasPortalPin
-                    ? 'Portal PIN configured'
-                    : 'No credentials yet'}
-                </span>
-              </div>
-              {summary.pendingActivationExpiresAt && (
-                <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
-                  <span>Pending ({summary.pendingActivationPurpose})</span>
-                  <span>
-                    Expires {new Date(summary.pendingActivationExpiresAt).toLocaleString()}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {summary.hasAcademyAccount ? (
-              <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
-                This student signs in with their linked Academy account. Password resets are handled
-                from the Academy sign-in page.
-              </div>
-            ) : (
-              <>
-                <div className="flex items-start gap-2 rounded-lg border border-stone-200 p-2.5 text-[11px] text-stone-600 dark:border-stone-800 dark:text-stone-400">
-                  <Shield className="h-3.5 w-3.5 mt-0.5 shrink-0 text-emerald-600" />
-                  <span>
-                    Owner cannot view or choose the student&apos;s PIN. Activation uses a
-                    single-use, hashed, 24-hour link so the student sets their own PIN securely.
-                  </span>
-                </div>
-
-                {actionResult && (
-                  <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                    <div className="flex items-center gap-1.5 font-semibold">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-                      <span>
-                        {actionResult.deliveryStatus === 'DELIVERY_NOT_CONFIGURED'
-                          ? 'DELIVERY_NOT_CONFIGURED'
-                          : 'Activation Ready (Local Dev)'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] opacity-90">{actionResult.message}</p>
-                    {devActivationUrl && (
-                      <div className="space-y-1.5 pt-1">
-                        <p className="text-[10px] font-semibold uppercase tracking-wide">
-                          Local Dev Activation Link (localhost only)
-                        </p>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="text"
-                            readOnly
-                            value={devActivationUrl}
-                            className="flex-1 rounded border border-amber-300 bg-white px-2 py-1 text-[11px] font-mono text-stone-800 dark:border-amber-700 dark:bg-stone-900 dark:text-stone-100"
-                          />
-                          <Button type="button" size="sm" variant="outline" onClick={() => void copyLink()}>
-                            <Copy className="h-3.5 w-3.5" />
-                            {copied ? 'Copied' : ''}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    className="flex-1"
-                    disabled={busy !== null}
-                    onClick={() => void handleAction('ACTIVATE')}
-                  >
-                    {busy === 'ACTIVATE' && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}
-                    {summary.status === 'ACTIVATION_PENDING'
-                      ? 'Resend Activation'
-                      : 'Start Activation'}
-                  </Button>
-                  {summary.hasPortalPin && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="flex-1"
-                      disabled={busy !== null}
-                      onClick={() => void handleAction('PIN_RESET')}
-                    >
-                      {busy === 'PIN_RESET' && (
-                        <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                      )}
-                      Reset Portal PIN
-                    </Button>
-                  )}
-                </div>
-
-                {/* Local Development Only: Quick Email + Password Test Login */}
-                <div className="rounded-lg border border-dashed border-emerald-300 bg-emerald-50/50 p-3 space-y-2 dark:border-emerald-800 dark:bg-emerald-950/30">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200">
-                      Local Dev Test Login (Email + Password)
-                    </span>
-                    <Badge variant="outline" className="text-[9px]">
-                      Dev Only
-                    </Badge>
-                  </div>
-                  {!summary.email && (
-                    <div>
-                      <label className="block text-[10px] font-medium text-stone-700 dark:text-stone-300">
-                        Student Login Email
-                      </label>
-                      <input
-                        type="email"
-                        value={testEmail}
-                        onChange={(e) => setTestEmail(e.target.value)}
-                        placeholder="student@example.com"
-                        className="mt-1 w-full rounded border border-stone-300 bg-white px-2.5 py-1.5 text-xs dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
-                      />
-                    </div>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="w-full h-8 text-xs border-emerald-600 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-600 dark:text-emerald-200"
-                    disabled={busy !== null}
-                    onClick={() => void handleEnableTestLogin()}
-                  >
-                    {busy === 'TEST_LOGIN' && (
-                      <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
-                    )}
-                    {summary.hasPortalPin ? 'Reset Test Password' : 'Enable Test Login'}
-                  </Button>
-                  {testLoginResult && (
-                    <div className="rounded border border-emerald-300 bg-white p-2.5 text-[11px] space-y-1 dark:border-emerald-800 dark:bg-stone-900">
-                      <p className="font-semibold text-emerald-800 dark:text-emerald-300">
-                        {testLoginResult.message}
-                      </p>
-                      <div>
-                        Email: <span className="font-mono font-semibold">{testLoginResult.email}</span>
-                      </div>
-                      <div>
-                        Test Password:{' '}
-                        <span className="font-mono font-semibold">{testLoginResult.testPassword}</span>
-                      </div>
-                      <a
-                        href={`${devOrigin}/login?mode=student`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                      >
-                        Open Student Login →
-                      </a>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        ) : null}
-
-        <div className="flex justify-end border-t border-stone-100 pt-3 dark:border-stone-800">
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
-            Close
-          </Button>
-        </div>
+              <p className="mt-2 text-xs text-stone-500">Available here once. Share it privately with the student.</p>
+            </div>}
+            <p className="text-xs text-stone-500">Students sign in on the Academy login page using their registered email or mobile and password.</p>
+          </> : <p className="text-sm text-stone-500">{summary.hasAcademyAccount ? 'This student signs in with their linked Academy account.' : 'Studio password management is unavailable for this student account.'}</p>}
+        </>}
       </div>
-    </div>
+    </dialog>, document.body
   );
 }

@@ -291,10 +291,53 @@ export class InstituteService {
     if(!profile)throw new ForbiddenException('Active teacher profile required');return {tenantId,profile,scope:extractUserBranchScope(user)};
   }
   async teaching(user:AuthenticatedUser){
-    const {tenantId,profile,scope}=await this.teacherContext(user);const courses=await table(prisma,'courses').findMany({where:{tenantId,instructorId:profile.id}});const ids=courses.map((c:any)=>c.id);
+    const tenantId=user.activeTenantId;
+    if(!tenantId)throw new ForbiddenException('Assigned teaching permission required');
+    const hasTeachPerm=Boolean(user.effectivePermissions?.includes('institute:teach_assigned'));
+    const scope=extractUserBranchScope(user);
+    const assignedBatches=await prisma.classBatch.findMany({
+      where:{
+        tenantId,
+        deletedAt:null,
+        ...(scope.allBranches?{}:{branchId:{in:scope.allowedBranchIds}}),
+        OR:[
+          {instructorId:user.id},
+          {sessions:{some:{tenantId,instructorId:user.id,status:{in:['SCHEDULED','IN_PROGRESS']}}}},
+        ],
+      },
+      include:{
+        branch:{select:{name:true}},
+        weeklySlots:{where:{isActive:true},orderBy:[{dayOfWeek:'asc'},{startTime:'asc'}],select:{id:true,dayOfWeek:true,startTime:true,endTime:true}},
+        _count:{select:{enrollments:{where:{status:'ACTIVE'}}}},
+      },
+      orderBy:[{startDate:'desc'},{name:'asc'}],
+    });
+    if(!hasTeachPerm && assignedBatches.length===0){
+      throw new ForbiddenException('Assigned teaching permission required');
+    }
+    const profile=hasTeachPerm
+      ? await prisma.instructorProfile.findFirst({where:{tenantId,userId:user.id,isActive:true}})
+      : null;
+    const batches=assignedBatches.map((b)=>({
+      id:b.id,
+      name:b.name,
+      category:b.category,
+      deliveryMode:b.deliveryMode,
+      status:b.status,
+      branchName:b.branch.name,
+      startDate:b.startDate.toISOString(),
+      endDate:b.endDate?b.endDate.toISOString():null,
+      activeEnrollmentCount:b._count.enrollments,
+      weeklySlots:b.weeklySlots,
+    }));
+    if(!hasTeachPerm || !profile){
+      return {canManageCourses:hasTeachPerm && Boolean(profile),batches,courses:[],enrollments:[],students:[],assignments:[],exams:[],submissions:[],results:[]};
+    }
+    const courses=await table(prisma,'courses').findMany({where:{tenantId,instructorId:profile.id}});const ids=courses.map((c:any)=>c.id);
     const enrollments=await table(prisma,'enrollments').findMany({where:{tenantId,courseId:{in:ids},status:{not:'WITHDRAWN'},rel_studentId:{deletedAt:null,...(scope.allBranches?{}:{homeBranchId:{in:scope.allowedBranchIds}})}}});
     const studentIds=enrollments.map((e:any)=>e.studentId),enrollmentIds=enrollments.map((e:any)=>e.id);
-    const [students,assignments,exams,submissions,results]=await Promise.all([prisma.student.findMany({where:{tenantId,id:{in:studentIds}},select:{id:true,fullName:true}}),table(prisma,'assignments').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'exams').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'submissions').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}}),table(prisma,'results').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}})]);return {courses,enrollments,students,assignments,exams,submissions,results};
+    const [students,assignments,exams,submissions,results]=await Promise.all([prisma.student.findMany({where:{tenantId,id:{in:studentIds}},select:{id:true,fullName:true}}),table(prisma,'assignments').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'exams').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'submissions').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}}),table(prisma,'results').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}})]);
+    return {canManageCourses:true,batches,courses,enrollments,students,assignments,exams,submissions,results};
   }
   async teach(user:AuthenticatedUser,action:string,body:any){
     const {tenantId,profile,scope}=await this.teacherContext(user);if(!body||typeof body!=='object'||Array.isArray(body))bad('Expected an object');

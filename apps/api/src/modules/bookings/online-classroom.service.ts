@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import { prisma } from '@yogaos/database';
-import { ONLINE_CLASS_ACCESS, type OnlineClassAccess } from '@yogaos/contracts';
+import { ONLINE_CLASS_ACCESS, effectiveStudentAccessConfig, type OnlineClassAccess } from '@yogaos/contracts';
 import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
@@ -140,6 +140,7 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
 
   async issueStudentAccess(joinToken: string, authorization?: string) {
     const booking = await this.studentBooking(joinToken, authorization);
+    if (!effectiveStudentAccessConfig(booking.session.studentAccessConfig).classTimeAccess) throw new ForbiddenException("Class entry is disabled");
     if (booking.attendance?.checkedOutAt) throw new BadRequestException('This booking has already been checked out');
     return this.issueAccess(booking.session, 'student-' + booking.id, booking.student.fullName, false);
   }
@@ -166,6 +167,7 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     if (!session) {
       throw new NotFoundException('Class session not found');
     }
+    if (!effectiveStudentAccessConfig(session.studentAccessConfig).classTimeAccess) throw new ForbiddenException('Class entry is disabled');
     if (session.deliveryMode === 'OFFLINE') {
       throw new BadRequestException('This is an offline studio class');
     }
@@ -209,6 +211,12 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     if (session.deliveryMode === 'OFFLINE') throw new BadRequestException('This is a studio class');
     const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
     return this.issueAccess(session, 'staff-' + userId, user?.fullName || 'Instructor', true);
+  }
+
+  async assertEnrolledStudentConnected(sessionId: string, studentId: string) {
+    if (!this.rooms) throw new ServiceUnavailableException('Online classroom service is unavailable');
+    const participant = await this.rooms.getParticipant(ROOM_PREFIX + sessionId, 'enrolled-student-' + studentId).catch(() => null);
+    if (participant?.state !== ParticipantInfo_State.ACTIVE) throw new ForbiddenException('Connect to the classroom first');
   }
 
   async assertStudentConnected(sessionId: string, bookingId: string) {

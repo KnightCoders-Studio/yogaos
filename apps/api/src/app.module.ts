@@ -18,6 +18,10 @@ import { PayrollModule } from './modules/payroll/payroll.module.js';
 import { InstituteModule } from './modules/institute/institute.module.js';
 import { ElementTemplatesModule } from './modules/element-templates/element-templates.module.js';
 import { PracticeActivitiesModule } from './modules/practice-activities/practice-activities.module.js';
+import { WebsiteModule } from './modules/website/website.module.js';
+import { EngagementModule } from './modules/engagement/engagement.module.js';
+import { FinanceModule } from './modules/finance/finance.module.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
 
 @Module({
   imports: [
@@ -39,6 +43,10 @@ import { PracticeActivitiesModule } from './modules/practice-activities/practice
     InstituteModule,
     ElementTemplatesModule,
     PracticeActivitiesModule,
+    WebsiteModule,
+    EngagementModule,
+    FinanceModule,
+    ReportsModule,
   ],
 })
 export class AppModule {}

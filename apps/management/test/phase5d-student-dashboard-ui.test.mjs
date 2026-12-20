@@ -26,11 +26,16 @@ test('Shared StudentV2DashboardView supports SELF and OWNER_DELEGATED modes with
   assert.match(src, /Attendance Summary &amp; History/);
   assert.match(src, /Practice &amp; Learning Resources/);
 
-  // Quick anchor navigation
-  assert.match(src, /href="#v2-batches"/);
-  assert.match(src, /href="#v2-calendar"/);
-  assert.match(src, /href="#v2-attendance"/);
-  assert.match(src, /href="#v2-resources"/);
+  // Student module bar navigation (Dashboard, My Batches, Calendar, Attendance, Practice Resources, Profile)
+  assert.match(src, /STUDENT_MODULE_BAR_ITEMS/);
+  assert.match(src, /id:\s*'v2-dashboard',\s*label:\s*'Dashboard'/);
+  assert.match(src, /id:\s*'v2-batches',\s*label:\s*'My Batches'/);
+  assert.match(src, /id:\s*'v2-calendar',\s*label:\s*'Calendar'/);
+  assert.match(src, /id:\s*'v2-attendance',\s*label:\s*'Attendance'/);
+  assert.match(src, /id:\s*'v2-resources',\s*label:\s*'Practice Resources'/);
+  assert.match(src, /id:\s*'v2-account',\s*label:\s*'Account'/);
+  assert.match(src, /activeSection === 'v2-account'/);
+  assert.match(src, /aria-current=\{isActive \? 'page' : undefined\}/);
 
   // Join Class strictly gated in SELF mode; Owner gets host link & never student token
   assert.match(src, /mode === 'SELF'/);
@@ -80,4 +85,21 @@ test('api-client passes explicit Bearer studentToken without clobbering staff/Ac
   assert.match(src, /async getStudentV2Dashboard\(studentToken\?: string\)/);
   assert.match(src, /Authorization: `Bearer \$\{studentToken\}`/);
   assert.match(src, /async getEnrolledStudentVideoAccess\(sessionId: string, studentToken\?: string\)/);
+});
+
+test('Student class dialogs use the browser modal top layer and shared read-only participant renderer', () => {
+  const academy = readRepo('apps/academy/src/components/journey-dashboard.tsx');
+  const management = readRepo('apps/management/src/components/conductor-v2-display.tsx');
+  const shared = readRepo('packages/ui/src/shared-conductor-display.tsx');
+  assert.match(academy, /showModal\(\)/);
+  assert.match(academy, /createPortal\(/);
+  assert.match(academy, /onCancel=/);
+  assert.match(academy, /<SharedConductorDisplay[^>]*participant/);
+  assert.match(management, /<SharedConductorDisplay/);
+  assert.match(shared, /evaluateTimelineAt/);
+  assert.match(shared, /disabled=\{participant\}/);
+  assert.match(shared, /requestFullscreen/);
+  assert.match(shared, /Exit Fullscreen/);
+  assert.match(shared, /isFallbackFullscreen/);
+  assert.match(academy, /onConnected=\{async\(\)=>\{[^}]*confirmStudentClassJoin/);
 });

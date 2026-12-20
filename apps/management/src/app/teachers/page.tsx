@@ -472,6 +472,8 @@ export default function TeachersDirectoryPage() {
                       {activeRole === 'OWNER' && (
                         <Link
                           href={`/instructor?instructorId=${encodeURIComponent(t.id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="w-full"
                         >
                           <Button size="sm" variant="primary" className="w-full">

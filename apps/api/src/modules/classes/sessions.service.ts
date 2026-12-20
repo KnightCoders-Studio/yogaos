@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { prisma, SessionStatus, DeliveryMode } from '@yogaos/database';
 import {
+  effectiveStudentAccessConfig,
   SessionCalendarQuery,
   SessionDetails,
   UpdateSessionInstanceRequest,
@@ -76,6 +77,7 @@ export class SessionsService {
       description: s.description ?? null,
       attachedSequenceVersionId: s.attachedSequenceVersionId ?? null,
       attachedSequenceVersion: s.attachedSequenceVersion ?? null,
+      studentAccessConfig: effectiveStudentAccessConfig(s.studentAccessConfig),
       sessionDate: s.sessionDate.toISOString().slice(0, 10),
       startTimestamp: s.startTimestamp.toISOString(),
       endTimestamp: s.endTimestamp.toISOString(),
@@ -224,6 +226,21 @@ export class SessionsService {
       }
     }
 
+    // Visibility changes are independent of timetable edits and must not rewrite the weekly schedule.
+    if (data.studentAccessConfig && Object.keys(data).length === 1) {
+      const updated = await prisma.classSessionInstance.update({
+        where: { id: session.id },
+        data: { studentAccessConfig: data.studentAccessConfig },
+        include: SESSION_INCLUDE,
+      });
+      await this.audit.log({
+        tenantId, branchId: session.branchId, userId,
+        action: 'CLASS_STUDENT_ACCESS_UPDATED', resourceType: 'ClassSessionInstance',
+        resourceId: session.id, details: data.studentAccessConfig,
+      });
+      return this.mapSession(updated);
+    }
+
     const newRoomId = data.roomId ?? session.roomId;
     const newInstructorId = data.instructorId ?? session.instructorId;
     const newStart = data.startTimestamp ? new Date(data.startTimestamp) : session.startTimestamp;
@@ -328,6 +345,7 @@ export class SessionsService {
         description: data.description !== undefined ? data.description?.trim() || null : undefined,
         attachedSequenceVersionId:
           data.attachedSequenceVersionId !== undefined ? data.attachedSequenceVersionId : undefined,
+        studentAccessConfig: data.studentAccessConfig !== undefined ? data.studentAccessConfig : undefined,
         isManualOverride: nextIsManualOverride,
         overriddenFields: nextOverriddenFields,
       },
@@ -580,12 +598,11 @@ export class SessionsService {
 
   async getInstructors(tenantId: string): Promise<InstructorSummary[]> {
     const now = new Date();
-    const [members, profiles, batchCounts, upcomingCounts] = await Promise.all([
+    const [allMembers, profiles, batchCounts, upcomingCounts] = await Promise.all([
       prisma.organizationMember.findMany({
         where: {
           tenantId,
           status: 'ACTIVE',
-          role: { in: ['INSTRUCTOR', 'THERAPIST', 'MANAGER', 'OWNER'] },
         },
         include: {
           user: { select: { id: true, fullName: true, email: true, phone: true } },
@@ -614,6 +631,17 @@ export class SessionsService {
     const profileMap = new Map(profiles.map((p) => [p.userId, p]));
     const batchMap = new Map(batchCounts.map((b) => [b.instructorId, b._count._all]));
     const sessionMap = new Map(upcomingCounts.map((s) => [s.instructorId, s._count._all]));
+
+    const TEACHING_TAG_RE = /(teacher|therapist|trainer|instructor|acharya|faculty|coach|mentor|yoga)/i;
+    const members = allMembers.filter((m) => {
+      if (['INSTRUCTOR', 'THERAPIST', 'MANAGER', 'OWNER'].includes(m.role)) return true;
+      if (profileMap.has(m.user.id)) return true;
+      if ((batchMap.get(m.user.id) ?? 0) > 0 || (sessionMap.get(m.user.id) ?? 0) > 0) return true;
+      if (Array.isArray(m.professionTags) && m.professionTags.some((tag) => TEACHING_TAG_RE.test(tag))) {
+        return true;
+      }
+      return false;
+    });
 
     return members.map((m) => {
       const prof = profileMap.get(m.user.id);

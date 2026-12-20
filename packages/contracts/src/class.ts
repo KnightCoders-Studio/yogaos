@@ -348,7 +348,20 @@ export type BatchListQuery = z.input<typeof BatchListQuerySchema>;
 export const SessionStatusEnum = z.enum(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']);
 export type SessionStatusType = z.infer<typeof SessionStatusEnum>;
 
+export const StudentAccessConfigSchema = z.object({
+  classTimeAccess: z.boolean(),
+  viewSequence: z.boolean(),
+  livePresentation: z.boolean(),
+}).strict();
+
+export function effectiveStudentAccessConfig(raw: unknown) {
+  if (raw == null) return { classTimeAccess: true, viewSequence: true, livePresentation: true };
+  const parsed = StudentAccessConfigSchema.safeParse(raw);
+  return parsed.success ? parsed.data : { classTimeAccess: false, viewSequence: false, livePresentation: false };
+}
+
 export const SessionDetailsSchema = z.object({
+  studentAccessConfig: StudentAccessConfigSchema.optional(),
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
   batchId: z.string().uuid().nullable(),
@@ -388,6 +401,7 @@ export const SessionDetailsSchema = z.object({
 export type SessionDetails = z.infer<typeof SessionDetailsSchema>;
 
 export const UpdateSessionInstanceSchema = z.object({
+  studentAccessConfig: StudentAccessConfigSchema.optional(),
   roomId: z.string().uuid().optional(),
   instructorId: z.string().uuid().optional(),
   startTimestamp: z.string().datetime().optional(),

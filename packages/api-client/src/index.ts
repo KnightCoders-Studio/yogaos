@@ -18,6 +18,34 @@ import {
   UpdateTenantRoleRequest,
   TenantRoleDetails,
   PublicStudioInfo,
+  OwnerStudioWebsiteState,
+  PublicStudioWebsitePayload,
+  PublicWebsiteBatchSummary,
+  PublicWebsiteInquiryRequest,
+  StudioWebsiteConfig,
+  CreatePublicRegistrationRequest,
+  PublicRegistrationResponse,
+  PublicReceiptResponse,
+  SandboxPaymentActionRequest,
+  OwnerRegistrationSummary,
+  OwnerReviewRegistrationRequest,
+  OwnerRefundRegistrationRequest,
+  EngagementSettings,
+  ClassRecordingView,
+  CreateClassRecordingRequest,
+  UpdateClassRecordingRequest,
+  CreatePracticeLogRequest,
+  LocationCheckInRequest,
+  LocationCheckInResult,
+  LocationExceptionView,
+  ResolveLocationExceptionRequest,
+  UpdateBranchLocationSettingsRequest,
+  StudentEngagementBundle,
+  FinanceQuery,
+  FinanceDashboardResponse,
+  RecordOfflinePaymentRequest,
+  ReportsQuery,
+  ReportsOverviewResponse,
   CreateBranchRequest,
   UpdateBranchRequest,
   BranchDetails,
@@ -1365,6 +1393,10 @@ export class ApiClient {
     );
   }
   async getDelegatedStudentDashboard(studentId: string): Promise<any> { return this.request<any>(`/students/${encodeURIComponent(studentId)}/dashboard`); }
+  async setOwnerStudentPassword(studentId: string, input: import('@yogaos/contracts').OwnerStudentPasswordInput): Promise<import('@yogaos/contracts').OwnerStudentPasswordResult> {
+    return this.request(`/students/${encodeURIComponent(studentId)}/login-access/password`, { method: 'POST', body: JSON.stringify(input) });
+  }
+
   async getStudentLoginAccess(studentId: string): Promise<any> {
     return this.request<any>(`/students/${encodeURIComponent(studentId)}/login-access`);
   }
@@ -1417,6 +1449,9 @@ export class ApiClient {
         ? { method: 'POST', headers: { Authorization: `Bearer ${studentToken}` } }
         : { method: 'POST' }
     );
+  }
+  async confirmStudentClassJoin(sessionId: string, studentToken: string): Promise<any> {
+    return this.request<any>(`/public/student-portal/sessions/${encodeURIComponent(sessionId)}/confirm-join`, { method: 'POST', headers: { Authorization: `Bearer ${studentToken}` } });
   }
   async getStudentSessionSequence(sessionId: string, studentToken?: string): Promise<any> {
     return this.request<any>(
@@ -1560,6 +1595,261 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+  // Public Studio Website & Owner Website Builder (Phase 6 Part 1)
+  async getOwnerWebsiteState(): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website');
+  }
+
+  async getOwnerWebsitePreview(): Promise<PublicStudioWebsitePayload> {
+    return this.request<PublicStudioWebsitePayload>('/website/preview');
+  }
+
+  async saveWebsiteDraft(config: StudioWebsiteConfig): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website/draft', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
+  }
+
+  async publishWebsite(): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website/publish', {
+      method: 'POST',
+    });
+  }
+
+  async restoreWebsiteDraft(): Promise<OwnerStudioWebsiteState> {
+    return this.request<OwnerStudioWebsiteState>('/website/restore-draft', {
+      method: 'POST',
+    });
+  }
+
+  async getLatestPublishedWebsite(): Promise<PublicStudioWebsitePayload> {
+    return this.request<PublicStudioWebsitePayload>('/public/website');
+  }
+
+  async getPublicWebsite(slug: string): Promise<PublicStudioWebsitePayload> {
+    return this.request<PublicStudioWebsitePayload>(`/public/website/${encodeURIComponent(slug)}`);
+  }
+
+  async getPublicWebsiteBatch(
+    slug: string,
+    batchId: string
+  ): Promise<{
+    studio: { id: string; name: string; slug: string; currency: string; timezone: string };
+    batch: PublicWebsiteBatchSummary;
+  }> {
+    return this.request(
+      `/public/website/${encodeURIComponent(slug)}/batches/${encodeURIComponent(batchId)}`
+    );
+  }
+
+  async submitPublicWebsiteInquiry(
+    slug: string,
+    payload: PublicWebsiteInquiryRequest
+  ): Promise<{ id: string; receivedAt: string; message: string }> {
+    return this.request(`/public/website/${encodeURIComponent(slug)}/inquiries`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Public Batch Registration, Checkout, Receipts & Owner Review (Phase 6 Part 2)
+  async registerForPublicBatch(
+    slug: string,
+    batchId: string,
+    payload: CreatePublicRegistrationRequest
+  ): Promise<PublicRegistrationResponse> {
+    return this.request<PublicRegistrationResponse>(
+      `/public/website/${encodeURIComponent(slug)}/batches/${encodeURIComponent(batchId)}/register`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  async getPublicRegistrationStatus(
+    slug: string,
+    reference: string
+  ): Promise<PublicRegistrationResponse> {
+    return this.request<PublicRegistrationResponse>(
+      `/public/website/${encodeURIComponent(slug)}/registrations/${encodeURIComponent(reference)}`
+    );
+  }
+
+  async getPublicRegistrationReceipt(
+    slug: string,
+    reference: string
+  ): Promise<PublicReceiptResponse> {
+    return this.request<PublicReceiptResponse>(
+      `/public/website/${encodeURIComponent(slug)}/registrations/${encodeURIComponent(reference)}/receipt`
+    );
+  }
+
+  async submitSandboxCheckout(
+    slug: string,
+    reference: string,
+    payload: SandboxPaymentActionRequest
+  ): Promise<PublicRegistrationResponse> {
+    return this.request<PublicRegistrationResponse>(
+      `/public/website/${encodeURIComponent(slug)}/registrations/${encodeURIComponent(reference)}/sandbox-checkout`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  async listOwnerWebsiteRegistrations(): Promise<OwnerRegistrationSummary[]> {
+    return this.request<OwnerRegistrationSummary[]>('/website/registrations');
+  }
+
+  async reviewOwnerWebsiteRegistration(
+    id: string,
+    payload: OwnerReviewRegistrationRequest
+  ): Promise<any> {
+    return this.request(`/website/registrations/${encodeURIComponent(id)}/review`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async refundOwnerWebsiteRegistration(
+    id: string,
+    payload: OwnerRefundRegistrationRequest
+  ): Promise<any> {
+    return this.request(`/website/registrations/${encodeURIComponent(id)}/refund`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Phase 7: Student Experience & Engagement
+  async getEngagementSettings(): Promise<EngagementSettings> {
+    return this.request<EngagementSettings>('/engagement/settings');
+  }
+
+  async updateEngagementSettings(payload: Partial<EngagementSettings>): Promise<EngagementSettings> {
+    return this.request<EngagementSettings>('/engagement/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async listStaffRecordings(sessionInstanceId?: string): Promise<ClassRecordingView[]> {
+    const qs = sessionInstanceId ? `?sessionInstanceId=${encodeURIComponent(sessionInstanceId)}` : '';
+    return this.request<ClassRecordingView[]>(`/engagement/recordings${qs}`);
+  }
+
+  async createClassRecording(payload: CreateClassRecordingRequest): Promise<ClassRecordingView> {
+    return this.request<ClassRecordingView>('/engagement/recordings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async updateClassRecording(
+    id: string,
+    payload: UpdateClassRecordingRequest
+  ): Promise<ClassRecordingView> {
+    return this.request<ClassRecordingView>(`/engagement/recordings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteClassRecording(id: string): Promise<{ deleted: boolean }> {
+    return this.request<{ deleted: boolean }>(`/engagement/recordings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async updateBranchLocationSettings(
+    branchId: string,
+    payload: UpdateBranchLocationSettingsRequest
+  ): Promise<any> {
+    return this.request(`/engagement/branches/${encodeURIComponent(branchId)}/location`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async listLocationExceptions(): Promise<LocationExceptionView[]> {
+    return this.request<LocationExceptionView[]>('/engagement/location-exceptions');
+  }
+
+  async resolveLocationException(
+    id: string,
+    payload: ResolveLocationExceptionRequest
+  ): Promise<any> {
+    return this.request(`/engagement/location-exceptions/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getStaffStudentEngagement(studentId: string): Promise<StudentEngagementBundle> {
+    return this.request<StudentEngagementBundle>(`/engagement/students/${encodeURIComponent(studentId)}`);
+  }
+
+  async getStudentEngagementBundle(studentToken: string): Promise<StudentEngagementBundle> {
+    return this.request<StudentEngagementBundle>('/public/student-portal/engagement', {
+      headers: { Authorization: `Bearer ${studentToken}` },
+    });
+  }
+
+  async createStudentPracticeLog(
+    studentToken: string,
+    payload: CreatePracticeLogRequest
+  ): Promise<any> {
+    return this.request('/public/student-portal/engagement/practice-logs', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${studentToken}` },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async performStudentLocationCheckIn(
+    studentToken: string,
+    sessionId: string,
+    payload: LocationCheckInRequest
+  ): Promise<LocationCheckInResult> {
+    return this.request<LocationCheckInResult>(
+      `/public/student-portal/engagement/sessions/${encodeURIComponent(sessionId)}/location-check-in`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${studentToken}` },
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  // Phase 9: Unified Studio Finance & Revenue Management
+  async getFinanceDashboard(query?: FinanceQuery): Promise<FinanceDashboardResponse> {
+    const params = new URLSearchParams();
+    if (query?.dateFrom) params.append('dateFrom', query.dateFrom);
+    if (query?.dateTo) params.append('dateTo', query.dateTo);
+    if (query?.branchId) params.append('branchId', query.branchId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<FinanceDashboardResponse>(`/finance/dashboard${qs}`);
+  }
+
+  async recordOfflineFinancePayment(payload: RecordOfflinePaymentRequest): Promise<any> {
+    return this.request('/finance/offline-payments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // Phase 10: Owner Reports & Operational Alerts
+  async getReportsOverview(query?: ReportsQuery): Promise<ReportsOverviewResponse> {
+    const params = new URLSearchParams();
+    if (query?.dateFrom) params.append('dateFrom', query.dateFrom);
+    if (query?.dateTo) params.append('dateTo', query.dateTo);
+    if (query?.branchId) params.append('branchId', query.branchId);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return this.request<ReportsOverviewResponse>(`/reports/overview${qs}`);
   }
 }
 

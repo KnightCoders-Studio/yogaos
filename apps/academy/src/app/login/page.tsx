@@ -294,7 +294,7 @@ function AcademyUnifiedLoginContent() {
               ? 'Your credentials match multiple authorized workspaces. Pick one to continue.'
               : loginMode === 'mobile'
               ? 'Sign in with your registered mobile number and PIN or OTP.'
-              : 'Enter your email and password. We automatically open your authorized dashboard.'}
+              : 'Enter your email or registered mobile number and password. Students can use the 8-digit password provided by their studio.'}
           </CardDescription>
         </CardHeader>
 
@@ -383,14 +383,15 @@ function AcademyUnifiedLoginContent() {
             <form onSubmit={handleUnifiedSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                  Email
+                  Email or mobile number
                 </label>
                 <input
-                  type="email"
+                  type="text"
+                  autoComplete="username"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder="Email or registered mobile"
                   className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"
                 />
               </div>
@@ -431,7 +432,7 @@ function AcademyUnifiedLoginContent() {
                   }}
                   className="text-emerald-700 font-medium hover:underline cursor-pointer"
                 >
-                  Student mobile / PIN / OTP →
+                  Legacy student PIN / OTP →
                 </button>
                 <Link href="/activate" className="text-stone-500 hover:underline">
                   Activate student login
@@ -566,7 +567,7 @@ function AcademyUnifiedLoginContent() {
                 }}
                 className="text-xs text-emerald-700 font-medium hover:underline cursor-pointer"
               >
-                ← Back to Email + Password sign in
+                ← Back to main sign in
               </button>
             </div>
           )}

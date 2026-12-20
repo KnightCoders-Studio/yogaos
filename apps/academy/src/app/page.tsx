@@ -1,7 +1,11 @@
 'use client';
 import Link from 'next/link';
+import {useRouter} from 'next/navigation';
 import {useEffect,useState} from 'react';
 import {ArrowRight,Flower2,GraduationCap,Briefcase,Heart,MapPin} from 'lucide-react';
+import {getApiClient} from '@yogaos/api-client';
+import type {PublicStudioWebsitePayload} from '@yogaos/contracts';
+import {StudioWebsiteRenderer} from '@yogaos/ui';
 import {HomeHero} from '../components/home-hero';
 import {instituteRequest} from '../lib/institute-api';
 import {useAuth} from '../context/auth-context';
@@ -9,11 +13,36 @@ type Org={slug:string;name:string;openCourses:number;vacancies:number};
 type Preview={slug:string;name:string;currency:string;courses:{id:string;course:{name:string;kind:string;hours:number;feeMinor:number};batch:{name:string;startDate:string;branch:{name:string}};seats:number}[];vacancies:{id:string;title:string;employmentType?:string|null;branch?:{name:string}}[]};
 const paths=[{mode:'student',label:'Yoga practice',title:'Find your balance.',description:'Discover classes, build a consistent practice and follow your personal progress.',icon:Heart,features:'Classes · Memberships · Attendance'},{mode:'training',label:'Teacher training',title:'Deepen your knowledge.',description:'Explore YTTC programs, learn from instructors and track every step of your training.',icon:GraduationCap,features:'YTTC · Study materials · Certification'},{mode:'careers',label:'Teacher careers',title:'Teach with purpose.',description:'Discover teaching vacancies from institutes and apply for the opportunities that fit you.',icon:Briefcase,features:'Vacancies · Applications · Instructor hiring'}] as const;
 export default function Home(){
+ const router=useRouter();
  const {user}=useAuth();const [hasStudent,setHasStudent]=useState(false);const [orgs,setOrgs]=useState<Org[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true);
+ const [publishedSite,setPublishedSite]=useState<PublicStudioWebsitePayload|null>(null);
+ const [publishedChecked,setPublishedChecked]=useState(false);
  const [previews,setPreviews]=useState<Preview[]>([]),[previewError,setPreviewError]=useState(''),[previewLoading,setPreviewLoading]=useState(true);
  const loadPreviews=()=>{setPreviewLoading(true);setPreviewError('');instituteRequest<Preview[]>('/public/admissions/discover').then(setPreviews).catch(e=>setPreviewError(e.message)).finally(()=>setPreviewLoading(false))};
  const load=()=>{setLoading(true);setError('');instituteRequest<Org[]>('/public/admissions/institutes').then(setOrgs).catch(e=>setError(e.message)).finally(()=>setLoading(false))};
- useEffect(()=>{load();loadPreviews();setHasStudent(!!localStorage.getItem('yogaos_student_token'))},[]);
+ useEffect(()=>{
+  getApiClient().getLatestPublishedWebsite()
+   .then((data)=>{setPublishedSite(data);if(typeof document!=='undefined'){const home=data.config.pages.find((p)=>p.slug==='home');document.title=home?.seoTitle||data.config.seo.title||data.config.branding.studioName;}})
+   .catch(()=>setPublishedSite(null))
+   .finally(()=>setPublishedChecked(true));
+  load();loadPreviews();setHasStudent(!!localStorage.getItem('yogaos_student_token'));
+ },[]);
+ if(!publishedChecked){return <div className="py-20 text-center text-sm text-stone-500">Loading studio website…</div>;}
+ if(publishedSite){
+  const homePage=publishedSite.config.pages.find((p)=>p.slug==='home')??publishedSite.config.pages[0];
+  if(homePage){
+   return <StudioWebsiteRenderer
+    slug={publishedSite.studio.slug}
+    config={publishedSite.config}
+    page={homePage}
+    batches={publishedSite.batches}
+    teachers={publishedSite.teachers}
+    branches={publishedSite.branches}
+    onNavigate={(href)=>router.push(href)}
+    onSubmitInquiry={async(body)=>{const res=await getApiClient().submitPublicWebsiteInquiry(publishedSite.studio.slug,body);return {message:res.message};}}
+   />;
+  }
+ }
  const featured=previews.flatMap(org=>org.courses.filter(c=>c.seats>0).map(c=>({org,c}))).slice(0,3);const jobs=previews.flatMap(org=>org.vacancies.map(v=>({org,v}))).slice(0,3);
  const dashboardHref=user?.academyJourney?`/${user.academyJourney}`:hasStudent?'/student':'/login';
  return <div className="academy-landing mx-auto max-w-7xl space-y-16 pb-12 sm:space-y-24">

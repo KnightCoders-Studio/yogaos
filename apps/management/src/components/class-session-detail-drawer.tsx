@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Button, Badge } from '@yogaos/ui';
 import {
@@ -73,6 +74,7 @@ export function ClassSessionDetailDrawer({
 }: ClassSessionDetailDrawerProps) {
   const client = getApiClient();
   const router = useRouter();
+  const {activeRole,user} = useAuth();
 
   const [sequenceOptions, setSequenceOptions] = useState<PublishedSequenceOption[]>([]);
   const [sourceSlot, setSourceSlot] = useState<BatchWeeklySlotDetails | null>(null);
@@ -438,6 +440,18 @@ export function ClassSessionDetailDrawer({
             )}
           </div>
 
+          {(activeRole === "OWNER" || (activeRole === "INSTRUCTOR" && session.instructorId === user?.id)) && !isCancelled && !isCompleted && (
+            <fieldset className="rounded-xl border p-3 space-y-2">
+              <legend className="font-semibold text-sm">Student Access</legend>
+              {(["classTimeAccess", "viewSequence", "livePresentation"] as const).map((key, i) => (
+                <label key={key} className="flex gap-2 text-sm">
+                  <input type="checkbox" checked={session.studentAccessConfig?.[key] ?? true} onChange={async e => {
+                    try { await client.updateSession(session.id, { studentAccessConfig: { ...(session.studentAccessConfig ?? { classTimeAccess: true, viewSequence: true, livePresentation: true }), [key]: e.target.checked } }); await onUpdated("Student access saved."); } catch (err) { window.alert(String(err)); }
+                  }} />{["Class-Time Access", "View Sequence", "Live Presentation"][i]}
+                </label>
+              ))}
+            </fieldset>
+          )}
           {isCancelled && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200 space-y-1">
               <div className="flex items-center gap-1.5 font-semibold">

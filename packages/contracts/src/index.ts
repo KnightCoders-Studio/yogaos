@@ -18,3 +18,8 @@ export * from './dashboard.js';
 export * from './payroll.js';
 
 export * from "./institute.js";
+export * from './website.js';
+export * from './public-registration.js';
+export * from './student-engagement.js';
+export * from './finance.js';
+export * from './reports.js';

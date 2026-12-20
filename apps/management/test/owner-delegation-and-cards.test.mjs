@@ -26,6 +26,19 @@ test('Student Cards display initials, enrollment status, batches, attendance sum
   assert.doesNotMatch(src, /getStudentSessionAttendanceHistory/);
 });
 
+test('Students List supports switchable Table/List, Card/Grid, and Horizontal Card views without altering pagination', () => {
+  const src = readRepo('apps/management/src/app/students/page.tsx');
+
+  assert.match(src, /type StudentViewMode = 'list' \| 'grid' \| 'horizontal'/);
+  assert.match(src, /aria-label="Student list view mode"/);
+  assert.match(src, /aria-pressed=\{active\}/);
+  assert.match(src, /<table\b/);
+  assert.match(src, /Table \/ List View/);
+  assert.match(src, /Horizontal Card View/);
+  assert.match(src, /Card \/ Grid View/);
+  assert.match(src, /limit:\s*15/);
+});
+
 test('Student Profile and Teacher Cards expose Owner-only Open Dashboard actions', () => {
   const profileSrc = readRepo('apps/management/src/app/students/[id]/page.tsx');
   assert.match(profileSrc, /activeRole === 'OWNER'/);

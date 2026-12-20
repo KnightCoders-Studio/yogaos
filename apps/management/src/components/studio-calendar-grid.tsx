@@ -313,7 +313,7 @@ export function StudioCalendarGrid({
                           key={session.id}
                           type="button"
                           onClick={() => onSelectSession(session)}
-                          className={`group w-full rounded-lg border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                          className={`group w-full min-w-0 overflow-hidden rounded-lg border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                             isCancelled
                               ? 'border-rose-300 bg-rose-50/70 hover:border-rose-400 dark:border-rose-900/60 dark:bg-rose-950/25'
                               : isCompleted
@@ -321,16 +321,18 @@ export function StudioCalendarGrid({
                               : 'border-stone-200 bg-white hover:border-emerald-400 hover:shadow-sm dark:border-stone-800 dark:bg-stone-950 dark:hover:border-emerald-600'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">
                             <span
-                              className={`inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap ${
+                              className={`inline-flex min-w-0 items-center gap-1 text-[10px] font-semibold leading-tight ${
                                 isCancelled
                                   ? 'text-rose-700 line-through dark:text-rose-400'
                                   : 'text-emerald-700 dark:text-emerald-400'
                               }`}
                             >
                               <Clock className="h-3 w-3 shrink-0" />
-                              {formatTime(session.startTimestamp)} – {formatTime(session.endTimestamp)}
+                              <span className="truncate">
+                                {formatTime(session.startTimestamp)} – {formatTime(session.endTimestamp)}
+                              </span>
                             </span>
                             <Badge
                               variant={
@@ -342,9 +344,9 @@ export function StudioCalendarGrid({
                                   ? 'outline'
                                   : 'success'
                               }
-                              className="px-1.5 py-0 text-[9px] uppercase"
+                              className="max-w-full shrink-0 truncate px-1.5 py-0 text-[9px] uppercase leading-4"
                             >
-                              {session.status}
+                              {session.status.replaceAll('_', ' ')}
                             </Badge>
                           </div>
 
@@ -431,7 +433,7 @@ export function StudioCalendarGrid({
               return (
                 <div
                   key={key}
-                  className={`min-h-[110px] p-2 ${
+                  className={`min-h-[110px] min-w-0 overflow-hidden p-2 ${
                     !isCurrentMonth
                       ? 'bg-stone-50/60 text-stone-400 dark:bg-stone-950/40 dark:text-stone-600'
                       : isToday
@@ -480,7 +482,7 @@ export function StudioCalendarGrid({
                           key={session.id}
                           type="button"
                           onClick={() => onSelectSession(session)}
-                          className={`flex w-full items-center gap-1 rounded border px-1.5 py-1 text-left text-[11px] transition-colors cursor-pointer ${
+                          className={`flex w-full min-w-0 overflow-hidden items-center gap-1 rounded border px-1.5 py-1 text-left text-[11px] transition-colors cursor-pointer ${
                             isCancelled
                               ? 'border-rose-300 bg-rose-50 text-rose-800 line-through hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'
                               : session.isMakeup

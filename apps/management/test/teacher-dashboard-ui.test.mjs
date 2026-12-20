@@ -44,6 +44,18 @@ test('instructor dashboard integrates Phase 5B hub API, Conductor V2 launch, and
   assert.doesNotMatch(src, /Edit Batch/);
   assert.doesNotMatch(src, /Create Batch/);
 
+  // My Batches is organized under Assigned Courses
+  assert.match(src, /id="assigned-courses"/);
+  assert.match(src, /Assigned Courses/);
+  assert.ok(src.indexOf('id="assigned-courses"') < src.indexOf('id="my-batches"'));
+  // Account view is opened from the drawer Profile Card (not duplicated as a 2nd-position module link)
+  assert.match(src, /id="instructor-profile"/);
+  assert.match(src, /showAccount/);
+  assert.match(src, /Back to Dashboard/);
+  const navSrc = readSrc('src/components/nav-header.tsx');
+  assert.match(navSrc, /resolveHref\('\/instructor#account'\)/);
+  assert.match(navSrc, /delegatedInstructorQuery/);
+
   // Legacy booking-based attendance not referenced
   assert.doesNotMatch(src, /markAttendance\(/);
   assert.doesNotMatch(src, /bookingId/);

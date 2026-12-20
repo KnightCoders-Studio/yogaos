@@ -9,6 +9,8 @@ import {
   SessionAttendanceStatus,
   prisma,
 } from '@yogaos/database';
+import { effectiveStudentAccessConfig } from "@yogaos/contracts";
+import { onlineClassIsOpen } from "../../common/security/class-pass-policy.js";
 import type {
   BatchAttendanceSummary,
   BulkMarkSessionAttendanceRequest,
@@ -223,6 +225,36 @@ export class SessionAttendanceService {
       orderBy: { student: { fullName: 'asc' } },
     });
     return rows.map((r) => this.mapAttendance(r));
+  }
+
+  async recordVerifiedJoin(tenantId: string, sessionId: string, studentId: string) {
+    const result = await serializableTransaction(async tx => {
+      const session = await tx.classSessionInstance.findFirst({ where: { id: sessionId, tenantId } });
+      if (!session?.batchId || session.deliveryMode === 'OFFLINE' ||
+          !onlineClassIsOpen(session, new Date()) ||
+          !effectiveStudentAccessConfig(session.studentAccessConfig).classTimeAccess) {
+        throw new BadRequestException('Class is unavailable');
+      }
+      const enrollments = await tx.batchEnrollment.findMany({
+        where: { tenantId, studentId, batchId: session.batchId, branchId: session.branchId, status: 'ACTIVE' },
+      });
+      const enrollment = enrollments.find(e => this.enrollmentCoversDate(e, session.sessionDate));
+      if (!enrollment) throw new BadRequestException('Active enrollment required');
+      const created = await tx.sessionAttendance.createMany({
+        data: [{
+          tenantId, sessionInstanceId: sessionId, studentId, batchEnrollmentId: enrollment.id,
+          status: 'PRESENT', notes: 'Verified online classroom join',
+        }],
+        skipDuplicates: true,
+      });
+      return { recorded: created.count > 0, branchId: session.branchId };
+    });
+    if (result.recorded) await this.audit.log({
+      tenantId, branchId: result.branchId, action: 'SESSION_ATTENDANCE_MARKED',
+      resourceType: 'ClassSessionInstance', resourceId: sessionId,
+      details: { studentId, status: 'PRESENT', verifiedJoin: true },
+    });
+    return { recorded: result.recorded };
   }
 
   async markAttendance(

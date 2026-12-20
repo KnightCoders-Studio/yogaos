@@ -6,6 +6,10 @@ import { AuditService } from '../src/common/services/audit.service.js';
 import { LoginHardeningService } from '../src/modules/auth/login-hardening.service.js';
 import { EphemeralAuthStoreService } from '../src/modules/auth/ephemeral-auth-store.service.js';
 import { UnifiedAuthService } from '../src/modules/auth/unified-auth.service.js';
+import { StudentPortalService } from '../src/modules/students/student-portal.service.js';
+import { StudentsController } from '../src/modules/students/students.controller.js';
+import { OnlineClassroomService } from '../src/modules/bookings/online-classroom.service.js';
+import { UnifiedLoginRequestSchema } from '@yogaos/contracts';
 
 describe('YogaOS Unified Sign-In, Selection Tokens & Cross-Origin Handoff', () => {
   const crypto = new CryptoService();
@@ -361,4 +365,97 @@ describe('YogaOS Unified Sign-In, Selection Tokens & Cross-Origin Handoff', () =
       ).rejects.toThrow(UnauthorizedException);
     }
   });
+  it('sets, generates and resets a permanent student password without changing enrollment or granting staff access', async () => {
+    const portal = new StudentPortalService(crypto, null as any, null as any, new OnlineClassroomService(crypto), audit);
+    const controller = new StudentsController(null as any, portal, audit);
+    const owner = await prisma.user.findUniqueOrThrow({ where: { email: ownerEmail } });
+    const teacher = await prisma.user.findUniqueOrThrow({ where: { email: teacherEmail } });
+    const actor = { id: owner.id, activeTenantId: orgAId, activeRole: 'OWNER' } as any;
+    const studentBefore = await prisma.student.findUniqueOrThrow({ where: { id: studentOverlapId } });
+    const batch = await prisma.classBatch.create({ data: {
+      tenantId: orgAId, branchId: branchAId, name: 'Credential test batch', category: 'PRACTICING',
+      deliveryMode: 'OFFLINE', status: 'PUBLISHED', batchModelVersion: 2,
+      startDate: new Date(Date.now()-86400000), endDate: new Date(Date.now()+86400000*30),
+      daysOfWeek: [1], startTime: '07:00', endTime: '08:00', capacity: 20, instructorId: teacher.id,
+    } });
+    const enrollment = await prisma.batchEnrollment.create({ data: {
+      tenantId: orgAId, branchId: branchAId, batchId: batch.id, studentId: studentOverlapId,
+      status: 'ACTIVE', enrolledAt: new Date(), startDate: new Date(Date.now()-86400000),
+    } });
+    const beforeSessions = await prisma.studentPortalSession.findMany({ where: { studentId: studentOverlapId, revokedAt: null } });
+    await expect(controller.setStudentPassword({ ...actor, activeRole: 'INSTRUCTOR' }, studentOverlapId, { mode: 'manual', password: '00001234' })).rejects.toThrow();
+    await expect(controller.setStudentPassword({ ...actor, activeTenantId: orgBId }, studentOverlapId, { mode: 'manual', password: '00001234' })).rejects.toThrow();
+    for (const password of ['1234567','123456789','abcdefgh','1234 567','????????']) {
+      await expect(controller.setStudentPassword(actor, studentOverlapId, { mode: 'manual', password })).rejects.toThrow();
+    }
+    const manual = await controller.setStudentPassword(actor, studentOverlapId, { mode: 'manual', password: '00001234' });
+    expect(manual.data).toEqual({ configured: true, loginId: overlapEmail });
+    expect(await prisma.studentPortalSession.count({ where: { id: { in: beforeSessions.map(x => x.id) }, revokedAt: null } })).toBe(0);
+    const signIn = async (loginId: string, password: string, ip = 'owner-password-test') => {
+      const result = await unifiedAuth.unifiedLogin(UnifiedLoginRequestSchema.parse({ email: loginId, password, currentApp: 'ACADEMY' }), { ip });
+      expect(result.status).toBe('AUTHENTICATED');
+      if (result.status !== 'AUTHENTICATED') throw new Error('Expected a student session');
+      expect(result.portal).toBe('STUDENT_PORTAL');
+      expect(result.student?.id).toBe(studentOverlapId);
+      expect(result.targetPath).toBe('/student');
+      return result.token!;
+    };
+    const oldToken = await signIn(overlapEmail, '00001234');
+    expect((await portal.getV2Dashboard(oldToken)).student.id).toBe(studentOverlapId);
+    const generated = await controller.setStudentPassword(actor, studentOverlapId, { mode: 'generate' });
+    expect(generated.data.generatedPassword).toMatch(/^[0-9]{8}$/);
+    expect(generated.data.generatedPassword).not.toBe('00001234');
+    await expect(portal.getV2Dashboard(oldToken)).rejects.toThrow();
+    await expect(unifiedAuth.unifiedLogin({ email: overlapEmail, password: '00001234', currentApp: 'ACADEMY' }, { ip: 'old-password' })).rejects.toThrow(UnauthorizedException);
+    const newToken = await signIn(studentBefore.mobilePhone, generated.data.generatedPassword!);
+    const summary = await portal.getLoginAccessSummary(orgAId, studentOverlapId);
+    expect(summary).toMatchObject({ passwordConfigured: true, ownerPasswordManaged: true, canManagePassword: true });
+    expect(JSON.stringify(summary)).not.toContain(generated.data.generatedPassword);
+    expect(summary).not.toHaveProperty('portalPinHash');
+    await expect(portal.setPortalPin(newToken, 'some-other-pin')).rejects.toThrow();
+    await expect(portal.loginWithPin({ mobilePhone: studentBefore.mobilePhone, pinOrPassword: generated.data.generatedPassword! })).rejects.toThrow();
+    await expect(controller.setStudentPassword(actor, studentOverlapId, { mode: 'manual', password: generated.data.generatedPassword! })).rejects.toThrow();
+    const resetPassword = generated.data.generatedPassword === '87654321' ? '87654320' : '87654321';
+    await controller.setStudentPassword(actor, studentOverlapId, { mode: 'manual', password: resetPassword });
+    await expect(portal.getV2Dashboard(newToken)).rejects.toThrow();
+    await expect(unifiedAuth.unifiedLogin({ email: overlapEmail, password: generated.data.generatedPassword!, currentApp: 'ACADEMY' }, { ip: 'previous-generated' })).rejects.toThrow();
+    await expect(unifiedAuth.unifiedLogin({ email: overlapEmail, password: '11111111', currentApp: 'ACADEMY' }, { ip: 'wrong-password' })).rejects.toThrow();
+    await signIn(overlapEmail, resetPassword);
+    const after = await prisma.student.findUniqueOrThrow({ where: { id: studentOverlapId } });
+    expect(after.portalPinHash).toMatch(/^owner8:/);
+    expect(after.portalPinHash).not.toContain(resetPassword);
+    const { portalPinHash: beforeHash, updatedAt: beforeUpdated, ...beforeFields } = studentBefore;
+    const { portalPinHash: afterHash, updatedAt: afterUpdated, ...afterFields } = after;
+    expect(afterFields).toEqual(beforeFields);
+    expect(await prisma.batchEnrollment.findUnique({ where: { id: enrollment.id } })).toEqual(enrollment);
+    expect(await unifiedAuth.unifiedLogin({ email: ownerEmail, password: 'StaffPass@1', currentApp: 'MANAGEMENT' })).toMatchObject({ role: 'OWNER' });
+    expect(await unifiedAuth.unifiedLogin({ email: teacherEmail, password: 'StaffPass@1', currentApp: 'MANAGEMENT' })).toMatchObject({ role: 'INSTRUCTOR' });
+    expect(await unifiedAuth.unifiedLogin({ email: overlapEmail, password: 'StaffPass@1', currentApp: 'MANAGEMENT' })).toMatchObject({ status: 'SELECTION_REQUIRED' });
+    // Both registered identifiers share the same student-specific failure budget.
+    const attemptIp = 'owner-password-rate-limit';
+    for (let i = 0; i < 5; i++) {
+      await expect(unifiedAuth.unifiedLogin({ email: i % 2 ? studentBefore.mobilePhone : overlapEmail, password: '99999999', currentApp: 'ACADEMY' }, { ip: attemptIp })).rejects.toThrow();
+    }
+    await expect(unifiedAuth.unifiedLogin({ email: studentBefore.mobilePhone, password: resetPassword, currentApp: 'ACADEMY' }, { ip: attemptIp })).rejects.toThrow();
+  }, 30000);
+
+  it('provisions a mobile-only student with no activation or previous password', async () => {
+    const portal = new StudentPortalService(crypto, null as any, null as any, new OnlineClassroomService(crypto), audit);
+    const controller = new StudentsController(null as any, portal, audit);
+    const owner = await prisma.user.findUniqueOrThrow({ where: { email: ownerEmail } });
+    const mobilePhone = `+919876${Date.now().toString().slice(-6)}`;
+    const student = await prisma.student.create({ data: {
+      tenantId: orgAId, homeBranchId: branchAId, fullName: 'New mobile student', mobilePhone,
+      status: 'ACTIVE', emergencyContactName: 'Contact', emergencyContactRelation: 'P', emergencyContactPhone: '+919000000000',
+    } });
+    expect(await portal.getLoginAccessSummary(orgAId, student.id)).toMatchObject({
+      loginId: mobilePhone, passwordConfigured: false, canManagePassword: true,
+    });
+    const actor = { id: owner.id, activeTenantId: orgAId, activeRole: 'OWNER' } as any;
+    await controller.setStudentPassword(actor, student.id, { mode: 'manual', password: '01234567' });
+    const result = await unifiedAuth.unifiedLogin(UnifiedLoginRequestSchema.parse({ email: mobilePhone, password: '01234567', currentApp: 'ACADEMY' }), { ip: 'new-student-password' });
+    expect(result).toMatchObject({ status: 'AUTHENTICATED', portal: 'STUDENT_PORTAL', student: { id: student.id }, targetPath: '/student' });
+    expect(await prisma.studentActivationToken.count({ where: { studentId: student.id } })).toBe(0);
+  }, 15000);
+
 });

@@ -12,13 +12,28 @@ import {
   ExternalLink,
   KeyRound,
   Layers,
+  LayoutGrid,
+  List,
   Mail,
   Phone,
   RefreshCw,
+  Rows3,
   User,
 } from 'lucide-react';
 import type { StudentSummary, BranchDetails } from '@yogaos/contracts';
 import { StudentLoginAccessModal } from '../../components/student-login-access-modal';
+
+type StudentViewMode = 'list' | 'grid' | 'horizontal';
+
+const VIEW_MODE_OPTIONS: Array<{
+  id: StudentViewMode;
+  label: string;
+  title: string;
+}> = [
+  { id: 'list', label: 'List', title: 'Table / List view' },
+  { id: 'grid', label: 'Grid', title: 'Card / Grid view' },
+  { id: 'horizontal', label: 'Horizontal', title: 'Horizontal Card view' },
+];
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -36,6 +51,7 @@ export default function StudentsListPage() {
   const [search, setSearch] = useState('');
   const [selectedBranch, setSelectedBranch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [viewMode, setViewMode] = useState<StudentViewMode>('grid');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loginAccessTarget, setLoginAccessTarget] = useState<{ id: string; name: string } | null>(null);
@@ -230,25 +246,93 @@ export default function StudentsListPage() {
         </CardContent>
       </Card>
 
-      {/* Student Cards Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <Card key={idx} className="animate-pulse">
-              <CardContent className="p-5 space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="h-11 w-11 rounded-full bg-stone-200 dark:bg-stone-800" />
-                  <div className="space-y-2 flex-1">
-                    <div className="h-4 w-32 rounded bg-stone-200 dark:bg-stone-800" />
-                    <div className="h-3 w-20 rounded bg-stone-100 dark:bg-stone-800" />
-                  </div>
-                </div>
-                <div className="h-3 w-full rounded bg-stone-100 dark:bg-stone-800" />
-                <div className="h-12 w-full rounded bg-stone-100 dark:bg-stone-800" />
-              </CardContent>
-            </Card>
-          ))}
+      {/* View Mode Switcher Toolbar */}
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-stone-500 dark:text-stone-400">
+          {loading ? 'Loading students…' : `${total} student${total === 1 ? '' : 's'} found`}
+        </p>
+        <div
+          role="group"
+          aria-label="Student list view mode"
+          className="inline-flex w-fit items-center rounded-lg border border-stone-200 bg-white p-1 shadow-xs dark:border-stone-800 dark:bg-stone-900"
+        >
+          {VIEW_MODE_OPTIONS.map((opt) => {
+            const active = viewMode === opt.id;
+            const Icon = opt.id === 'list' ? List : opt.id === 'grid' ? LayoutGrid : Rows3;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                title={opt.title}
+                aria-label={opt.title}
+                aria-pressed={active}
+                onClick={() => setViewMode(opt.id)}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                  active
+                    ? 'bg-emerald-700 text-white shadow-xs dark:bg-emerald-600'
+                    : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
         </div>
+      </div>
+
+      {/* Student Listing Views */}
+      {loading ? (
+        viewMode === 'list' ? (
+          <Card className="overflow-hidden">
+            <div className="divide-y divide-stone-100 dark:divide-stone-800">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="flex animate-pulse items-center gap-4 px-4 py-3.5">
+                  <div className="h-9 w-9 shrink-0 rounded-full bg-stone-200 dark:bg-stone-800" />
+                  <div className="h-4 w-40 rounded bg-stone-200 dark:bg-stone-800" />
+                  <div className="hidden h-3 w-32 rounded bg-stone-100 sm:block dark:bg-stone-800" />
+                  <div className="ml-auto h-7 w-24 rounded bg-stone-100 dark:bg-stone-800" />
+                </div>
+              ))}
+            </div>
+          </Card>
+        ) : viewMode === 'horizontal' ? (
+          <div className="space-y-3">
+            {Array.from({ length: 5 }).map((_, idx) => (
+              <Card key={idx} className="animate-pulse">
+                <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
+                  <div className="flex items-center gap-3 lg:w-64">
+                    <div className="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-stone-800" />
+                    <div className="flex-1 space-y-1.5">
+                      <div className="h-4 w-32 rounded bg-stone-200 dark:bg-stone-800" />
+                      <div className="h-3 w-20 rounded bg-stone-100 dark:bg-stone-800" />
+                    </div>
+                  </div>
+                  <div className="h-3 flex-1 rounded bg-stone-100 dark:bg-stone-800" />
+                  <div className="h-8 w-44 rounded bg-stone-100 dark:bg-stone-800" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <Card key={idx} className="animate-pulse">
+                <CardContent className="p-5 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-11 w-11 rounded-full bg-stone-200 dark:bg-stone-800" />
+                    <div className="space-y-2 flex-1">
+                      <div className="h-4 w-32 rounded bg-stone-200 dark:bg-stone-800" />
+                      <div className="h-3 w-20 rounded bg-stone-100 dark:bg-stone-800" />
+                    </div>
+                  </div>
+                  <div className="h-3 w-full rounded bg-stone-100 dark:bg-stone-800" />
+                  <div className="h-12 w-full rounded bg-stone-100 dark:bg-stone-800" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )
       ) : error && students.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-3">
@@ -273,32 +357,81 @@ export default function StudentsListPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {students.map((s) => {
-              const att = s.attendanceSummary;
-              const batches = s.activeBatchNames ?? [];
-              const enrollmentStatus = s.enrollmentStatus ?? 'NONE';
-              return (
-                <Card
-                  key={s.id}
-                  className="flex flex-col justify-between transition-colors hover:border-emerald-300 dark:hover:border-emerald-800"
-                >
-                  <CardContent className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="space-y-3">
-                      {/* Header: Avatar, Name, Status */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-900">
-                            {getInitials(s.fullName)}
-                          </div>
-                          <div className="min-w-0">
-                            <Link
-                              href={`/students/${s.id}`}
-                              className="block truncate font-semibold text-base text-stone-900 hover:text-emerald-700 hover:underline dark:text-stone-100 dark:hover:text-emerald-400"
-                            >
-                              {s.fullName}
-                            </Link>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          {viewMode === 'list' ? (
+            /* Table / List View */
+            <Card className="overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[920px] border-collapse text-left text-xs">
+                  <thead className="border-b border-stone-200 bg-stone-50/90 text-[11px] font-semibold uppercase tracking-wide text-stone-600 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
+                    <tr>
+                      <th className="px-4 py-3">Student</th>
+                      <th className="px-4 py-3">Contact</th>
+                      <th className="px-4 py-3">Branch</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Current Batches</th>
+                      <th className="px-4 py-3">Attendance</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 bg-white dark:divide-stone-800 dark:bg-stone-950">
+                    {students.map((s) => {
+                      const att = s.attendanceSummary;
+                      const batches = s.activeBatchNames ?? [];
+                      const enrollmentStatus = s.enrollmentStatus ?? 'NONE';
+                      return (
+                        <tr
+                          key={s.id}
+                          className="transition-colors hover:bg-emerald-50/30 dark:hover:bg-stone-900/60"
+                        >
+                          <td className="px-4 py-3 align-middle">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-900">
+                                {getInitials(s.fullName)}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <Link
+                                    href={`/students/${s.id}`}
+                                    className="truncate font-semibold text-sm text-stone-900 hover:text-emerald-700 hover:underline dark:text-stone-100 dark:hover:text-emerald-400"
+                                  >
+                                    {s.fullName}
+                                  </Link>
+                                  {s.hasHealthAlert && (
+                                    <span
+                                      title="Physical restriction flagged"
+                                      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                    >
+                                      <AlertTriangle className="h-2.5 w-2.5" />
+                                      Alert
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                                  Joined {new Date(s.createdAt).toLocaleDateString()}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 align-middle text-stone-600 dark:text-stone-400">
+                            <div className="flex items-center gap-1.5">
+                              <Phone className="h-3 w-3 shrink-0 text-emerald-600" />
+                              <span className="whitespace-nowrap">{s.mobilePhone}</span>
+                            </div>
+                            {s.email && (
+                              <div className="mt-0.5 flex items-center gap-1.5 max-w-[200px]">
+                                <Mail className="h-3 w-3 shrink-0 text-emerald-600" />
+                                <span className="truncate">{s.email}</span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 align-middle text-stone-600 dark:text-stone-400">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                              <Building2 className="h-3 w-3 shrink-0 text-stone-400" />
+                              {s.homeBranchName || 'Unassigned'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 align-middle">
+                            <div className="flex flex-wrap gap-1 max-w-[210px]">
                               <Badge
                                 variant={
                                   s.status === 'ACTIVE'
@@ -327,147 +460,506 @@ export default function StudentsListPage() {
                               </Badge>
                               {s.loginAccessStatus && (
                                 <Badge
+                                  variant={s.loginAccessStatus === 'ACTIVE' ? 'success' : 'outline'}
+                                  className="text-[10px]"
+                                >
+                                  {s.loginAccessStatus === 'ACTIVE'
+                                    ? 'Login: Configured'
+                                    : 'Login: Not Configured'}
+                                </Badge>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 align-middle">
+                            {batches.length === 0 ? (
+                              <span className="text-[11px] text-stone-400 dark:text-stone-500">None</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1 max-w-[200px]">
+                                {batches.slice(0, 2).map((name) => (
+                                  <Badge key={name} variant="outline" className="text-[10px] bg-white dark:bg-stone-900">
+                                    {name}
+                                  </Badge>
+                                ))}
+                                {batches.length > 2 && (
+                                  <Badge variant="outline" className="text-[10px]">
+                                    +{batches.length - 2} more
+                                  </Badge>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 align-middle">
+                            {att && att.totalMarked > 0 ? (
+                              <div className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold">
+                                <span
+                                  title="Present"
+                                  className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                >
+                                  P:{att.present}
+                                </span>
+                                <span
+                                  title="Late"
+                                  className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300"
+                                >
+                                  L:{att.late}
+                                </span>
+                                <span
+                                  title="Excused"
+                                  className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-sky-800 dark:border-sky-900 dark:bg-sky-950/50 dark:text-sky-300"
+                                >
+                                  E:{att.excused}
+                                </span>
+                                <span
+                                  title="Absent"
+                                  className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                                >
+                                  A:{att.absent}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-stone-400 dark:text-stone-500">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 align-middle text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
+                              <Link href={`/students/${s.id}`}>
+                                <Button variant="outline" size="sm" className="h-7 px-2.5 text-[11px]">
+                                  View Profile
+                                </Button>
+                              </Link>
+                              {activeRole === 'OWNER' && (
+                                <Link
+                                  href={`/students/${s.id}/dashboard`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  <Button variant="primary" size="sm" className="h-7 px-2.5 text-[11px]">
+                                    <ExternalLink className="h-3 w-3 mr-1" />
+                                    Open Dashboard
+                                  </Button>
+                                </Link>
+                              )}
+                              {activeRole === 'OWNER' && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  title="Manage Login Access"
+                                  aria-label={`Manage Login Access for ${s.fullName}`}
+                                  className="h-7 px-2 text-[11px]"
+                                  onClick={() => setLoginAccessTarget({ id: s.id, name: s.fullName })}
+                                >
+                                  <KeyRound className="h-3 w-3" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          ) : viewMode === 'horizontal' ? (
+            /* Horizontal Card View */
+            <div className="space-y-3">
+              {students.map((s) => {
+                const att = s.attendanceSummary;
+                const batches = s.activeBatchNames ?? [];
+                const enrollmentStatus = s.enrollmentStatus ?? 'NONE';
+                return (
+                  <Card
+                    key={s.id}
+                    className="transition-colors hover:border-emerald-300 dark:hover:border-emerald-800"
+                  >
+                    <CardContent className="p-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                      {/* Identity */}
+                      <div className="flex items-start gap-3 min-w-0 lg:w-[270px] lg:shrink-0">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-900">
+                          {getInitials(s.fullName)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <Link
+                              href={`/students/${s.id}`}
+                              className="truncate font-semibold text-base text-stone-900 hover:text-emerald-700 hover:underline dark:text-stone-100 dark:hover:text-emerald-400"
+                            >
+                              {s.fullName}
+                            </Link>
+                            {s.hasHealthAlert && (
+                              <span
+                                title="Physical restriction flagged"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                              >
+                                <AlertTriangle className="h-3 w-3" />
+                                Alert
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant={
+                                s.status === 'ACTIVE'
+                                  ? 'success'
+                                  : s.status === 'TRIAL'
+                                  ? 'default'
+                                  : 'destructive'
+                              }
+                              className="text-[10px]"
+                            >
+                              {s.status}
+                            </Badge>
+                            <Badge
+                              variant={
+                                enrollmentStatus === 'ACTIVE'
+                                  ? 'success'
+                                  : enrollmentStatus === 'PAUSED'
+                                  ? 'default'
+                                  : 'outline'
+                              }
+                              className="text-[10px]"
+                            >
+                              {enrollmentStatus === 'NONE'
+                                ? 'Not enrolled'
+                                : `Batch: ${enrollmentStatus}`}
+                            </Badge>
+                            {s.loginAccessStatus && (
+                              <Badge
+                                variant={s.loginAccessStatus === 'ACTIVE' ? 'success' : 'outline'}
+                                className="text-[10px]"
+                              >
+                                {s.loginAccessStatus === 'ACTIVE'
+                                  ? 'Login: Configured'
+                                  : 'Login: Not Configured'}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Details */}
+                      <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3 lg:px-4 lg:border-x lg:border-stone-100 dark:lg:border-stone-800">
+                        <div className="space-y-1 text-xs text-stone-600 dark:text-stone-400 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <Phone className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            <span className="truncate">{s.mobilePhone}</span>
+                          </div>
+                          {s.email && (
+                            <div className="flex items-center gap-1.5">
+                              <Mail className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              <span className="truncate">{s.email}</span>
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                            <span className="inline-flex items-center gap-1">
+                              <Building2 className="h-3 w-3" />
+                              {s.homeBranchName || 'Unassigned'}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="h-3 w-3" />
+                              {new Date(s.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+                            <Layers className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Current Batches</span>
+                          </div>
+                          {batches.length === 0 ? (
+                            <p className="text-[11px] text-stone-400 dark:text-stone-500">
+                              No active batch enrollment yet
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {batches.slice(0, 2).map((name) => (
+                                <Badge key={name} variant="outline" className="text-[10px] bg-white dark:bg-stone-900">
+                                  {name}
+                                </Badge>
+                              ))}
+                              {batches.length > 2 && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  +{batches.length - 2} more
+                                </Badge>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+                            Attendance
+                          </span>
+                          {att && att.totalMarked > 0 ? (
+                            <div className="grid grid-cols-4 gap-1 text-center text-[10px]">
+                              <div className="rounded border border-emerald-200 bg-emerald-50/70 py-1 dark:border-emerald-900 dark:bg-emerald-950/40">
+                                <div className="font-bold text-emerald-800 dark:text-emerald-300">{att.present}</div>
+                                <div className="text-[9px] text-emerald-700/80 dark:text-emerald-400">P</div>
+                              </div>
+                              <div className="rounded border border-amber-200 bg-amber-50/70 py-1 dark:border-amber-900 dark:bg-amber-950/40">
+                                <div className="font-bold text-amber-800 dark:text-amber-300">{att.late}</div>
+                                <div className="text-[9px] text-amber-700/80 dark:text-amber-400">L</div>
+                              </div>
+                              <div className="rounded border border-sky-200 bg-sky-50/70 py-1 dark:border-sky-900 dark:bg-sky-950/40">
+                                <div className="font-bold text-sky-800 dark:text-sky-300">{att.excused}</div>
+                                <div className="text-[9px] text-sky-700/80 dark:text-sky-400">E</div>
+                              </div>
+                              <div className="rounded border border-rose-200 bg-rose-50/70 py-1 dark:border-rose-900 dark:bg-rose-950/40">
+                                <div className="font-bold text-rose-800 dark:text-rose-300">{att.absent}</div>
+                                <div className="text-[9px] text-rose-700/80 dark:text-rose-400">A</div>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-stone-400 dark:text-stone-500">
+                              No attendance marked yet
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex flex-wrap items-center gap-2 lg:w-[210px] lg:shrink-0 lg:flex-col lg:items-stretch">
+                        <div className="flex flex-1 gap-2 lg:flex-none">
+                          <Link href={`/students/${s.id}`} className="flex-1">
+                            <Button variant="outline" size="sm" className="w-full h-8 text-xs">
+                              View Profile
+                            </Button>
+                          </Link>
+                          {activeRole === 'OWNER' && (
+                            <Link
+                              href={`/students/${s.id}/dashboard`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1"
+                            >
+                              <Button variant="primary" size="sm" className="w-full h-8 text-xs">
+                                <ExternalLink className="h-3.5 w-3.5 mr-1" />
+                                Open Dashboard
+                              </Button>
+                            </Link>
+                          )}
+                        </div>
+                        {activeRole === 'OWNER' && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs"
+                            onClick={() => setLoginAccessTarget({ id: s.id, name: s.fullName })}
+                          >
+                            <KeyRound className="h-3.5 w-3.5 mr-1" />
+                            Manage Login Access
+                          </Button>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          ) : (
+            /* Card / Grid View */
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {students.map((s) => {
+                const att = s.attendanceSummary;
+                const batches = s.activeBatchNames ?? [];
+                const enrollmentStatus = s.enrollmentStatus ?? 'NONE';
+                return (
+                  <Card
+                    key={s.id}
+                    className="flex flex-col justify-between transition-colors hover:border-emerald-300 dark:hover:border-emerald-800"
+                  >
+                    <CardContent className="p-5 flex-1 flex flex-col justify-between gap-4">
+                      <div className="space-y-3">
+                        {/* Header: Avatar, Name, Status */}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-900">
+                              {getInitials(s.fullName)}
+                            </div>
+                            <div className="min-w-0">
+                              <Link
+                                href={`/students/${s.id}`}
+                                className="block truncate font-semibold text-base text-stone-900 hover:text-emerald-700 hover:underline dark:text-stone-100 dark:hover:text-emerald-400"
+                              >
+                                {s.fullName}
+                              </Link>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <Badge
                                   variant={
-                                    s.loginAccessStatus === 'ACTIVE'
+                                    s.status === 'ACTIVE'
                                       ? 'success'
-                                      : s.loginAccessStatus === 'ACTIVATION_PENDING'
+                                      : s.status === 'TRIAL'
+                                      ? 'default'
+                                      : 'destructive'
+                                  }
+                                  className="text-[10px]"
+                                >
+                                  {s.status}
+                                </Badge>
+                                <Badge
+                                  variant={
+                                    enrollmentStatus === 'ACTIVE'
+                                      ? 'success'
+                                      : enrollmentStatus === 'PAUSED'
                                       ? 'default'
                                       : 'outline'
                                   }
                                   className="text-[10px]"
                                 >
-                                  {s.loginAccessStatus === 'ACTIVE'
-                                    ? 'Login: Active'
-                                    : s.loginAccessStatus === 'ACTIVATION_PENDING'
-                                    ? 'Login: Pending'
-                                    : 'Not activated'}
+                                  {enrollmentStatus === 'NONE'
+                                    ? 'Not enrolled'
+                                    : `Batch: ${enrollmentStatus}`}
+                                </Badge>
+                                {s.loginAccessStatus && (
+                                  <Badge
+                                    variant={
+                                      s.loginAccessStatus === 'ACTIVE'
+                                        ? 'success'
+                                        : s.loginAccessStatus === 'ACTIVATION_PENDING'
+                                        ? 'default'
+                                        : 'outline'
+                                    }
+                                    className="text-[10px]"
+                                  >
+                                    {s.loginAccessStatus === 'ACTIVE'
+                                      ? 'Login: Configured'
+                                      : s.loginAccessStatus === 'ACTIVATION_PENDING'
+                                      ? 'Login: Not Configured'
+                                      : 'Login: Not Configured'}
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          {s.hasHealthAlert && (
+                            <span
+                              title="Physical restriction flagged"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            >
+                              <AlertTriangle className="h-3 w-3" />
+                              Alert
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Profile Metadata */}
+                        <div className="space-y-1 text-xs text-stone-600 dark:text-stone-400">
+                          <div className="flex items-center gap-1.5 truncate">
+                            <Phone className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                            <span>{s.mobilePhone}</span>
+                          </div>
+                          {s.email && (
+                            <div className="flex items-center gap-1.5 truncate">
+                              <Mail className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              <span className="truncate">{s.email}</span>
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                            <span className="inline-flex items-center gap-1">
+                              <Building2 className="h-3 w-3" />
+                              {s.homeBranchName || 'Unassigned'}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="h-3 w-3" />
+                              Joined {new Date(s.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Current Batches */}
+                        <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-2.5 space-y-1.5 dark:border-stone-800 dark:bg-stone-950/60">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+                            <Layers className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Current Batches</span>
+                          </div>
+                          {batches.length === 0 ? (
+                            <p className="text-[11px] text-stone-400 dark:text-stone-500">
+                              No active batch enrollment yet
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {batches.slice(0, 2).map((name) => (
+                                <Badge key={name} variant="outline" className="text-[10px] bg-white dark:bg-stone-900">
+                                  {name}
+                                </Badge>
+                              ))}
+                              {batches.length > 2 && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  +{batches.length - 2} more
                                 </Badge>
                               )}
                             </div>
-                          </div>
+                          )}
                         </div>
-                        {s.hasHealthAlert && (
-                          <span
-                            title="Physical restriction flagged"
-                            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                          >
-                            <AlertTriangle className="h-3 w-3" />
-                            Alert
-                          </span>
-                        )}
-                      </div>
 
-                      {/* Profile Metadata */}
-                      <div className="space-y-1 text-xs text-stone-600 dark:text-stone-400">
-                        <div className="flex items-center gap-1.5 truncate">
-                          <Phone className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                          <span>{s.mobilePhone}</span>
-                        </div>
-                        {s.email && (
-                          <div className="flex items-center gap-1.5 truncate">
-                            <Mail className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                            <span className="truncate">{s.email}</span>
-                          </div>
-                        )}
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
-                          <span className="inline-flex items-center gap-1">
-                            <Building2 className="h-3 w-3" />
-                            {s.homeBranchName || 'Unassigned'}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3 w-3" />
-                            Joined {new Date(s.createdAt).toLocaleDateString()}
-                          </span>
+                        {/* Attendance Summary */}
+                        <div className="text-[11px] text-stone-600 dark:text-stone-400">
+                          {att && att.totalMarked > 0 ? (
+                            <div className="grid grid-cols-4 gap-1.5 text-center">
+                              <div className="rounded-md border border-emerald-200 bg-emerald-50/70 py-1 dark:border-emerald-900 dark:bg-emerald-950/40">
+                                <div className="font-bold text-emerald-800 dark:text-emerald-300">{att.present}</div>
+                                <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400">Present</div>
+                              </div>
+                              <div className="rounded-md border border-amber-200 bg-amber-50/70 py-1 dark:border-amber-900 dark:bg-amber-950/40">
+                                <div className="font-bold text-amber-800 dark:text-amber-300">{att.late}</div>
+                                <div className="text-[10px] text-amber-700/80 dark:text-amber-400">Late</div>
+                              </div>
+                              <div className="rounded-md border border-sky-200 bg-sky-50/70 py-1 dark:border-sky-900 dark:bg-sky-950/40">
+                                <div className="font-bold text-sky-800 dark:text-sky-300">{att.excused}</div>
+                                <div className="text-[10px] text-sky-700/80 dark:text-sky-400">Excused</div>
+                              </div>
+                              <div className="rounded-md border border-rose-200 bg-rose-50/70 py-1 dark:border-rose-900 dark:bg-rose-950/40">
+                                <div className="font-bold text-rose-800 dark:text-rose-300">{att.absent}</div>
+                                <div className="text-[10px] text-rose-700/80 dark:text-rose-400">Absent</div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="rounded-md border border-dashed border-stone-200 py-1.5 text-center text-[11px] text-stone-400 dark:border-stone-800">
+                              No session attendance marked yet
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      {/* Current Batches */}
-                      <div className="rounded-lg border border-stone-200 bg-stone-50/70 p-2.5 space-y-1.5 dark:border-stone-800 dark:bg-stone-950/60">
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-stone-600 dark:text-stone-300">
-                          <Layers className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>Current Batches</span>
-                        </div>
-                        {batches.length === 0 ? (
-                          <p className="text-[11px] text-stone-400 dark:text-stone-500">
-                            No active batch enrollment yet
-                          </p>
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
-                            {batches.slice(0, 2).map((name) => (
-                              <Badge key={name} variant="outline" className="text-[10px] bg-white dark:bg-stone-900">
-                                {name}
-                              </Badge>
-                            ))}
-                            {batches.length > 2 && (
-                              <Badge variant="outline" className="text-[10px]">
-                                +{batches.length - 2} more
-                              </Badge>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Attendance Summary */}
-                      <div className="text-[11px] text-stone-600 dark:text-stone-400">
-                        {att && att.totalMarked > 0 ? (
-                          <div className="grid grid-cols-4 gap-1.5 text-center">
-                            <div className="rounded-md border border-emerald-200 bg-emerald-50/70 py-1 dark:border-emerald-900 dark:bg-emerald-950/40">
-                              <div className="font-bold text-emerald-800 dark:text-emerald-300">{att.present}</div>
-                              <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400">Present</div>
-                            </div>
-                            <div className="rounded-md border border-amber-200 bg-amber-50/70 py-1 dark:border-amber-900 dark:bg-amber-950/40">
-                              <div className="font-bold text-amber-800 dark:text-amber-300">{att.late}</div>
-                              <div className="text-[10px] text-amber-700/80 dark:text-amber-400">Late</div>
-                            </div>
-                            <div className="rounded-md border border-sky-200 bg-sky-50/70 py-1 dark:border-sky-900 dark:bg-sky-950/40">
-                              <div className="font-bold text-sky-800 dark:text-sky-300">{att.excused}</div>
-                              <div className="text-[10px] text-sky-700/80 dark:text-sky-400">Excused</div>
-                            </div>
-                            <div className="rounded-md border border-rose-200 bg-rose-50/70 py-1 dark:border-rose-900 dark:bg-rose-950/40">
-                              <div className="font-bold text-rose-800 dark:text-rose-300">{att.absent}</div>
-                              <div className="text-[10px] text-rose-700/80 dark:text-rose-400">Absent</div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="rounded-md border border-dashed border-stone-200 py-1.5 text-center text-[11px] text-stone-400 dark:border-stone-800">
-                            No session attendance marked yet
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Actions */}
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
-                      <Link href={`/students/${s.id}`} className="flex-1 min-w-[110px]">
-                        <Button variant="outline" size="sm" className="w-full h-8 text-xs">
-                          View Profile
-                        </Button>
-                      </Link>
-                      {activeRole === 'OWNER' && (
-                        <Link href={`/students/${s.id}/dashboard`} className="flex-1 min-w-[125px]">
-                          <Button variant="primary" size="sm" className="w-full h-8 text-xs">
-                            <ExternalLink className="h-3.5 w-3.5 mr-1" />
-                            Open Dashboard
+                      {/* Actions */}
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+                        <Link href={`/students/${s.id}`} className="flex-1 min-w-[110px]">
+                          <Button variant="outline" size="sm" className="w-full h-8 text-xs">
+                            View Profile
                           </Button>
                         </Link>
-                      )}
-                      {activeRole === 'OWNER' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="w-full h-8 text-xs"
-                          onClick={() => setLoginAccessTarget({ id: s.id, name: s.fullName })}
-                        >
-                          <KeyRound className="h-3.5 w-3.5 mr-1" />
-                          Manage Login Access
-                        </Button>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+                        {activeRole === 'OWNER' && (
+                          <Link
+                            href={`/students/${s.id}/dashboard`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-w-[125px]"
+                          >
+                            <Button variant="primary" size="sm" className="w-full h-8 text-xs">
+                              <ExternalLink className="h-3.5 w-3.5 mr-1" />
+                              Open Dashboard
+                            </Button>
+                          </Link>
+                        )}
+                        {activeRole === 'OWNER' && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full h-8 text-xs"
+                            onClick={() => setLoginAccessTarget({ id: s.id, name: s.fullName })}
+                          >
+                            <KeyRound className="h-3.5 w-3.5 mr-1" />
+                            Manage Login Access
+                          </Button>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
 
           {/* Pagination */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-stone-200 pt-4 text-xs text-stone-500 dark:border-stone-800 dark:text-stone-400">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card.js';
 import { Badge } from './badge.js';
 import { Button } from './button.js';
@@ -54,6 +54,8 @@ export interface StudentV2SessionData {
   sequenceTitle: string | null;
   canJoinLive: boolean;
   joinWindowState: 'NOT_APPLICABLE' | 'UPCOMING' | 'OPEN' | 'ENDED' | 'CANCELLED';
+  canViewLivePresentation?: boolean;
+  studentAccess: { classTimeAccess: boolean; viewSequence: boolean; livePresentation: boolean };
 }
 
 export interface StudentV2AttendanceItemData {
@@ -197,6 +199,17 @@ function joinStateMessage(s: StudentV2SessionData): string {
   return 'Ready to join';
 }
 
+const STUDENT_MODULE_BAR_ITEMS = [
+  { id: 'v2-dashboard', label: 'Dashboard' },
+  { id: 'v2-batches', label: 'My Batches' },
+  { id: 'v2-calendar', label: 'Calendar' },
+  { id: 'v2-attendance', label: 'Attendance' },
+  { id: 'v2-resources', label: 'Practice Resources' },
+  { id: 'v2-account', label: 'Account' },
+] as const;
+
+type StudentModuleBarId = (typeof STUDENT_MODULE_BAR_ITEMS)[number]['id'];
+
 export function StudentV2DashboardView({
   mode,
   dashboard,
@@ -218,6 +231,22 @@ export function StudentV2DashboardView({
   onOpenLivePresentation,
 }: StudentV2DashboardViewProps) {
   const tz = dashboard?.studio.timezone || 'Asia/Kolkata';
+  const [activeSection, setActiveSection] = useState<StudentModuleBarId>('v2-dashboard');
+
+  useEffect(() => {
+    const syncHash = () => {
+      const rawHash = window.location.hash.replace(/^#/, '');
+      const hash = (rawHash === 'v2-profile' ? 'v2-account' : rawHash) as StudentModuleBarId;
+      if (STUDENT_MODULE_BAR_ITEMS.some((item) => item.id === hash)) {
+        setActiveSection(hash);
+      } else if (!hash) {
+        setActiveSection('v2-dashboard');
+      }
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
 
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -324,7 +353,7 @@ export function StudentV2DashboardView({
     const seen = new Set<string>();
     const items: Array<{ sessionId: string; title: string; batchName: string; sequenceTitle: string; date: string }> = [];
     for (const s of dashboard?.upcomingSessions ?? []) {
-      if (!s.sequenceTitle || s.status === 'CANCELLED') continue;
+      if (!s.studentAccess.viewSequence || !s.sequenceTitle || s.status === 'CANCELLED') continue;
       const key = `${s.batchId}:${s.sequenceTitle}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -340,38 +369,18 @@ export function StudentV2DashboardView({
   }, [dashboard?.upcomingSessions]);
 
   return (
-    <div className="space-y-6">
-      {/* Owner Delegated Context Banner */}
+    <div id="v2-dashboard" className="scroll-mt-28 space-y-6">
+      {/* Owner Delegated Back Button (replaces bulky banner) */}
       {mode === 'OWNER_DELEGATED' && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100">
-          <div>
-            <p className="font-semibold">
-              Owner Delegated View — Student Dashboard
-              {dashboard ? `: ${dashboard.student.fullName}` : ''}
-            </p>
-            <p className="opacity-85 mt-0.5">
-              Authenticated as Owner{ownerActorName ? ` (${ownerActorName})` : ''}. No student
-              session token is forged; delegated actions are audited under your Owner account.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {profileHref && (
-              <a
-                href={profileHref}
-                className="inline-flex h-8 items-center rounded-lg border border-amber-400 bg-white px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:bg-stone-900 dark:text-amber-100"
-              >
-                View Profile
-              </a>
-            )}
-            {ownerBackHref && (
-              <a
-                href={ownerBackHref}
-                className="inline-flex h-8 items-center rounded-lg border border-amber-400 bg-white px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:bg-stone-900 dark:text-amber-100"
-              >
-                ← All Students
-              </a>
-            )}
-          </div>
+        <div className="flex items-center justify-between">
+          <a
+            href={ownerBackHref || '/students'}
+            aria-label="Exit delegated student view and return to Students"
+            title={`Owner Delegated View — Student Dashboard${dashboard ? `: ${dashboard.student.fullName}` : ''}${ownerActorName ? ` (${ownerActorName})` : ''}. No student session token is forged.`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-700 backdrop-blur-sm transition-colors hover:bg-rose-500/25 dark:border-rose-400/30 dark:bg-rose-500/20 dark:text-rose-300 dark:hover:bg-rose-500/30"
+          >
+            ← Back
+          </a>
         </div>
       )}
 
@@ -406,41 +415,29 @@ export function StudentV2DashboardView({
         </div>
       </div>
 
-      {/* Quick Anchor Navigation */}
+      {/* Student Module Bar */}
       <nav
         aria-label="Student dashboard sections"
-        className="flex flex-wrap items-center gap-2 text-xs font-medium"
+        className="sticky top-0 z-20 flex gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white/95 p-1.5 text-xs font-medium shadow-sm backdrop-blur dark:border-stone-800 dark:bg-stone-950/95 md:gap-2 md:px-2 md:text-sm"
       >
-        <a
-          href="#v2-batches"
-          className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-stone-700 hover:border-emerald-500 hover:text-emerald-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300"
-        >
-          My Batches
-        </a>
-        <a
-          href="#v2-calendar"
-          className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-stone-700 hover:border-emerald-500 hover:text-emerald-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300"
-        >
-          Calendar
-        </a>
-        <a
-          href="#v2-attendance"
-          className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-stone-700 hover:border-emerald-500 hover:text-emerald-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300"
-        >
-          Attendance
-        </a>
-        <a
-          href="#v2-resources"
-          className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-stone-700 hover:border-emerald-500 hover:text-emerald-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300"
-        >
-          Practice Resources
-        </a>
-        <a
-          href="#v2-profile"
-          className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-stone-700 hover:border-emerald-500 hover:text-emerald-800 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300"
-        >
-          Profile
-        </a>
+        {STUDENT_MODULE_BAR_ITEMS.map((item) => {
+          const isActive = activeSection === item.id;
+          return (
+            <a
+              key={item.id}
+              href={`#${item.id}`}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setActiveSection(item.id)}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 transition-colors ${
+                isActive
+                  ? 'bg-emerald-700 text-white shadow-sm'
+                  : 'text-stone-700 hover:bg-stone-100 hover:text-emerald-800 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-emerald-300'
+              }`}
+            >
+              {item.label}
+            </a>
+          );
+        })}
       </nav>
 
       {/* Errors */}
@@ -568,7 +565,7 @@ export function StudentV2DashboardView({
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {mode === 'SELF' ? (
                     <>
-                      {dashboard.nextClass.canJoinLive && onJoinLiveClass ? (
+                      {dashboard.nextClass.studentAccess.classTimeAccess && dashboard.nextClass.canJoinLive && onJoinLiveClass ? (
                         <Button
                           variant="primary"
                           size="sm"
@@ -579,12 +576,12 @@ export function StudentV2DashboardView({
                             ? 'Joining…'
                             : 'Join Class'}
                         </Button>
-                      ) : (
+                      ) : dashboard.nextClass.studentAccess.classTimeAccess ? (
                         <span className="rounded-md border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-600 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300">
                           {joinStateMessage(dashboard.nextClass)}
                         </span>
-                      )}
-                      {dashboard.nextClass.sequenceTitle && dashboard.nextClass.status !== 'CANCELLED' && onOpenSequence && (
+                      ) : null}
+                      {dashboard.nextClass.studentAccess.viewSequence && dashboard.nextClass.sequenceTitle && dashboard.nextClass.status !== 'CANCELLED' && onOpenSequence && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -593,7 +590,7 @@ export function StudentV2DashboardView({
                           View Sequence
                         </Button>
                       )}
-                      {dashboard.nextClass.sequenceTitle && dashboard.nextClass.status !== 'CANCELLED' && onOpenLivePresentation && (
+                      {dashboard.nextClass.canViewLivePresentation && dashboard.nextClass.sequenceTitle && dashboard.nextClass.status !== 'CANCELLED' && onOpenLivePresentation && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -815,7 +812,7 @@ export function StudentV2DashboardView({
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
                             {mode === 'SELF' ? (
                               <>
-                                {s.canJoinLive && onJoinLiveClass ? (
+                                {s.studentAccess.classTimeAccess && s.canJoinLive && onJoinLiveClass ? (
                                   <Button
                                     size="sm"
                                     variant="primary"
@@ -824,12 +821,12 @@ export function StudentV2DashboardView({
                                   >
                                     {joiningSessionId === s.id ? 'Joining…' : 'Join Class'}
                                   </Button>
-                                ) : (
+                                ) : s.studentAccess.classTimeAccess ? (
                                   <span className="text-[11px] text-stone-500">
                                     {joinStateMessage(s)}
                                   </span>
-                                )}
-                                {s.sequenceTitle && s.status !== 'CANCELLED' && onOpenSequence && (
+                                ) : null}
+                                {s.studentAccess.viewSequence && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenSequence && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -838,7 +835,7 @@ export function StudentV2DashboardView({
                                     Sequence
                                   </Button>
                                 )}
-                                {s.sequenceTitle && s.status !== 'CANCELLED' && onOpenLivePresentation && (
+                                {s.canViewLivePresentation && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenLivePresentation && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -1007,7 +1004,10 @@ export function StudentV2DashboardView({
           </section>
 
           {/* Student Profile */}
-          <section id="v2-profile" className="scroll-mt-24 space-y-3">
+          <section
+            id="v2-account"
+            className={activeSection === 'v2-account' ? 'scroll-mt-24 space-y-3' : 'hidden'}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">

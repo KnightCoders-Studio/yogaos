@@ -114,6 +114,9 @@ export class MembershipsService {
           userId: targetUserId,
           role: resolvedAssignment.role,
           customRoleId: resolvedAssignment.customRoleId,
+          professionTags: Array.isArray(data.professionTags)
+            ? [...new Set(data.professionTags.map((t) => t.trim()).filter(Boolean))]
+            : [],
           allBranches: resolvedBranchAccess.allBranches,
           branchScope: resolvedBranchAccess.allBranches
             ? Prisma.JsonNull
@@ -277,6 +280,13 @@ export class MembershipsService {
               status: data.status ? nextStatus : undefined,
               role: isChangingRoleOrCustomRole ? resolvedAssignment.role : undefined,
               customRoleId: isChangingRoleOrCustomRole ? resolvedAssignment.customRoleId : undefined,
+              ...(data.professionTags !== undefined
+                ? {
+                    professionTags: [
+                      ...new Set(data.professionTags.map((t) => t.trim()).filter(Boolean)),
+                    ],
+                  }
+                : {}),
               ...(isChangingBranchAccess
                 ? {
                     allBranches: resolvedBranchAccess.allBranches,
@@ -528,6 +538,7 @@ export class MembershipsService {
     role: UserRole;
     customRoleId: string | null;
     customRole?: { name: string; permissions: string[] } | null;
+    professionTags?: string[];
     allBranches: boolean;
     branchAccesses?: Array<{ branchId: string }>;
     status: MemberStatus;
@@ -560,6 +571,7 @@ export class MembershipsService {
       role: m.role as any,
       customRoleId: m.customRoleId,
       customRoleName: m.customRole?.name ?? null,
+      professionTags: m.professionTags ?? [],
       effectivePermissions,
       status: m.status as any,
       allBranches,

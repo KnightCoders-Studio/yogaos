@@ -118,7 +118,7 @@ export const UnifiedWorkspaceChoiceSchema = z.object({
 export type UnifiedWorkspaceChoice = z.infer<typeof UnifiedWorkspaceChoiceSchema>;
 
 export const UnifiedLoginRequestSchema = z.object({
-  email: z.string().trim().email('Valid email address is required'),
+  email: z.string().trim().refine(value => z.string().email().safeParse(value).success || /^\+?[0-9][0-9 ()-]{8,18}$/.test(value) && value.replace(/\D/g, '').length >= 10 && value.replace(/\D/g, '').length <= 15, 'Enter a valid email or registered mobile number'),
   password: z.string().min(1, 'Password is required'),
   currentApp: AuthAppOriginEnum.optional(),
 });

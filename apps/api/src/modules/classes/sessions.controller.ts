@@ -11,6 +11,7 @@ import {
   HttpStatus,
   BadRequestException,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { prisma } from '@yogaos/database';
 import { AuditService } from '../../common/services/audit.service.js';
@@ -245,6 +246,10 @@ export class SessionsController {
       throw new BadRequestException('No active organization context selected');
     }
     const validated = UpdateSessionInstanceSchema.parse(body);
+    if (validated.studentAccessConfig && user.activeRole !== "OWNER") {
+      const assigned = await prisma.classSessionInstance.findFirst({ where: { id, tenantId: user.activeTenantId, instructorId: user.id } });
+      if (user.activeRole !== "INSTRUCTOR" || !assigned) throw new ForbiddenException("Only the assigned teacher or owner may change student access");
+    }
     const updated = await this.sessionsService.updateSession(
       user.activeTenantId,
       id,

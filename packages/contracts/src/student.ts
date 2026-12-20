@@ -105,7 +105,24 @@ export const StudentLoginAccessStatusEnum = z.enum([
 ]);
 export type StudentLoginAccessStatus = z.infer<typeof StudentLoginAccessStatusEnum>;
 
+export const OwnerStudentPasswordSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('manual'), password: z.string().regex(/^[0-9]{8}$/, 'Password must contain exactly 8 digits') }).strict(),
+  z.object({ mode: z.literal('generate') }).strict(),
+]);
+export type OwnerStudentPasswordInput = z.infer<typeof OwnerStudentPasswordSchema>;
+
+export const OwnerStudentPasswordResultSchema = z.object({
+  loginId: z.string(),
+  configured: z.literal(true),
+  generatedPassword: z.string().optional(),
+});
+export type OwnerStudentPasswordResult = z.infer<typeof OwnerStudentPasswordResultSchema>;
+
 export const StudentLoginAccessSummarySchema = z.object({
+  loginId: z.string().optional(),
+  passwordConfigured: z.boolean().optional(),
+  ownerPasswordManaged: z.boolean().optional(),
+  canManagePassword: z.boolean().optional(),
   studentId: z.string().uuid(),
   fullName: z.string(),
   mobilePhone: z.string(),
@@ -446,6 +463,8 @@ export const StudentV2SessionSchema = z.object({
   sequenceTitle: z.string().nullable(),
   canJoinLive: z.boolean(),
   joinWindowState: z.enum(['NOT_APPLICABLE', 'UPCOMING', 'OPEN', 'ENDED', 'CANCELLED']),
+  canViewLivePresentation: z.boolean().optional(),
+  studentAccess: z.object({ classTimeAccess: z.boolean(), viewSequence: z.boolean(), livePresentation: z.boolean() }),
 });
 
 export const StudentV2AttendanceItemSchema = z.object({

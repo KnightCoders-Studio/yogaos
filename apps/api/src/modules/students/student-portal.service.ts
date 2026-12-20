@@ -8,7 +8,9 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { prisma, Prisma, BookingStatus } from '@yogaos/database';
-import { classAttendanceModes } from '@yogaos/contracts';
+import { OWNER_STUDENT_PASSWORD_PREFIX, getStudentPasswordHash, isOwnerStudentPassword } from './owner-student-password.js';
+import { OwnerStudentPasswordSchema, type OwnerStudentPasswordInput, type OwnerStudentPasswordResult } from '@yogaos/contracts';
+import { classAttendanceModes, effectiveStudentAccessConfig } from '@yogaos/contracts';
 import type {
   StudentRequestOtpInput,
   StudentVerifyOtpInput,
@@ -20,6 +22,8 @@ import * as crypto from 'crypto';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { BookingsService } from '../bookings/bookings.service.js';
+import { SessionAttendanceService } from "../classes/session-attendance.service.js";
+import { ConductorV2Service } from "../conductor/conductor-v2.service.js";
 import { OnlineClassroomService } from '../bookings/online-classroom.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
 import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
@@ -44,7 +48,8 @@ export class StudentPortalService {
     private readonly bookingsService: BookingsService,
     private readonly invoicesService: InvoicesService,
     private readonly onlineClassroom: OnlineClassroomService,
-    private readonly audit: AuditService
+    private readonly audit: AuditService,
+    private readonly attendance?: SessionAttendanceService
   ) {}
 
   private async findMatchingStudents(mobilePhone: string, studioSlug?: string) {
@@ -113,6 +118,7 @@ export class StudentPortalService {
 
     if(matches.length!==1)throw new BadRequestException('Select your studio or contact the studio to resolve duplicate mobile records.');
     const student = matches[0];
+    if (isOwnerStudentPassword(student.portalPinHash)) throw new UnauthorizedException("Use the password configured by your studio on the main sign-in page.");
     const normalizedPhone = normalizePhone(student.mobilePhone);
     const otp = String(crypto.randomInt(100000, 999999));
     const otpHash = this.cryptoService.hashToken(otp);
@@ -140,19 +146,19 @@ export class StudentPortalService {
   }
 
   private async issuePortalSession(studentId: string, tenantId: string): Promise<string> {
-    const linked=await prisma.student.findFirst({where:{id:studentId,tenantId,deletedAt:null},select:{academyUserId:true,courseApplications:{select:{id:true},take:1}}});
-    if(!linked||linked.academyUserId||linked.courseApplications.length)throw new UnauthorizedException('Sign in with the Academy account used for your admission.');
     const rawToken = `st_${crypto.randomBytes(32).toString('hex')}`;
     const tokenHash = this.cryptoService.hashToken(rawToken);
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-
-    await prisma.studentPortalSession.create({
-      data: {
-        studentId,
-        tenantId,
-        tokenHash,
-        expiresAt,
-      },
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Student" WHERE id = ${studentId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+      const linked = await tx.student.findFirst({
+        where: { id: studentId, tenantId, deletedAt: null },
+        select: { academyUserId: true, portalPinHash: true, courseApplications: { select: { id: true }, take: 1 } },
+      });
+      if (!linked || linked.academyUserId || linked.courseApplications.length || isOwnerStudentPassword(linked.portalPinHash)) {
+        throw new UnauthorizedException('Sign in on the main login page with your current credentials.');
+      }
+      await tx.studentPortalSession.create({ data: { studentId, tenantId, tokenHash, expiresAt } });
     });
 
     return rawToken;
@@ -166,6 +172,7 @@ export class StudentPortalService {
     }
     if(matches.length!==1)throw new BadRequestException('Select your studio or contact the studio to resolve duplicate mobile records.');
     const student = matches[0];
+    if (isOwnerStudentPassword(student.portalPinHash)) throw new UnauthorizedException("Use the password configured by your studio on the main sign-in page.");
     const normalizedPhone = normalizePhone(student.mobilePhone);
     const otpHash = this.cryptoService.hashToken(input.otp.trim());
 
@@ -219,6 +226,7 @@ export class StudentPortalService {
 
     if(matches.length!==1)throw new BadRequestException('Select your studio or contact the studio to resolve duplicate mobile records.');
     const student = matches[0];
+    if (isOwnerStudentPassword(student.portalPinHash)) throw new UnauthorizedException("Use the main sign-in page for your studio password.");
     if (!student.portalPinHash) {
       throw new UnauthorizedException(
         'No PIN/password set yet. Please sign in once using Mobile OTP and set a PIN in your dashboard.'
@@ -248,6 +256,10 @@ export class StudentPortalService {
     if(training){const rows=await prisma.instituteEnrollment.findMany({where:{tenantId,studentId,status:{in:['ACTIVE','COMPLETED']},batchId:{not:null},rel_courseId:{kind:'YTTC'}},select:{batchId:true}});return {batchId:{in:rows.flatMap(r=>r.batchId?[r.batchId]:[])}};}
     return {OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}]};
   }
+  async resolvePortalSession(rawToken?: string) {
+    return this.authenticatePortalToken(rawToken);
+  }
+
   private async authenticatePortalToken(rawToken?: string) {
     if (!rawToken) {
       throw new UnauthorizedException('Student portal session token is required');
@@ -529,11 +541,13 @@ export class StudentPortalService {
   async setPortalPin(rawToken: string | undefined, pinOrPassword: string) {
     const portalSession = await this.authenticatePortalToken(rawToken);
     if(portalSession.student.academyUserId||await prisma.courseApplication.count({where:{tenantId:portalSession.tenantId,studentId:portalSession.studentId}}))throw new BadRequestException('Manage your password through your Academy account.');
+    if (isOwnerStudentPassword(portalSession.student.portalPinHash)) throw new ForbiddenException("Ask your studio owner to reset your password.");
     const hash = await this.cryptoService.hashPassword(pinOrPassword.trim());
-    await prisma.student.update({
-      where: { id: portalSession.student.id },
+    const updated = await prisma.student.updateMany({
+      where: { id: portalSession.student.id, portalPinHash: portalSession.student.portalPinHash },
       data: { portalPinHash: hash },
     });
+    if (!updated.count) throw new ForbiddenException("Password changed. Sign in again.");
     return { updated: true };
   }
 
@@ -642,8 +656,9 @@ export class StudentPortalService {
             branch: { select: { name: true } },
             instructor: { select: { fullName: true } },
             attachedSequenceVersion: {
-              select: { versionNumber: true, sequence: { select: { title: true } } },
+              select: { id: true, status: true, versionNumber: true, sequence: { select: { title: true, deletedAt: true } } },
             },
+            conductorV2Session: { select: { status: true, sequenceVersionId: true } },
           },
           orderBy: { startTimestamp: 'asc' },
           take: 60,
@@ -686,11 +701,13 @@ export class StudentPortalService {
           status: s.status,
           isMakeup: s.isMakeup,
           cancellationReason: s.cancellationReason ?? null,
-          sequenceTitle: s.attachedSequenceVersion
+          sequenceTitle: s.attachedSequenceVersion?.status === "PUBLISHED" && !s.attachedSequenceVersion.sequence.deletedAt
             ? `${s.attachedSequenceVersion.sequence.title} · v${s.attachedSequenceVersion.versionNumber}`
             : null,
-          canJoinLive: joinWindowState === 'OPEN',
+          canJoinLive: joinWindowState === 'OPEN' && this.studentAccess(s).classTimeAccess,
+          canViewLivePresentation: Boolean(this.studentAccess(s).livePresentation && s.attachedSequenceVersion?.status === 'PUBLISHED' && !s.attachedSequenceVersion.sequence.deletedAt && s.conductorV2Session && ['RUNNING','PAUSED'].includes(s.conductorV2Session.status) && s.conductorV2Session.sequenceVersionId === s.attachedSequenceVersion.id && !['CANCELLED','COMPLETED'].includes(s.status)),
           joinWindowState,
+          studentAccess: this.studentAccess(s),
         };
       });
 
@@ -790,14 +807,24 @@ export class StudentPortalService {
     );
   }
 
+  async confirmClassJoin(rawToken: string | undefined, sessionId: string) {
+    const portal = await this.authenticatePortalToken(rawToken);
+    const session = await this.loadAuthorizedStudentSession(portal.tenantId, portal.studentId, sessionId);
+    if (session.deliveryMode === "OFFLINE" || !this.studentAccess(session).classTimeAccess || !onlineClassIsOpen(session, new Date())) throw new ForbiddenException('Class entry is unavailable');
+    await this.onlineClassroom.assertEnrolledStudentConnected(sessionId, portal.studentId);
+    if (!this.attendance) throw new BadRequestException('Attendance service unavailable');
+    return this.attendance.recordVerifiedJoin(portal.tenantId, sessionId, portal.studentId);
+  }
+
   private async loadAuthorizedStudentSession(tenantId: string, studentId: string, sessionId: string) {
     const session = await prisma.classSessionInstance.findFirst({
-      where: { id: sessionId, tenantId },
+      where: { id: sessionId, tenantId, organization: { deletedAt: null }, branch: { deletedAt: null } },
       include: {
         batch: { select: { id: true, name: true } },
         attachedSequenceVersion: {
           select: {
             id: true,
+            tenantId: true,
             status: true,
             versionNumber: true,
             totalEstimatedDurationSecs: true,
@@ -813,6 +840,7 @@ export class StudentPortalService {
             accumulatedMs: true,
             resumedAt: true,
             timelineSnapshot: true,
+            sequenceVersionId: true,
             updatedAt: true,
           },
         },
@@ -830,6 +858,7 @@ export class StudentPortalService {
       where: {
         tenantId,
         batchId: session.batchId,
+        branchId: session.branchId,
         studentId,
         status: 'ACTIVE',
       },
@@ -847,6 +876,10 @@ export class StudentPortalService {
     return session;
   }
 
+  private studentAccess(session: { studentAccessConfig?: unknown }) {
+    return effectiveStudentAccessConfig(session.studentAccessConfig);
+  }
+
   /**
    * Issue 4: Read-only published Sequence viewer for actively enrolled students.
    * Strictly excludes unpublished/deleted sequences and never exposes edit or teacher controls.
@@ -859,7 +892,8 @@ export class StudentPortalService {
       sessionId
     );
     const seqVer = session.attachedSequenceVersion;
-    if (!seqVer || seqVer.status !== 'PUBLISHED' || seqVer.sequence.deletedAt) {
+    if (!this.studentAccess(session).viewSequence) throw new NotFoundException('Sequence viewing is unavailable for this class.');
+    if (session.status === 'CANCELLED' || !seqVer || seqVer.tenantId !== portal.tenantId || seqVer.status !== 'PUBLISHED' || seqVer.sequence.deletedAt) {
       throw new NotFoundException('No published practice sequence is available for this class.');
     }
 
@@ -891,9 +925,8 @@ export class StudentPortalService {
       totalDurationMs: Number(snap.totalDurationMs ?? seqVer.totalEstimatedDurationSecs * 1000),
       items,
       hasLivePresentation: Boolean(
-        session.conductorV2Session &&
-          session.status !== 'CANCELLED' &&
-          session.conductorV2Session.status !== 'COMPLETED'
+        this.studentAccess(session).livePresentation && session.conductorV2Session &&
+          ["RUNNING", "PAUSED"].includes(session.conductorV2Session.status)
       ),
     };
   }
@@ -910,7 +943,9 @@ export class StudentPortalService {
       sessionId
     );
     const seqVer = session.attachedSequenceVersion;
+    if (!this.studentAccess(session).livePresentation) throw new NotFoundException('Live presentation is unavailable for this class.');
     const conductor = session.conductorV2Session;
+    if (!seqVer || seqVer.tenantId !== portal.tenantId || seqVer.status !== "PUBLISHED" || seqVer.sequence.deletedAt || (conductor && conductor.sequenceVersionId !== seqVer.id)) throw new NotFoundException("Published presentation unavailable.");
 
     if (!conductor || session.status === 'CANCELLED') {
       return {
@@ -960,10 +995,11 @@ export class StudentPortalService {
 
     const active =
       session.status !== 'COMPLETED' &&
-      conductor.status !== 'COMPLETED';
+      ['RUNNING', 'PAUSED'].includes(conductor.status);
 
     return {
       active,
+      display: active ? await new ConductorV2Service(this.audit).get(portal.tenantId, conductor.id) : null,
       readOnly: true as const,
       sessionId: session.id,
       sessionStatus: session.status,
@@ -1067,6 +1103,37 @@ export class StudentPortalService {
   // Phase 5E: Student Portal Activation & PIN Reset Management
   // ---------------------------------------------------------------------------
 
+  async setOwnerStudentPassword(tenantId: string, studentId: string, actorUserId: string, input: OwnerStudentPasswordInput): Promise<OwnerStudentPasswordResult> {
+    const validated = OwnerStudentPasswordSchema.parse(input);
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, tenantId, deletedAt: null, organization: { deletedAt: null } },
+      select: { id: true, homeBranchId: true, email: true, mobilePhone: true, status: true, portalPinHash: true, academyUserId: true, courseApplications: { select: { id: true }, take: 1 } },
+    });
+    if (!student) throw new NotFoundException("Student not found in this organization");
+    if (student.academyUserId || student.courseApplications.length) throw new BadRequestException("This student uses their Academy account credentials.");
+    if (["INACTIVE", "SUSPENDED"].includes(student.status)) throw new BadRequestException("Student account is inactive.");
+    const loginId = student.email?.trim() || student.mobilePhone.trim();
+    if (!loginId) throw new BadRequestException("A registered email or mobile number is required.");
+    let password = validated.mode === "generate" ? String(crypto.randomInt(0, 100_000_000)).padStart(8, "0") : validated.password;
+    if (student.portalPinHash) {
+      const previousHash = getStudentPasswordHash(student.portalPinHash);
+      while (await this.cryptoService.comparePassword(password, previousHash)) {
+        if (validated.mode === 'manual') throw new BadRequestException('Choose a different password.');
+        password = String(crypto.randomInt(0, 100_000_000)).padStart(8, '0');
+      }
+    }
+    const hash = OWNER_STUDENT_PASSWORD_PREFIX + await this.cryptoService.hashPassword(password);
+    const now = new Date();
+    await prisma.$transaction(async tx => {
+      const changed = await tx.student.updateMany({ where: { id: student.id, tenantId, deletedAt: null, status: { notIn: ["INACTIVE", "SUSPENDED"] }, portalPinHash: student.portalPinHash, academyUserId: null, courseApplications: { none: {} } }, data: { portalPinHash: hash } });
+      if (changed.count !== 1) throw new BadRequestException("Student account is no longer eligible.");
+      await tx.studentActivationToken.updateMany({ where: { tenantId, studentId, consumedAt: null, revokedAt: null }, data: { revokedAt: now } });
+      await tx.studentPortalSession.updateMany({ where: { tenantId, studentId, revokedAt: null }, data: { revokedAt: now } });
+    });
+    await this.audit.log({ tenantId, branchId: student.homeBranchId, userId: actorUserId, action: "STUDENT_OWNER_PASSWORD_SET", resourceType: "Student", resourceId: studentId, details: { mode: validated.mode } });
+    return { loginId, configured: true, ...(validated.mode === "generate" ? { generatedPassword: password } : {}) };
+  }
+
   async getLoginAccessSummary(
     tenantId: string,
     studentId: string
@@ -1080,6 +1147,8 @@ export class StudentPortalService {
         email: true,
         portalPinHash: true,
         academyUserId: true,
+        status: true,
+        courseApplications: { select: { id: true }, take: 1 },
       },
     });
     if (!student) {
@@ -1120,6 +1189,10 @@ export class StudentPortalService {
       status,
       hasPortalPin,
       hasAcademyAccount,
+      loginId: student.email?.trim() || student.mobilePhone,
+      passwordConfigured: hasPortalPin,
+      ownerPasswordManaged: isOwnerStudentPassword(student.portalPinHash),
+      canManagePassword: !hasAcademyAccount && !student.courseApplications.length && !["INACTIVE","SUSPENDED"].includes(student.status),
       pendingActivationExpiresAt: pendingToken ? pendingToken.expiresAt.toISOString() : null,
       pendingActivationPurpose: pendingToken
         ? (pendingToken.purpose as 'ACTIVATE' | 'PIN_RESET')
@@ -1143,8 +1216,8 @@ export class StudentPortalService {
         mobilePhone: true,
         email: true,
         status: true,
-        academyUserId: true,
         portalPinHash: true,
+        academyUserId: true,
         courseApplications: { select: { id: true }, take: 1 },
       },
     });
@@ -1156,6 +1229,7 @@ export class StudentPortalService {
         'Cannot activate login access for an inactive or suspended student.'
       );
     }
+    if (isOwnerStudentPassword(student.portalPinHash)) throw new BadRequestException("Use the Owner password reset action.");
     if (student.academyUserId || student.courseApplications.length > 0) {
       throw new BadRequestException(
         'This student uses an Academy account to sign in. Password resets are managed through Academy sign-in.'
@@ -1291,25 +1365,16 @@ export class StudentPortalService {
 
     const pinHash = await this.cryptoService.hashPassword(pinOrPassword.trim());
 
-    // Atomic single-use consume prevents replay attacks
-    const consumed = await prisma.studentActivationToken.updateMany({
-      where: {
-        id: record.id,
-        consumedAt: null,
-        revokedAt: null,
-        expiresAt: { gt: now },
-      },
-      data: { consumedAt: now },
-    });
-    if (consumed.count !== 1) {
-      throw new UnauthorizedException('This activation link has already been used.');
-    }
-
     await prisma.$transaction(async (tx) => {
-      await tx.student.update({
-        where: { id: record.studentId },
-        data: { portalPinHash: pinHash },
+      await tx.$queryRaw`SELECT id FROM "Student" WHERE id = ${record.studentId} AND "tenantId" = ${record.tenantId} FOR UPDATE`;
+      const current = await tx.student.findUnique({ where: { id: record.studentId }, select: { portalPinHash: true } });
+      if (!current || isOwnerStudentPassword(current.portalPinHash)) throw new UnauthorizedException('Use your studio password.');
+      const consumed = await tx.studentActivationToken.updateMany({
+        where: { id: record.id, consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
       });
+      if (consumed.count !== 1) throw new UnauthorizedException('This activation link has already been used.');
+      await tx.student.update({ where: { id: record.studentId }, data: { portalPinHash: pinHash } });
       // Invalidate any other pending activation tokens for this student
       await tx.studentActivationToken.updateMany({
         where: {
@@ -1416,6 +1481,7 @@ export class StudentPortalService {
     if (student.academyUserId) {
       throw new UnauthorizedException('Sign in with your Academy account credentials.');
     }
+    if (isOwnerStudentPassword(student.portalPinHash)) throw new UnauthorizedException("Use the main sign-in page for your studio password.");
     if (!student.portalPinHash) {
       throw new UnauthorizedException('Invalid email or password');
     }
@@ -1463,6 +1529,7 @@ export class StudentPortalService {
         fullName: true,
         email: true,
         status: true,
+        portalPinHash: true,
         academyUserId: true,
         courseApplications: { select: { id: true }, take: 1 },
       },
@@ -1475,6 +1542,7 @@ export class StudentPortalService {
         'Cannot enable test login for an inactive or suspended student.'
       );
     }
+    if (isOwnerStudentPassword(student.portalPinHash)) throw new BadRequestException("Use the Owner password reset action.");
     if (student.academyUserId || student.courseApplications.length > 0) {
       throw new BadRequestException(
         'This student uses an Academy account to sign in.'
@@ -1493,13 +1561,11 @@ export class StudentPortalService {
     const now = new Date();
 
     await prisma.$transaction(async (tx) => {
-      await tx.student.update({
-        where: { id: student.id },
-        data: {
-          email: finalEmail,
-          portalPinHash: passwordHash,
-        },
+      const changed = await tx.student.updateMany({
+        where: { id: student.id, portalPinHash: student.portalPinHash },
+        data: { email: finalEmail, portalPinHash: passwordHash },
       });
+      if (!changed.count) throw new BadRequestException("Credentials changed. Use the Owner password reset action.");
       await tx.studentActivationToken.updateMany({
         where: { tenantId, studentId: student.id, consumedAt: null, revokedAt: null },
         data: { revokedAt: now },
