@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { StudentLoginAccessModal } from '../../../components/student-login-access-modal';
 import type {
   StudentDetails,
   StudentActivityDetails,
@@ -33,6 +34,7 @@ export default function StudentDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [showLoginAccessModal, setShowLoginAccessModal] = useState(false);
 
   // Billing & Payment state
   const [studentInvoices, setStudentInvoices] = useState<TaxInvoiceDetails[]>([]);
@@ -252,6 +254,13 @@ export default function StudentDetailPage() {
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8">
       {/* Breadcrumb & Navigation */}
+      {showLoginAccessModal && (
+        <StudentLoginAccessModal
+          studentId={student.id}
+          studentName={student.fullName}
+          onClose={() => setShowLoginAccessModal(false)}
+        />
+      )}
       <div className="mb-4">
         <Link href="/students" className="text-xs font-medium text-emerald-700 hover:underline">
           ← Back to Students Directory
@@ -287,7 +296,19 @@ export default function StudentDetailPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeRole === 'OWNER' && (
+              <Link href={`/students/${student.id}/dashboard`}>
+                <Button variant="primary" size="sm">
+                  Open Dashboard
+                </Button>
+              </Link>
+            )}
+            {activeRole === 'OWNER' && (
+              <Button variant="outline" size="sm" onClick={() => setShowLoginAccessModal(true)}>
+                Manage Login Access
+              </Button>
+            )}
             {!isEditingContact && (
               <Button variant="outline" size="sm" onClick={() => setIsEditingContact(true)}>
                 Edit Contact Details

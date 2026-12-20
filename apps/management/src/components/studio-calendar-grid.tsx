@@ -4,6 +4,7 @@ import React from 'react';
 import { Button, Badge } from '@yogaos/ui';
 import {
   Calendar as CalendarIcon,
+  Plus,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -106,6 +107,7 @@ interface StudioCalendarGridProps {
   onViewModeChange: (mode: CalendarViewMode) => void;
   onAnchorDateChange: (nextAnchor: Date) => void;
   onSelectSession: (session: SessionDetails) => void;
+  onAddClassForDate?: (dateKey: string) => void;
   headerRight?: React.ReactNode;
 }
 
@@ -123,6 +125,7 @@ export function StudioCalendarGrid({
   onViewModeChange,
   onAnchorDateChange,
   onSelectSession,
+  onAddClassForDate,
   headerRight,
 }: StudioCalendarGridProps) {
   const safeTz = timezone || 'Asia/Kolkata';
@@ -272,11 +275,24 @@ export function StudioCalendarGrid({
                       {day.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}
                     </div>
                   </div>
-                  {isToday && (
-                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
-                      Today
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {isToday && (
+                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                        Today
+                      </span>
+                    )}
+                    {onAddClassForDate && (
+                      <button
+                        type="button"
+                        onClick={() => onAddClassForDate(key)}
+                        title={`Add class on ${key}`}
+                        aria-label={`Add class on ${key}`}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-stone-200 bg-white text-stone-600 transition-colors hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-emerald-600 dark:hover:text-emerald-300"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-1 flex-col gap-2 p-2">
@@ -423,7 +439,7 @@ export function StudioCalendarGrid({
                       : 'bg-white dark:bg-stone-900'
                   }`}
                 >
-                  <div className="mb-1.5 flex items-center justify-between">
+                  <div className="mb-1.5 flex items-center justify-between gap-1">
                     <span
                       className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-semibold ${
                         isToday
@@ -435,9 +451,22 @@ export function StudioCalendarGrid({
                     >
                       {day.getUTCDate()}
                     </span>
-                    <span className="text-[10px] font-medium uppercase text-stone-400 md:hidden">
-                      {day.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-[10px] font-medium uppercase text-stone-400 md:hidden">
+                        {day.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })}
+                      </span>
+                      {onAddClassForDate && (
+                        <button
+                          type="button"
+                          onClick={() => onAddClassForDate(key)}
+                          title={`Add class on ${key}`}
+                          aria-label={`Add class on ${key}`}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded border border-stone-200 bg-white text-stone-500 transition-colors hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400 dark:hover:border-emerald-600 dark:hover:text-emerald-300"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="space-y-1">

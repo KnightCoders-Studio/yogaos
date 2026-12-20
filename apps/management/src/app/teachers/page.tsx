@@ -462,13 +462,23 @@ export default function TeachersDirectoryPage() {
                       </Button>
                       <Button
                         size="sm"
-                        variant="primary"
+                        variant="outline"
                         className="flex-1"
                         disabled={batches.length === 0}
                         onClick={() => openAssignBatch(t)}
                       >
                         Assign to Batch
                       </Button>
+                      {activeRole === 'OWNER' && (
+                        <Link
+                          href={`/instructor?instructorId=${encodeURIComponent(t.id)}`}
+                          className="w-full"
+                        >
+                          <Button size="sm" variant="primary" className="w-full">
+                            Open Dashboard
+                          </Button>
+                        </Link>
+                      )}
                     </div>
                   )}
                 </CardContent>

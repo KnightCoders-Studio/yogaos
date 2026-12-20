@@ -144,6 +144,62 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     return this.issueAccess(booking.session, 'student-' + booking.id, booking.student.fullName, false);
   }
 
+  /**
+   * V2 Enrollment-Based Student LiveKit Access (no Booking or joinToken required).
+   * Issues a participant-only token (camera/mic only; no screen share, no data publish).
+   * Never auto-creates attendance records.
+   */
+  async issueEnrolledStudentAccess(
+    tenantId: string,
+    studentId: string,
+    studentName: string,
+    sessionId: string
+  ) {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: {
+        id: sessionId,
+        tenantId,
+        organization: { deletedAt: null },
+        branch: { deletedAt: null },
+      },
+    });
+    if (!session) {
+      throw new NotFoundException('Class session not found');
+    }
+    if (session.deliveryMode === 'OFFLINE') {
+      throw new BadRequestException('This is an offline studio class');
+    }
+    if (session.status === 'CANCELLED' || session.status === 'COMPLETED') {
+      throw new BadRequestException('Online class access is not available for cancelled or completed classes');
+    }
+    if (!session.batchId) {
+      throw new ForbiddenException('This class is not linked to a batch enrollment');
+    }
+
+    const sessionDay = session.sessionDate.toISOString().slice(0, 10);
+    const activeEnrollments = await prisma.batchEnrollment.findMany({
+      where: {
+        tenantId,
+        branchId: session.branchId,
+        batchId: session.batchId,
+        studentId,
+        status: 'ACTIVE',
+      },
+      select: { id: true, startDate: true, endDate: true },
+    });
+
+    const eligible = activeEnrollments.some((enr) => {
+      if (enr.startDate && enr.startDate.toISOString().slice(0, 10) > sessionDay) return false;
+      if (enr.endDate && enr.endDate.toISOString().slice(0, 10) < sessionDay) return false;
+      return true;
+    });
+    if (!eligible) {
+      throw new ForbiddenException('You do not have an active batch enrollment covering this class date');
+    }
+
+    return this.issueAccess(session, 'enrolled-student-' + studentId, studentName, false);
+  }
+
   async issueStaffAccess(tenantId: string, sessionId: string, userId: string, branchScope: BranchScopeContext) {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionId, tenantId, organization: { deletedAt: null } },

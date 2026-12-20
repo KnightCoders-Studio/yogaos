@@ -11,7 +11,9 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
+import { prisma } from '@yogaos/database';
 import { FastifyRequest } from 'fastify';
 import {
   CreateStudentRequest,
@@ -25,15 +27,19 @@ import {
   StudentConsentInputSchema,
   CreateStudentNoteRequest,
   CreateStudentNoteSchema,
+  ProvisionLocalTestStudentLoginSchema,
 } from '@yogaos/contracts';
 import { Permissions } from '@yogaos/permissions';
 import { StudentsService } from './students.service.js';
+import { StudentPortalService } from './student-portal.service.js';
+import { AuditService } from '../../common/services/audit.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import {
   RequirePermission,
   RequireAnyPermission,
+  RequireRoles,
 } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
@@ -41,7 +47,143 @@ import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js'
 @Controller('students')
 @UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class StudentsController {
-  constructor(private readonly studentsService: StudentsService) {}
+  constructor(
+    private readonly studentsService: StudentsService,
+    private readonly studentPortalService: StudentPortalService,
+    private readonly audit: AuditService
+  ) {}
+
+  @Get(':id/dashboard')
+  @RequireRoles('OWNER')
+  async getDelegatedDashboard(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const target = await prisma.student.findFirst({
+      where: { id, tenantId: user.activeTenantId, deletedAt: null },
+      select: { id: true, homeBranchId: true },
+    });
+    if (!target) {
+      throw new NotFoundException('Student not found in this organization');
+    }
+    const dashboard = await this.studentPortalService.getV2DashboardForStudent(
+      user.activeTenantId,
+      target.id
+    );
+    await this.audit.log({
+      tenantId: user.activeTenantId,
+      branchId: target.homeBranchId,
+      userId: user.id,
+      action: 'DELEGATED_STUDENT_DASHBOARD_VIEWED',
+      resourceType: 'Student',
+      resourceId: target.id,
+      details: {
+        delegated: true,
+        actorUserId: user.id,
+        targetStudentId: target.id,
+        result: 'SUCCESS',
+      },
+    });
+    return {
+      success: true,
+      data: dashboard,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get(':id/login-access')
+  @RequireRoles('OWNER')
+  async getLoginAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const data = await this.studentPortalService.getLoginAccessSummary(
+      user.activeTenantId,
+      id
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post(':id/activation/start')
+  @RequireRoles('OWNER')
+  @HttpCode(HttpStatus.OK)
+  async startActivation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const data = await this.studentPortalService.initiateStudentActivationOrReset(
+      user.activeTenantId,
+      id,
+      user.id,
+      'ACTIVATE'
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post(':id/pin-reset/initiate')
+  @RequireRoles('OWNER')
+  @HttpCode(HttpStatus.OK)
+  async initiatePinReset(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const data = await this.studentPortalService.initiateStudentActivationOrReset(
+      user.activeTenantId,
+      id,
+      user.id,
+      'PIN_RESET'
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post(':id/local-test-login')
+  @RequireRoles('OWNER')
+  @HttpCode(HttpStatus.OK)
+  async provisionLocalTestLogin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: any
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = ProvisionLocalTestStudentLoginSchema.parse(body ?? {});
+    const data = await this.studentPortalService.provisionLocalTestStudentLogin(
+      user.activeTenantId,
+      id,
+      user.id,
+      validated.email
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
 
   @Get()
   @RequireAnyPermission(

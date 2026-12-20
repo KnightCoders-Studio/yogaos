@@ -1,0 +1,616 @@
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as crypto from 'crypto';
+import { prisma } from '@yogaos/database';
+import type {
+  AuthAppOrigin,
+  ExchangeHandoffRequest,
+  MembershipSummary,
+  UnifiedAuthenticatedResult,
+  UnifiedLoginRequest,
+  UnifiedLoginResponse,
+  UnifiedLoginSelectRequest,
+  UnifiedWorkspaceChoice,
+  UserProfile,
+} from '@yogaos/contracts';
+import { resolveEffectivePermissions, type UserRoleType } from '@yogaos/permissions';
+import { CryptoService } from '../../common/services/crypto.service.js';
+import { AuditService } from '../../common/services/audit.service.js';
+import { LoginHardeningService } from './login-hardening.service.js';
+import { EphemeralAuthStoreService } from './ephemeral-auth-store.service.js';
+
+const DUMMY_BCRYPT_HASH =
+  '$2a$12$LJ3m4ys3Lk0TSwH0J.v4G.7xJ7gT1N0qJ7xJ7gT1N0qJ7xJ7gT1N0';
+
+const SELECTION_TTL_SECONDS = 120;
+const HANDOFF_TTL_SECONDS = 60;
+
+type InternalVerifiedChoice = UnifiedWorkspaceChoice &
+  (
+    | {
+        kind: 'MANAGEMENT_MEMBER';
+        userId: string;
+        membershipId: string;
+        tenantId: string;
+      }
+    | {
+        kind: 'ACADEMY_USER';
+        userId: string;
+        academyJourney: 'student' | 'training' | 'careers';
+      }
+    | {
+        kind: 'MANAGEMENT_STUDENT';
+        studentId: string;
+        tenantId: string;
+      }
+  );
+
+interface StoredSelectionPayload {
+  choices: InternalVerifiedChoice[];
+  ip?: string;
+  userAgent?: string;
+}
+
+interface StoredHandoffPayload {
+  destinationApp: AuthAppOrigin;
+  result: Omit<UnifiedAuthenticatedResult, 'requiresHandoff' | 'handoffCode'>;
+}
+
+export function staffHomeForRole(role: string): string {
+  if (role === 'INSTRUCTOR' || role === 'THERAPIST') return '/instructor';
+  if (role === 'ACCOUNTANT') return '/billing/invoices';
+  return '/dashboard';
+}
+
+function isSafeRelativePath(path: string): boolean {
+  return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\');
+}
+
+@Injectable()
+export class UnifiedAuthService {
+  constructor(
+    private readonly crypto: CryptoService,
+    private readonly audit: AuditService,
+    private readonly loginHardening: LoginHardeningService,
+    private readonly ephemeralStore: EphemeralAuthStoreService
+  ) {}
+
+  private mapUserProfile(user: any): UserProfile {
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      phone: user.phone ?? null,
+      avatarUrl: user.avatarUrl ?? null,
+      isEmailVerified: Boolean(user.isEmailVerified),
+      isPhoneVerified: Boolean(user.isPhoneVerified),
+      isSuperAdmin: Boolean(user.isSuperAdmin),
+      canCreateStudio: Boolean(user.canCreateStudio),
+      academyJourney: user.academyJourney ?? null,
+    };
+  }
+
+  private mapMembership(m: any): MembershipSummary {
+    return {
+      id: m.id,
+      tenantId: m.tenantId,
+      organizationName: m.organization.name,
+      organizationSlug: m.organization.slug,
+      role: m.role,
+      customRoleId: m.customRoleId ?? null,
+      customRoleName: m.customRole?.name ?? null,
+      effectivePermissions: resolveEffectivePermissions({
+        role: m.role as UserRoleType,
+        customRolePermissions: m.customRole?.permissions ?? null,
+      }),
+      allBranches: m.allBranches ?? true,
+      allowedBranchIds: m.branchAccesses?.map((b: any) => b.branchId) ?? [],
+      status: m.status,
+    };
+  }
+
+  private toPublicChoice(c: InternalVerifiedChoice): UnifiedWorkspaceChoice {
+    return {
+      choiceId: c.choiceId,
+      app: c.app,
+      workspaceType: c.workspaceType,
+      role: c.role,
+      organizationName: c.organizationName,
+      organizationSlug: c.organizationSlug,
+      targetPath: c.targetPath,
+      label: c.label,
+    };
+  }
+
+  async unifiedLogin(
+    data: UnifiedLoginRequest,
+    meta: { ip?: string; userAgent?: string } = {}
+  ): Promise<UnifiedLoginResponse> {
+    const normalizedEmail = data.email.trim().toLowerCase();
+    const clientIp = meta.ip || 'unknown';
+
+    if (await this.loginHardening.checkAcctIpBlocked(normalizedEmail, clientIp)) {
+      await this.audit.log({
+        action: 'AUTH_UNIFIED_LOGIN_RATE_LIMITED',
+        resourceType: 'User',
+        ipAddress: clientIp,
+        userAgent: meta.userAgent,
+      });
+      throw new HttpException(
+        'Too many failed sign-in attempts from this location. Please try again later.',
+        HttpStatus.TOO_MANY_REQUESTS
+      );
+    }
+
+    // Load candidate User AND candidate Management Students independently.
+    // SECURITY: An email match NEVER establishes identity equivalence —
+    // the password is verified independently against EVERY candidate hash.
+    const [user, studentCandidates] = await Promise.all([
+      prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        include: {
+          credentials: { where: { type: 'PASSWORD' } },
+          memberships: {
+            where: { status: 'ACTIVE', organization: { deletedAt: null } },
+            include: {
+              organization: true,
+              customRole: true,
+              branchAccesses: { select: { branchId: true } },
+            },
+          },
+        },
+      }),
+      prisma.student.findMany({
+        where: {
+          deletedAt: null,
+          status: { notIn: ['INACTIVE', 'SUSPENDED'] },
+          academyUserId: null,
+          portalPinHash: { not: null },
+          email: { equals: normalizedEmail, mode: 'insensitive' },
+          organization: { deletedAt: null },
+        },
+        include: {
+          organization: { select: { id: true, name: true, slug: true, timezone: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    let checkedAnyCredential = false;
+    const verifiedChoices: InternalVerifiedChoice[] = [];
+
+    // 1. Independently verify User + UserCredential
+    if (user && !user.deletedAt && user.credentials.length > 0) {
+      checkedAnyCredential = true;
+      const userPasswordOk = await this.crypto.comparePassword(
+        data.password,
+        user.credentials[0].secretHash
+      );
+      if (userPasswordOk) {
+        for (const m of user.memberships) {
+          const targetPath = staffHomeForRole(m.role);
+          verifiedChoices.push({
+            choiceId: `mgmt:${m.id}`,
+            kind: 'MANAGEMENT_MEMBER',
+            userId: user.id,
+            membershipId: m.id,
+            tenantId: m.tenantId,
+            app: 'MANAGEMENT',
+            workspaceType: 'STAFF',
+            role: m.role,
+            organizationName: m.organization.name,
+            organizationSlug: m.organization.slug,
+            targetPath,
+            label: `${m.organization.name} · ${m.role}`,
+          });
+        }
+
+        if (
+          user.academyJourney === 'student' ||
+          user.academyJourney === 'training' ||
+          user.academyJourney === 'careers'
+        ) {
+          // SECURITY: Never infer Student or Academy workspace access from a stale
+          // `user.academyJourney` label on a staff account! Only include an Academy
+          // choice when the user has genuine Academy records (linked Student,
+          // CourseApplication, or TeacherApplication) OR has zero staff memberships
+          // (pure Academy registrant with no staff role).
+          const [linkedStudentCount, courseAppCount, teacherAppCount] =
+            await Promise.all([
+              user.academyJourney === 'student' || user.academyJourney === 'training'
+                ? prisma.student.count({
+                    where: {
+                      academyUserId: user.id,
+                      deletedAt: null,
+                      status: { notIn: ['INACTIVE', 'SUSPENDED'] },
+                      organization: { deletedAt: null },
+                    },
+                  })
+                : Promise.resolve(0),
+              user.academyJourney === 'student' || user.academyJourney === 'training'
+                ? prisma.courseApplication.count({
+                    where: { userId: user.id },
+                  })
+                : Promise.resolve(0),
+              user.academyJourney === 'careers'
+                ? prisma.teacherApplication.count({
+                    where: { userId: user.id },
+                  })
+                : Promise.resolve(0),
+            ]);
+
+          const hasRealAcademyRecord =
+            user.academyJourney === 'careers'
+              ? teacherAppCount > 0
+              : linkedStudentCount > 0 || courseAppCount > 0;
+
+          const isPureAcademyAccount = user.memberships.length === 0;
+
+          if (hasRealAcademyRecord || isPureAcademyAccount) {
+            const journeyLabel =
+              user.academyJourney === 'training'
+                ? 'YTTC Training'
+                : user.academyJourney === 'careers'
+                ? 'Teacher Careers'
+                : 'Student';
+            verifiedChoices.push({
+              choiceId: `acad:${user.id}:${user.academyJourney}`,
+              kind: 'ACADEMY_USER',
+              userId: user.id,
+              academyJourney: user.academyJourney,
+              app: 'ACADEMY',
+              workspaceType: 'ACADEMY',
+              role: user.academyJourney.toUpperCase(),
+              organizationName: 'YogaOS Academy',
+              organizationSlug: 'academy',
+              targetPath: `/${user.academyJourney}`,
+              label: `YogaOS Academy · ${journeyLabel}`,
+            });
+          }
+        }
+      }
+    }
+
+    // 2. Independently verify each Management-created Student with portalPinHash
+    for (const s of studentCandidates) {
+      if (!s.portalPinHash) continue;
+      checkedAnyCredential = true;
+      const studentOk = await this.crypto.comparePassword(data.password, s.portalPinHash);
+      if (studentOk) {
+        verifiedChoices.push({
+          choiceId: `stu:${s.id}`,
+          kind: 'MANAGEMENT_STUDENT',
+          studentId: s.id,
+          tenantId: s.tenantId,
+          app: 'ACADEMY',
+          workspaceType: 'STUDENT',
+          role: 'STUDENT',
+          organizationName: s.organization.name,
+          organizationSlug: s.organization.slug,
+          targetPath: '/student',
+          label: `${s.organization.name} · Student`,
+        });
+      }
+    }
+
+    if (!checkedAnyCredential) {
+      await this.crypto.comparePassword(data.password, DUMMY_BCRYPT_HASH);
+    }
+
+    if (verifiedChoices.length === 0) {
+      await this.loginHardening.recordFailedAttempt(normalizedEmail, clientIp);
+      await this.audit.log({
+        action: 'AUTH_UNIFIED_LOGIN_FAILED',
+        resourceType: 'User',
+        ipAddress: clientIp,
+        userAgent: meta.userAgent,
+      });
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    await this.loginHardening.clearAcctIpFailures(normalizedEmail, clientIp);
+
+    if (verifiedChoices.length === 1) {
+      return this.issueForChoice(verifiedChoices[0], data.currentApp, meta);
+    }
+
+    const selectionToken = `sel_${crypto.randomBytes(32).toString('hex')}`;
+    const payload: StoredSelectionPayload = {
+      choices: verifiedChoices,
+      ip: clientIp,
+      userAgent: meta.userAgent,
+    };
+    await this.ephemeralStore.set('sel', selectionToken, payload, SELECTION_TTL_SECONDS);
+
+    return {
+      status: 'SELECTION_REQUIRED',
+      selectionToken,
+      expiresInSeconds: SELECTION_TTL_SECONDS,
+      choices: verifiedChoices.map((c) => this.toPublicChoice(c)),
+    };
+  }
+
+  async selectWorkspace(
+    data: UnifiedLoginSelectRequest,
+    meta: { ip?: string; userAgent?: string } = {}
+  ): Promise<UnifiedAuthenticatedResult> {
+    const stored = await this.ephemeralStore.consume<StoredSelectionPayload>(
+      'sel',
+      data.selectionToken
+    );
+    if (!stored) {
+      throw new UnauthorizedException(
+        'Workspace selection session expired or already used. Please sign in again.'
+      );
+    }
+
+    const chosen = stored.choices.find((c) => c.choiceId === data.choiceId);
+    if (!chosen) {
+      throw new UnauthorizedException('Selected workspace is not authorized for this sign-in.');
+    }
+
+    return this.issueForChoice(chosen, data.currentApp, meta);
+  }
+
+  async exchangeHandoff(
+    data: ExchangeHandoffRequest
+  ): Promise<UnifiedAuthenticatedResult> {
+    const stored = await this.ephemeralStore.consume<StoredHandoffPayload>(
+      'ho',
+      data.handoffCode
+    );
+    if (!stored) {
+      throw new UnauthorizedException('Sign-in handoff expired or already used.');
+    }
+
+    if (stored.destinationApp !== data.expectedApp) {
+      throw new UnauthorizedException('Sign-in handoff is not valid for this application.');
+    }
+
+    if (!isSafeRelativePath(stored.result.targetPath)) {
+      throw new BadRequestException('Invalid destination path.');
+    }
+
+    return {
+      ...stored.result,
+      requiresHandoff: false,
+    };
+  }
+
+  private async issueForChoice(
+    choice: InternalVerifiedChoice,
+    currentApp: AuthAppOrigin | undefined,
+    meta: { ip?: string; userAgent?: string }
+  ): Promise<UnifiedAuthenticatedResult> {
+    const clientIp = meta.ip === 'unknown' ? null : meta.ip || null;
+    if (!isSafeRelativePath(choice.targetPath)) {
+      throw new BadRequestException('Invalid redirect target.');
+    }
+
+    let baseResult: Omit<UnifiedAuthenticatedResult, 'requiresHandoff' | 'handoffCode'>;
+
+    if (choice.kind === 'MANAGEMENT_MEMBER') {
+      const user = await prisma.user.findUnique({
+        where: { id: choice.userId },
+        include: {
+          memberships: {
+            where: { status: 'ACTIVE', organization: { deletedAt: null } },
+            include: {
+              organization: true,
+              customRole: true,
+              branchAccesses: { select: { branchId: true } },
+            },
+          },
+        },
+      });
+      if (!user || user.deletedAt) {
+        throw new UnauthorizedException('Account is unavailable.');
+      }
+      const selectedMembership = user.memberships.find(
+        (m) => m.id === choice.membershipId && m.tenantId === choice.tenantId
+      );
+      if (!selectedMembership) {
+        throw new UnauthorizedException('Selected studio membership is no longer active.');
+      }
+
+      const rawToken = this.crypto.generateRandomToken();
+      await prisma.session.create({
+        data: {
+          userId: user.id,
+          portal: 'MANAGEMENT',
+          tokenHash: this.crypto.hashToken(rawToken),
+          activeTenantId: selectedMembership.tenantId,
+          userAgent: meta.userAgent || null,
+          ipAddress: clientIp,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      await this.audit.log({
+        userId: user.id,
+        tenantId: selectedMembership.tenantId,
+        action: 'AUTH_UNIFIED_LOGIN_SUCCESS',
+        resourceType: 'Session',
+        ipAddress: clientIp,
+        userAgent: meta.userAgent,
+        details: { app: 'MANAGEMENT', role: selectedMembership.role, result: 'SUCCESS' },
+      });
+
+      baseResult = {
+        status: 'AUTHENTICATED',
+        app: 'MANAGEMENT',
+        portal: 'MANAGEMENT',
+        role: selectedMembership.role,
+        activeTenantId: selectedMembership.tenantId,
+        targetPath: staffHomeForRole(selectedMembership.role),
+        token: rawToken,
+        user: this.mapUserProfile(user),
+        memberships: user.memberships.map((m) => this.mapMembership(m)),
+      };
+    } else if (choice.kind === 'ACADEMY_USER') {
+      const user = await prisma.user.findUnique({
+        where: { id: choice.userId },
+        include: {
+          memberships: {
+            where: { status: 'ACTIVE', organization: { deletedAt: null } },
+            select: { id: true },
+          },
+        },
+      });
+      if (!user || user.deletedAt || user.academyJourney !== choice.academyJourney) {
+        throw new UnauthorizedException('Academy account is unavailable.');
+      }
+      // Re-validate Academy authorization at session-issuance time so stale/forged
+      // Redis choices can never grant a staff-only user an Academy Student session.
+      if (user.memberships.length > 0) {
+        const [linkedStudentCount, courseAppCount, teacherAppCount] = await Promise.all([
+          choice.academyJourney === 'careers'
+            ? Promise.resolve(0)
+            : prisma.student.count({
+                where: {
+                  academyUserId: user.id,
+                  deletedAt: null,
+                  status: { notIn: ['INACTIVE', 'SUSPENDED'] },
+                  organization: { deletedAt: null },
+                },
+              }),
+          choice.academyJourney === 'careers'
+            ? Promise.resolve(0)
+            : prisma.courseApplication.count({ where: { userId: user.id } }),
+          choice.academyJourney === 'careers'
+            ? prisma.teacherApplication.count({ where: { userId: user.id } })
+            : Promise.resolve(0),
+        ]);
+        const authorized =
+          choice.academyJourney === 'careers'
+            ? teacherAppCount > 0
+            : linkedStudentCount > 0 || courseAppCount > 0;
+        if (!authorized) {
+          throw new UnauthorizedException(
+            'Selected Academy workspace is not authorized for this account.'
+          );
+        }
+      }
+
+      const rawToken = this.crypto.generateRandomToken();
+      await prisma.session.create({
+        data: {
+          userId: user.id,
+          portal: 'ACADEMY',
+          tokenHash: this.crypto.hashToken(rawToken),
+          activeTenantId: null,
+          userAgent: meta.userAgent || null,
+          ipAddress: clientIp,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      await this.audit.log({
+        userId: user.id,
+        action: 'AUTH_UNIFIED_LOGIN_SUCCESS',
+        resourceType: 'Session',
+        ipAddress: clientIp,
+        userAgent: meta.userAgent,
+        details: { app: 'ACADEMY', academyJourney: choice.academyJourney, result: 'SUCCESS' },
+      });
+
+      baseResult = {
+        status: 'AUTHENTICATED',
+        app: 'ACADEMY',
+        portal: 'ACADEMY',
+        role: choice.academyJourney.toUpperCase(),
+        academyJourney: choice.academyJourney,
+        activeTenantId: null,
+        targetPath: `/${choice.academyJourney}`,
+        token: rawToken,
+        user: this.mapUserProfile(user),
+        memberships: [],
+      };
+    } else {
+      const student = await prisma.student.findFirst({
+        where: {
+          id: choice.studentId,
+          tenantId: choice.tenantId,
+          deletedAt: null,
+          status: { notIn: ['INACTIVE', 'SUSPENDED'] },
+        },
+        include: {
+          organization: { select: { id: true, name: true, slug: true, timezone: true, deletedAt: true } },
+        },
+      });
+      if (!student || student.organization.deletedAt) {
+        throw new UnauthorizedException('Student account is unavailable.');
+      }
+
+      const rawToken = `st_${crypto.randomBytes(32).toString('hex')}`;
+      await prisma.studentPortalSession.create({
+        data: {
+          studentId: student.id,
+          tenantId: student.tenantId,
+          tokenHash: this.crypto.hashToken(rawToken),
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      await this.audit.log({
+        tenantId: student.tenantId,
+        branchId: student.homeBranchId,
+        action: 'AUTH_UNIFIED_STUDENT_LOGIN_SUCCESS',
+        resourceType: 'Student',
+        resourceId: student.id,
+        ipAddress: clientIp,
+        userAgent: meta.userAgent,
+        details: { app: 'ACADEMY', portal: 'STUDENT_PORTAL', result: 'SUCCESS' },
+      });
+
+      baseResult = {
+        status: 'AUTHENTICATED',
+        app: 'ACADEMY',
+        portal: 'STUDENT_PORTAL',
+        role: 'STUDENT',
+        academyJourney: 'student',
+        activeTenantId: student.tenantId,
+        targetPath: '/student',
+        token: rawToken,
+        student: {
+          id: student.id,
+          fullName: student.fullName,
+          mobilePhone: student.mobilePhone,
+          email: student.email,
+        },
+        studio: {
+          id: student.organization.id,
+          name: student.organization.name,
+          slug: student.organization.slug,
+          timezone: student.organization.timezone,
+        },
+      };
+    }
+
+    const needsHandoff = Boolean(currentApp && currentApp !== baseResult.app);
+    if (!needsHandoff) {
+      return { ...baseResult, requiresHandoff: false };
+    }
+
+    // Never expose raw session tokens in cross-origin URLs — mint single-use 60s Redis handoff code
+    const handoffCode = `ho_${crypto.randomBytes(32).toString('hex')}`;
+    await this.ephemeralStore.set(
+      'ho',
+      handoffCode,
+      { destinationApp: baseResult.app, result: baseResult } satisfies StoredHandoffPayload,
+      HANDOFF_TTL_SECONDS
+    );
+
+    const { token: _omitted, ...safeCrossOriginResult } = baseResult;
+    return {
+      ...safeCrossOriginResult,
+      requiresHandoff: true,
+      handoffCode,
+    };
+  }
+}

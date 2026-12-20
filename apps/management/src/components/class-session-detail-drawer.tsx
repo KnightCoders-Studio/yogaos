@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import { Button, Badge } from '@yogaos/ui';
 import {
@@ -17,8 +18,15 @@ import {
   Repeat,
   CheckCircle2,
   ClipboardCheck,
+  Play,
+  Loader2,
+  Video,
 } from 'lucide-react';
 import { SessionAttendancePanel } from './session-attendance-panel';
+import {
+  extractConductorSessionId,
+  getTeacherSessionActionFlags,
+} from '../lib/teacher-session-actions';
 import { studioInstant, studioLocalDate, studioLocalTime } from '@yogaos/contracts';
 import type {
   BatchDetails,
@@ -64,6 +72,7 @@ export function ClassSessionDetailDrawer({
   onScheduleMakeup,
 }: ClassSessionDetailDrawerProps) {
   const client = getApiClient();
+  const router = useRouter();
 
   const [sequenceOptions, setSequenceOptions] = useState<PublishedSequenceOption[]>([]);
   const [sourceSlot, setSourceSlot] = useState<BatchWeeklySlotDetails | null>(null);
@@ -100,6 +109,8 @@ export function ClassSessionDetailDrawer({
   const [showAttendanceModal, setShowAttendanceModal] = useState(false);
 
   const [saving, setSaving] = useState(false);
+  const [updatingLifecycle, setUpdatingLifecycle] = useState(false);
+  const [launchingSequence, setLaunchingSequence] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const safeTz = timezone || 'Asia/Kolkata';
@@ -182,9 +193,50 @@ export function ClassSessionDetailDrawer({
   const isCompleted = session.status === 'COMPLETED';
   const canCancel = canManageSession && !isCancelled && !isCompleted;
   const canEdit = canManageSession && !isCancelled && !isCompleted;
+  const teacherFlags = getTeacherSessionActionFlags(session, canManageSession);
   const supportsRecurringScope = Boolean(
     canManageRecurring && session.batchId && session.sourceWeeklySlotId && sourceSlot && !session.isMakeup
   );
+
+  const handleQuickStatusChange = async (nextStatus: 'IN_PROGRESS' | 'COMPLETED') => {
+    if (updatingLifecycle) return;
+    setUpdatingLifecycle(true);
+    setError(null);
+    try {
+      await client.updateSession(session.id, { status: nextStatus });
+      await onUpdated(
+        nextStatus === 'IN_PROGRESS'
+          ? 'Class started and marked In Progress.'
+          : 'Class marked Completed.'
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Failed to update class status.');
+    } finally {
+      setUpdatingLifecycle(false);
+    }
+  };
+
+  const handleLaunchSequence = async () => {
+    if (launchingSequence) return;
+    if (!session.attachedSequenceVersionId) {
+      setError('No published Studio V3 sequence is attached to this class.');
+      return;
+    }
+    setLaunchingSequence(true);
+    setError(null);
+    try {
+      const res = await client.launchConductorV2ForClassSession(session.id);
+      const conductorId = extractConductorSessionId(res);
+      if (!conductorId) {
+        throw new Error('Sequence player session could not be resolved.');
+      }
+      onClose();
+      router.push(`/conductor-v2/${conductorId}`);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to launch sequence playback.');
+      setLaunchingSequence(false);
+    }
+  };
 
   const startFormatted = new Date(session.startTimestamp).toLocaleTimeString([], {
     timeZone: safeTz,
@@ -408,10 +460,87 @@ export function ClassSessionDetailDrawer({
 
           {/* Action Buttons Bar */}
           <div className="flex flex-wrap items-center gap-2">
+            {teacherFlags.canStart && !showEditForm && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={updatingLifecycle || launchingSequence}
+                onClick={() => void handleQuickStatusChange('IN_PROGRESS')}
+              >
+                {updatingLifecycle ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Play className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Start Class
+              </Button>
+            )}
+
+            {teacherFlags.canComplete && !showEditForm && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-emerald-600 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-300"
+                disabled={updatingLifecycle || launchingSequence}
+                onClick={() => void handleQuickStatusChange('COMPLETED')}
+              >
+                {updatingLifecycle ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Complete Class
+              </Button>
+            )}
+
+            {teacherFlags.canLaunchSequence && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={launchingSequence || updatingLifecycle}
+                onClick={() => void handleLaunchSequence()}
+              >
+                {launchingSequence ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <BookOpen className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Launch / Resume Sequence
+              </Button>
+            )}
+
             {canEdit && !showEditForm && (
-              <Button size="sm" onClick={() => setShowEditForm(true)}>
+              <Button size="sm" variant="outline" onClick={() => setShowEditForm(true)}>
                 Edit Class
               </Button>
+            )}
+
+            {!isCancelled && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowAttendanceModal(true)}
+              >
+                <ClipboardCheck className="mr-1.5 h-3.5 w-3.5" />
+                Attendance / Roster
+              </Button>
+            )}
+
+            {!isCancelled && (
+              <Link href={`/classes/sessions/${session.id}/attendance`}>
+                <Button size="sm" variant="outline">
+                  Open Class
+                </Button>
+              </Link>
+            )}
+
+            {teacherFlags.canJoinLive && (
+              <Link href={`/live/${session.id}`}>
+                <Button size="sm" variant="outline">
+                  <Video className="mr-1.5 h-3.5 w-3.5" />
+                  Live Classroom
+                </Button>
+              </Link>
             )}
 
             {canCancel && (
@@ -439,25 +568,6 @@ export function ClassSessionDetailDrawer({
                 <Plus className="mr-1.5 h-3.5 w-3.5" />
                 Schedule Makeup Class
               </Button>
-            )}
-
-            {!isCancelled && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowAttendanceModal(true)}
-              >
-                <ClipboardCheck className="mr-1.5 h-3.5 w-3.5" />
-                Attendance / Roster
-              </Button>
-            )}
-
-            {!isCancelled && session.deliveryMode !== 'OFFLINE' && (
-              <Link href={`/live/${session.id}`}>
-                <Button size="sm" variant="outline">
-                  Live Classroom
-                </Button>
-              </Link>
             )}
           </div>
 

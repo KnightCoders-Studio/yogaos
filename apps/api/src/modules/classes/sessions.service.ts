@@ -639,7 +639,14 @@ export class SessionsService {
 
   async getInstructorHub(tenantId: string, userId: string): Promise<InstructorHubResponse> {
     const now = new Date();
-    const [profile, upcoming, completed] = await Promise.all([
+    const org = await prisma.organization.findUnique({
+      where: { id: tenantId },
+      select: { timezone: true },
+    });
+    const timezone = org?.timezone || 'Asia/Kolkata';
+    const todayCal = studioCalendarDate(now, timezone).toISOString().slice(0, 10);
+
+    const [profile, upcoming, completed, defaultBatches] = await Promise.all([
       prisma.instructorProfile.findUnique({
         where: { tenantId_userId: { tenantId, userId } },
       }),
@@ -650,9 +657,13 @@ export class SessionsService {
           status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
           endTimestamp: { gte: now },
         },
-        include: SESSION_INCLUDE,
+        include: {
+          ...SESSION_INCLUDE,
+          batch: { select: { name: true, instructorId: true } },
+          conductorV2Session: { select: { id: true } },
+        },
         orderBy: { startTimestamp: 'asc' },
-        take: 25,
+        take: 50,
       }),
       prisma.classSessionInstance.findMany({
         where: {
@@ -660,11 +671,85 @@ export class SessionsService {
           instructorId: userId,
           status: 'COMPLETED',
         },
-        include: SESSION_INCLUDE,
+        include: {
+          ...SESSION_INCLUDE,
+          batch: { select: { name: true, instructorId: true } },
+          conductorV2Session: { select: { id: true } },
+        },
         orderBy: { startTimestamp: 'desc' },
         take: 50,
       }),
+      prisma.classBatch.findMany({
+        where: {
+          tenantId,
+          instructorId: userId,
+          deletedAt: null,
+          status: { in: ['DRAFT', 'PUBLISHED', 'ACTIVE', 'PAUSED'] },
+        },
+        include: {
+          branch: { select: { name: true } },
+          defaultSequenceVersion: { select: SEQUENCE_VERSION_SELECT },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
     ]);
+
+    const upcomingBatchIds = Array.from(
+      new Set(upcoming.map((s) => s.batchId).filter(Boolean) as string[])
+    );
+    const defaultBatchIdSet = new Set(defaultBatches.map((b) => b.id));
+    const missingBatchIds = upcomingBatchIds.filter((id) => !defaultBatchIdSet.has(id));
+    const extraBatches = missingBatchIds.length
+      ? await prisma.classBatch.findMany({
+          where: { id: { in: missingBatchIds }, tenantId, deletedAt: null },
+          include: {
+            branch: { select: { name: true } },
+            defaultSequenceVersion: { select: SEQUENCE_VERSION_SELECT },
+          },
+        })
+      : [];
+
+    const mapHubSession = (s: any) => {
+      const base = this.mapSession(s);
+      const isSubstitute = Boolean(s.batchId && s.batch?.instructorId !== userId);
+      const isActiveStatus = s.status === 'SCHEDULED' || s.status === 'IN_PROGRESS';
+      return {
+        ...base,
+        isSubstitute,
+        conductorV2SessionId: s.conductorV2Session?.id ?? null,
+        actions: {
+          canStart: s.status === 'SCHEDULED',
+          canComplete: s.status === 'IN_PROGRESS',
+          canLaunchSequence: isActiveStatus && Boolean(s.attachedSequenceVersionId),
+          canJoinLive: isActiveStatus && s.deliveryMode !== 'OFFLINE',
+          canTakeAttendance: s.status !== 'CANCELLED',
+        },
+      };
+    };
+
+    const mappedUpcoming = upcoming.map(mapHubSession);
+    const todaySessions = mappedUpcoming.filter(
+      (s) => studioCalendarDate(new Date(s.startTimestamp), timezone).toISOString().slice(0, 10) === todayCal
+    );
+
+    const allBatches = [...defaultBatches, ...extraBatches];
+    const myBatches = allBatches.map((b) => {
+      const batchUpcoming = mappedUpcoming.filter((s) => s.batchId === b.id);
+      return {
+        id: b.id,
+        name: b.name,
+        category: b.category,
+        customCategoryLabel: b.customCategoryLabel ?? null,
+        deliveryMode: b.deliveryMode,
+        status: b.status,
+        branchId: b.branchId,
+        branchName: b.branch?.name ?? '',
+        isDefaultTeacher: b.instructorId === userId,
+        hasSubstituteSessions: batchUpcoming.some((s) => s.isSubstitute),
+        upcomingSessionCount: batchUpcoming.length,
+        defaultSequenceVersion: b.defaultSequenceVersion ?? null,
+      };
+    });
 
     const totalMinutes = completed.reduce((acc, s) => {
       const mins = Math.max(
@@ -687,12 +772,16 @@ export class SessionsService {
             isActive: profile.isActive,
           }
         : null,
-      upcomingSessions: upcoming.map((s) => this.mapSession(s)),
-      recentCompletedSessions: completed.slice(0, 10).map((s) => this.mapSession(s)),
+      myBatches,
+      todaySessions,
+      upcomingSessions: mappedUpcoming,
+      recentCompletedSessions: completed.slice(0, 10).map(mapHubSession),
       stats: {
         upcomingCount: upcoming.length,
         completedCount: completed.length,
         totalTeachingHours: Math.round((totalMinutes / 60) * 10) / 10,
+        todayCount: todaySessions.length,
+        batchCount: myBatches.length,
       },
     };
   }

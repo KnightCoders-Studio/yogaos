@@ -276,6 +276,7 @@ model Organization {
   conductorV2Events       ConductorV2Event[]
   conductorExecutionEvents ConductorExecutionEvent[]
   studentPortalSessions   StudentPortalSession[]
+  studentActivationTokens StudentActivationToken[]
   teacherPayouts          TeacherPayout[]
 
   @@index([slug])
@@ -514,6 +515,7 @@ model Student {
   refunds             RefundRecord[]
   billingReminders    BillingReminder[]
   portalSessions      StudentPortalSession[]
+  activationTokens    StudentActivationToken[]
 
   @@index([tenantId, mobilePhone])
   @@index([tenantId, email])
@@ -558,6 +560,28 @@ model StudentPortalSession {
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([studentId])
+  @@index([expiresAt])
+}
+
+model StudentActivationToken {
+  id             String    @id @default(uuid())
+  tenantId       String
+  studentId      String
+  initiatedById  String
+  purpose        String    @default("ACTIVATE")
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  revokedAt      DateTime?
+  failedAttempts Int       @default(0)
+  maxAttempts    Int       @default(5)
+  deliveryStatus String    @default("DELIVERY_NOT_CONFIGURED")
+  createdAt      DateTime  @default(now())
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, studentId])
   @@index([expiresAt])
 }
 
@@ -904,6 +928,7 @@ model ClassSessionInstance {
   sessionAttendances      SessionAttendance[]
   waitlistEntries         WaitlistEntry[]
   conductorSession        ConductorSession?
+  conductorV2Session      ConductorV2Session?    @relation("ClassSessionConductorV2")
 
   @@index([tenantId, sessionDate])
   @@index([tenantId, startTimestamp])
@@ -2103,6 +2128,7 @@ model ConductorExecutionEvent {
 model ConductorV2Session {
   id String @id @default(uuid())
   tenantId String
+  classSessionId String? @unique
   sequenceVersionId String
   instructorId String
   status String @default("READY")
@@ -2113,6 +2139,7 @@ model ConductorV2Session {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   organization Organization @relation(fields:[tenantId],references:[id],onDelete:Cascade)
+  classSession ClassSessionInstance? @relation("ClassSessionConductorV2",fields:[classSessionId],references:[id],onDelete:SetNull)
   sequenceVersion SequenceVersion @relation(fields:[sequenceVersionId],references:[id],onDelete:Restrict)
   instructor User @relation("ConductorV2Instructor",fields:[instructorId],references:[id],onDelete:Restrict)
   events ConductorV2Event[]

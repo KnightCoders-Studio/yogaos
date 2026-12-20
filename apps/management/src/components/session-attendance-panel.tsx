@@ -92,7 +92,12 @@ export function SessionAttendancePanel({
     item: SessionAttendanceRosterItem,
     status: SessionAttendanceStatusType
   ) => {
-    if (!roster || savingStudentId) return;
+    if (!roster || savingStudentId || bulkSaving) return;
+    // Idempotent guard: skip duplicate write if student already has this exact status
+    if (item.attendance?.status === status) {
+      setSuccessMsg(`${item.studentName} is already marked ${status}.`);
+      return;
+    }
     try {
       setSavingStudentId(item.studentId);
       setError(null);

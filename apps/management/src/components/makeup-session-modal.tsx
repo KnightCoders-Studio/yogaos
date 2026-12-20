@@ -22,6 +22,8 @@ interface MakeupSessionModalProps {
   timezone: string;
   fixedBatchId?: string;
   defaultBatchId?: string;
+  defaultDate?: string;
+  mode?: 'MAKEUP' | 'ADD_CLASS';
   defaultOriginalSessionId?: string;
   cancelledSessions?: SessionDetails[];
   onClose: () => void;
@@ -38,6 +40,8 @@ export function MakeupSessionModal({
   timezone,
   fixedBatchId,
   defaultBatchId,
+  defaultDate,
+  mode = 'MAKEUP',
   defaultOriginalSessionId,
   cancelledSessions = [],
   onClose,
@@ -68,16 +72,16 @@ export function MakeupSessionModal({
     const batch = batches.find((b) => b.id === chosenBatchId);
     setBatchId(chosenBatchId);
     setOriginalSessionId(defaultOriginalSessionId || '');
-    setDate(studioLocalDate(new Date(), timezone || 'Asia/Kolkata'));
+    setDate(defaultDate || studioLocalDate(new Date(), timezone || 'Asia/Kolkata'));
     setStartTime('10:00');
     setEndTime('11:00');
     setInstructorId(batch?.instructorId || instructors[0]?.id || '');
     setAttachedSequenceVersionId(batch?.defaultSequenceVersion?.id || '');
-    setTitle(batch ? `${batch.name} (Makeup)` : '');
+    setTitle(mode === 'ADD_CLASS' ? '' : batch ? `${batch.name} (Makeup)` : '');
     setDescription('');
     setDeliveryMode(batch?.deliveryMode || 'OFFLINE');
     setNotes('');
-  }, [open, fixedBatchId, defaultBatchId, defaultOriginalSessionId, batches, instructors, timezone]);
+  }, [open, fixedBatchId, defaultBatchId, defaultDate, mode, defaultOriginalSessionId, batches, instructors, timezone]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,16 +159,18 @@ export function MakeupSessionModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Schedule Makeup Class"
+      aria-label={mode === 'ADD_CLASS' ? 'Add Class' : 'Schedule Makeup Class'}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto"
     >
       <div className="w-full max-w-lg rounded-xl border border-stone-200 bg-white p-6 shadow-xl dark:border-stone-800 dark:bg-stone-950 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">
-            Schedule Makeup Class
+            {mode === 'ADD_CLASS' ? 'Add Class' : 'Schedule Makeup Class'}
           </h2>
           <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
-            Adds an extra dated session for a batch without changing its weekly schedule slots.
+            {mode === 'ADD_CLASS'
+              ? 'Creates a one-off class for this date without changing the recurring weekly schedule planner.'
+              : 'Adds an extra dated session for a batch without changing its weekly schedule slots.'}
           </p>
         </div>
 

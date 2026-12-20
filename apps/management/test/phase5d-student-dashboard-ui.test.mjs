@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..', '..', '..');
+const readRepo = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+
+test('Shared StudentV2DashboardView supports SELF and OWNER_DELEGATED modes with all required sections', () => {
+  const src = readRepo('packages/ui/src/student-v2-dashboard.tsx');
+
+  // Modes
+  assert.match(src, /type StudentV2DashboardMode = 'SELF' \| 'OWNER_DELEGATED'/);
+  assert.match(src, /mode === 'OWNER_DELEGATED'/);
+  assert.match(src, /No student\s+session token is forged/);
+
+  // Required sections
+  assert.match(src, /Active Batches/);
+  assert.match(src, /Upcoming Classes/);
+  assert.match(src, /Classes Attended/);
+  assert.match(src, /Total Marked/);
+  assert.match(src, /My Batches/);
+  assert.match(src, /Class Calendar/);
+  assert.match(src, /Attendance Summary &amp; History/);
+  assert.match(src, /Practice &amp; Learning Resources/);
+
+  // Quick anchor navigation
+  assert.match(src, /href="#v2-batches"/);
+  assert.match(src, /href="#v2-calendar"/);
+  assert.match(src, /href="#v2-attendance"/);
+  assert.match(src, /href="#v2-resources"/);
+
+  // Join Class strictly gated in SELF mode; Owner gets host link & never student token
+  assert.match(src, /mode === 'SELF'/);
+  assert.match(src, /dashboard\.nextClass\.canJoinLive && onJoinLiveClass/);
+  assert.match(src, /s\.canJoinLive && onJoinLiveClass/);
+  assert.match(src, /Open Host Live Classroom/);
+  assert.doesNotMatch(src, /getEnrolledStudentVideoAccess/);
+  assert.doesNotMatch(src, /launchConductorV2/);
+
+  // Loading, empty, error & retry states
+  assert.match(src, /Retry/);
+  assert.match(src, /Not enrolled in any batches yet/);
+  assert.match(src, /No attendance records have been marked yet/);
+  assert.match(src, /No student-facing practice resources are published yet/);
+});
+
+test('Owner-delegated student dashboard reuses shared StudentV2DashboardView and blocks non-Owners', () => {
+  const src = readRepo('apps/management/src/app/students/[id]/dashboard/page.tsx');
+  assert.match(src, /StudentV2DashboardView/);
+  assert.match(src, /mode="OWNER_DELEGATED"/);
+  assert.match(src, /client\.getDelegatedStudentDashboard\(studentId\)/);
+  assert.match(src, /Owner Access Required/);
+  assert.match(src, /ownerLiveClassroomHref/);
+  assert.match(src, /ownerAttendanceHref/);
+  assert.match(src, /ownerBatchHref/);
+  assert.doesNotMatch(src, /getEnrolledStudentVideoAccess/);
+});
+
+test('Academy student portal reuses shared StudentV2DashboardView with SELF mode and participant-only LiveKit', () => {
+  const src = readRepo('apps/academy/src/components/journey-dashboard.tsx');
+  assert.match(src, /const hasV2StudentView = mode === 'student' && Boolean\(studentToken\)/);
+  assert.match(src, /\{!hasV2StudentView && <JourneyNextStep/);
+  assert.match(src, /\{!hasV2StudentView && mode==='student'&&\(user\|\|student\)&&<StudentDashboardOverview/);
+  assert.match(src, /\{hasV2StudentView&&studentToken&&<section aria-label="Batch V2 student dashboard"/);
+  assert.match(src, /StudentV2DashboardView/);
+  assert.match(src, /mode="SELF"/);
+  assert.match(src, /getStudentV2Dashboard\(tok\)/);
+  assert.match(src, /getEnrolledStudentVideoAccess\(sessionId,studentToken\)/);
+  assert.match(src, /onUpdateProfile=/);
+  assert.match(src, /updateStudentSelfProfile/);
+  assert.match(src, /host=\{false\}/);
+  assert.doesNotMatch(src, /host=\{true\}/);
+});
+
+test('api-client passes explicit Bearer studentToken without clobbering staff/Academy auth state', () => {
+  const src = readRepo('packages/api-client/src/index.ts');
+  assert.match(src, /async getStudentV2Dashboard\(studentToken\?: string\)/);
+  assert.match(src, /Authorization: `Bearer \$\{studentToken\}`/);
+  assert.match(src, /async getEnrolledStudentVideoAccess\(sessionId: string, studentToken\?: string\)/);
+});

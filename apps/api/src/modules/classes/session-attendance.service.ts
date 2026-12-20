@@ -298,6 +298,7 @@ export class SessionAttendanceService {
 
     const existingRows = await prisma.sessionAttendance.findMany({
       where: { tenantId, sessionInstanceId: sessionId, studentId: { in: studentIds } },
+      include: ATTENDANCE_INCLUDE,
     });
     const existingByStudent = new Map(existingRows.map((r) => [r.studentId, r]));
 
@@ -328,9 +329,18 @@ export class SessionAttendanceService {
     }
 
     const now = new Date();
+    const changedRecords: typeof data.records = [];
     const savedRows = await serializableTransaction(async (tx) => {
       const out: any[] = [];
       for (const item of data.records) {
+        const existing = existingByStudent.get(item.studentId);
+        const normalizedNotes = item.notes === undefined ? existing?.notes ?? null : item.notes?.trim() || null;
+        // True idempotency: if status and notes are unchanged, return existing row without rewriting or double-auditing.
+        if (existing && existing.status === item.status && (existing.notes ?? null) === normalizedNotes) {
+          out.push(existing);
+          continue;
+        }
+        changedRecords.push(item);
         const enrollmentId = resolvedEnrollments.get(item.studentId) ?? null;
         const source = isCompletedCorrection
           ? SessionAttendanceSource.ADMIN_CORRECTION
@@ -369,20 +379,22 @@ export class SessionAttendanceService {
       return out;
     });
 
-    await this.audit.log({
-      tenantId,
-      branchId: session.branchId,
-      userId,
-      action: isCompletedCorrection
-        ? 'SESSION_ATTENDANCE_CORRECTED'
-        : 'SESSION_ATTENDANCE_MARKED',
-      resourceType: 'ClassSessionInstance',
-      resourceId: sessionId,
-      details: {
-        count: savedRows.length,
-        records: data.records.map((r) => ({ studentId: r.studentId, status: r.status })),
-      },
-    });
+    if (changedRecords.length > 0) {
+      await this.audit.log({
+        tenantId,
+        branchId: session.branchId,
+        userId,
+        action: isCompletedCorrection
+          ? 'SESSION_ATTENDANCE_CORRECTED'
+          : 'SESSION_ATTENDANCE_MARKED',
+        resourceType: 'ClassSessionInstance',
+        resourceId: sessionId,
+        details: {
+          count: changedRecords.length,
+          records: changedRecords.map((r) => ({ studentId: r.studentId, status: r.status })),
+        },
+      });
+    }
 
     return savedRows.map((r) => this.mapAttendance(r));
   }

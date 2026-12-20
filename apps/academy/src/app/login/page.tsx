@@ -1,29 +1,52 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import {type Journey,readJourney,saveJourney,safeApplication,journeyPath} from '../../lib/journey';
-import {instituteRequest} from '../../lib/institute-api';
+import type {
+  UnifiedAuthenticatedResult,
+  UnifiedWorkspaceChoice,
+} from '@yogaos/contracts';
+import { saveJourney, safeApplication } from '../../lib/journey';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
 
-export default function LoginPage() {
-  const router = useRouter();
-  const { login, logout, user } = useAuth();
-  const [journey,setJourney]=useState<Journey>('student');
-  useEffect(()=>{const j=readJourney();setJourney(j);if(j==='student'&&new URLSearchParams(window.location.search).get('method')==='mobile')setLoginMode('student')},[]);
-  const [loginMode, setLoginMode] = useState<'staff' | 'student'>('staff');
-  const [studentMethod, setStudentMethod] = useState<'otp' | 'pin'>('otp');
+function isSafePath(path: string | undefined): string {
+  if (path && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\')) {
+    return path;
+  }
+  return '/student';
+}
 
-  // Staff / Teacher Email & Password State
+function getManagementOrigin(): string {
+  if (process.env.NEXT_PUBLIC_MANAGEMENT_URL) return process.env.NEXT_PUBLIC_MANAGEMENT_URL;
+  if (typeof window !== 'undefined') {
+    return window.location.origin.replace(':3000', ':3001');
+  }
+  return 'http://localhost:3001';
+}
+
+function AcademyUnifiedLoginContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, logout, refreshProfile } = useAuth();
+
+  const [loginMode, setLoginMode] = useState<'email' | 'mobile'>('email');
+  const [studentMethod, setStudentMethod] = useState<'pin' | 'otp'>('pin');
+
+  // Unified Email + Password State
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [exchanging, setExchanging] = useState(false);
 
-  // Student Mobile State
+  // Multi-workspace selection state
+  const [selectionToken, setSelectionToken] = useState<string | null>(null);
+  const [choices, setChoices] = useState<UnifiedWorkspaceChoice[]>([]);
+
+  // Secondary Mobile / OTP / PIN state
   const [mobilePhone, setMobilePhone] = useState('');
   const [studioSlug, setStudioSlug] = useState('');
   const [studioChoices, setStudioChoices] = useState<
@@ -35,39 +58,110 @@ export default function LoginPage() {
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [studentInfoMsg, setStudentInfoMsg] = useState<string | null>(null);
 
-  const handleStaffSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
+  useEffect(() => {
+    if (searchParams.get('method') === 'mobile') {
+      setLoginMode('mobile');
+    }
+  }, [searchParams]);
 
-    try {
-      const oldStudent=localStorage.getItem('yogaos_student_token');
-      if(oldStudent)await getApiClient().logoutStudentPortal(oldStudent).catch(()=>{});
-      if(user)await logout();
+  const applyAuthenticatedResult = async (res: UnifiedAuthenticatedResult) => {
+    if (res.requiresHandoff && res.handoffCode) {
+      const origin = res.app === 'MANAGEMENT' ? getManagementOrigin() : window.location.origin;
+      window.location.href = `${origin}/login?handoff=${encodeURIComponent(res.handoffCode)}`;
+      return;
+    }
+
+    if (res.portal === 'STUDENT_PORTAL' && res.token && res.student && res.studio) {
+      if (user) await logout();
+      saveJourney('student');
+      localStorage.setItem('yogaos_student_token', res.token);
+      localStorage.setItem(
+        'yogaos_student_profile',
+        JSON.stringify({
+          fullName: res.student.fullName,
+          studioName: res.studio.name,
+        })
+      );
+      window.dispatchEvent(new Event('yogaos-student-auth-changed'));
+      router.replace('/student');
+      return;
+    }
+
+    if (res.portal === 'ACADEMY' && res.token) {
+      const oldStudent = localStorage.getItem('yogaos_student_token');
+      if (oldStudent) await getApiClient().logoutStudentPortal(oldStudent).catch(() => {});
       localStorage.removeItem('yogaos_student_token');
       localStorage.removeItem('yogaos_student_profile');
       window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-      await login(email, password,journey);
-      saveJourney(journey);
-      const next=safeApplication(new URLSearchParams(window.location.search).get('next'));
-      if(next){router.replace(next);return;}
-      // Open the existing student portal automatically when the confirmed enrollment is unambiguous.
-      if(journey!=='careers'){
-        try{
-          const token=localStorage.getItem('yogaos_academy_token');
-          const mine=await instituteRequest<{courses:Array<{id:string;status:string;offering:{course:{kind:string}}}>}>('/academy/admissions/mine',token);
-          const confirmed=mine.courses.filter(a=>a.status==='CONFIRMED'&&(journey==='training'?a.offering.course.kind==='YTTC':a.offering.course.kind!=='YTTC'));
-          if(confirmed.length===1){
-            const res=await instituteRequest<{token:string}>(`/academy/admissions/course/${confirmed[0].id}/portal`,token,null,'POST');
-            localStorage.setItem('yogaos_student_token',res.token);
-            window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-            
-          }
-        }catch{/* The journey dashboard offers a retry and shows admission status. */}
+
+      localStorage.setItem('yogaos_academy_token', res.token);
+      if (res.academyJourney) saveJourney(res.academyJourney);
+      await refreshProfile();
+
+      const next = safeApplication(searchParams.get('next'));
+      router.replace(next || isSafePath(res.targetPath));
+      return;
+    }
+
+    setError('Unable to complete sign-in for this destination.');
+  };
+
+  useEffect(() => {
+    const handoffCode = searchParams.get('handoff');
+    if (!handoffCode) return;
+
+    // Immediately strip one-time handoff code from URL
+    window.history.replaceState({}, '', window.location.pathname);
+
+    setExchanging(true);
+    setError(null);
+    getApiClient()
+      .exchangeAuthHandoff({ handoffCode, expectedApp: 'ACADEMY' })
+      .then((res: UnifiedAuthenticatedResult) => applyAuthenticatedResult(res))
+      .catch((err: any) => {
+        setError(err?.message || 'Sign-in handoff expired or already used. Please sign in again.');
+      })
+      .finally(() => setExchanging(false));
+  }, [searchParams]);
+
+  const handleUnifiedSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await getApiClient().unifiedLogin({
+        email: email.trim(),
+        password,
+        currentApp: 'ACADEMY',
+      });
+      if (res.status === 'SELECTION_REQUIRED') {
+        setSelectionToken(res.selectionToken);
+        setChoices(res.choices);
+        return;
       }
-      router.replace(journeyPath(journey));
+      await applyAuthenticatedResult(res);
     } catch (err: any) {
-      setError(err?.message || 'Login failed. Please check your credentials.');
+      setError(err?.message || 'Invalid email or password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePickWorkspace = async (choiceId: string) => {
+    if (!selectionToken || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getApiClient().selectUnifiedWorkspace({
+        selectionToken,
+        choiceId,
+        currentApp: 'ACADEMY',
+      });
+      await applyAuthenticatedResult(res);
+    } catch (err: any) {
+      setSelectionToken(null);
+      setChoices([]);
+      setError(err?.message || 'Selection expired. Please sign in again.');
     } finally {
       setLoading(false);
     }
@@ -78,7 +172,7 @@ export default function LoginPage() {
     student: { fullName: string };
     studio: { name: string };
   }) => {
-    if(user) await logout();
+    if (user) await logout();
     saveJourney('student');
     localStorage.setItem('yogaos_student_token', res.token);
     localStorage.setItem(
@@ -98,17 +192,14 @@ export default function LoginPage() {
     setStudentInfoMsg(null);
     setLoading(true);
     try {
-      const client = getApiClient();
-      const res = await client.requestStudentOtp({
+      const res = await getApiClient().requestStudentOtp({
         mobilePhone: mobilePhone.trim(),
         studioSlug: chosenSlug || studioSlug || undefined,
       });
-
       if (res.requiresStudioSelection && res.studios) {
         setStudioChoices(res.studios);
         return;
       }
-
       if (res.studioSlug) setStudioSlug(res.studioSlug);
       setStudioChoices([]);
       setOtpSent(true);
@@ -126,15 +217,14 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const client = getApiClient();
-      const res = await client.verifyStudentOtp({
+      const res = await getApiClient().verifyStudentOtp({
         mobilePhone: mobilePhone.trim(),
-        otp: otpCode.trim(),
         studioSlug: studioSlug || undefined,
+        otp: otpCode.trim(),
       });
       await persistStudentAndRedirect(res);
     } catch (err: any) {
-      setError(err?.message || 'Invalid or expired OTP.');
+      setError(err?.message || 'Invalid or expired OTP code.');
     } finally {
       setLoading(false);
     }
@@ -145,157 +235,212 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const client = getApiClient();
-      const res = await client.loginStudentWithPin({
+      const res = await getApiClient().loginStudentWithPin({
         mobilePhone: mobilePhone.trim(),
-        pinOrPassword: studentPin,
         studioSlug: chosenSlug || studioSlug || undefined,
+        pinOrPassword: studentPin,
       });
       if (res.requiresStudioSelection && res.studios) {
         setStudioChoices(res.studios);
         return;
       }
       if (res.token && res.student && res.studio) {
-        await persistStudentAndRedirect({
-          token: res.token,
-          student: res.student,
-          studio: res.studio,
-        });
+        await persistStudentAndRedirect(res as any);
       }
     } catch (err: any) {
-      setError(err?.message || 'Invalid mobile number or PIN/password.');
+      setError(err?.message || 'Invalid mobile number or PIN.');
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="flex min-h-[70vh] items-center justify-center">
-      <Card className="w-full max-w-lg">
-        <CardHeader className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-600">Choose your journey</p>
-          <div className="grid grid-cols-3 gap-2">{([['student','Student'],['training','YTTC training'],['careers','Teacher career']] as const).map(([j,label])=><button key={j} type="button" onClick={()=>{setJourney(j);setLoginMode('staff');setError(null)}} className={`rounded-xl border px-2 py-3 text-xs font-semibold ${journey===j?'border-emerald-600 bg-emerald-700 text-white':'dark:border-stone-700'}`}>{label}</button>)}</div>
-          <div className={`${journey==='student'?'grid':'hidden'} grid-cols-2 gap-1.5 rounded-lg bg-stone-100 p-1 dark:bg-stone-800`}>
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMode('staff');
-                setError(null);
-                setStudentInfoMsg(null);
-              }}
-              className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                loginMode === 'staff'
-                  ? 'bg-white text-stone-900 shadow-sm dark:bg-stone-900 dark:text-stone-100'
-                  : 'text-stone-600 dark:text-stone-400'
-              }`}
-            >
-              Email & password
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setLoginMode('student');
-                setError(null);
-                setStudentInfoMsg(null);
-              }}
-              className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                loginMode === 'student'
-                  ? 'bg-white text-stone-900 shadow-sm dark:bg-stone-900 dark:text-stone-100'
-                  : 'text-stone-600 dark:text-stone-400'
-              }`}
-            >
-              Mobile / PIN
-            </button>
-          </div>
+  const handleSwitchAccount = async () => {
+    const oldStudent = localStorage.getItem('yogaos_student_token');
+    if (oldStudent) {
+      await getApiClient().logoutStudentPortal(oldStudent).catch(() => {});
+      localStorage.removeItem('yogaos_student_token');
+      localStorage.removeItem('yogaos_student_profile');
+      window.dispatchEvent(new Event('yogaos-student-auth-changed'));
+    }
+    if (user) {
+      await logout();
+    }
+  };
 
-          <div>
-            <CardTitle>
-              {journey==='training'?'YTTC trainee sign in':journey==='careers'?'Teacher career sign in':loginMode==='staff'?'Student sign in':'Student mobile sign in'}
-            </CardTitle>
-            <CardDescription className="mt-1">
-              {loginMode === 'staff'
-                ? 'Sign in to explore courses, track applications and continue learning.'
-                : 'Sign in using your registered mobile number (OTP or PIN) — email is optional.'}
-            </CardDescription>
-          </div>
+  if (exchanging) {
+    return (
+      <div className="mx-auto max-w-md py-16 px-4 text-center text-sm text-stone-600">
+        Completing your sign-in…
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-md py-10 px-4">
+      <Card>
+        <CardHeader className="space-y-1.5">
+          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-600">
+            YogaOS Sign In
+          </p>
+          <CardTitle className="text-2xl">
+            {selectionToken
+              ? 'Choose your workspace'
+              : loginMode === 'mobile'
+              ? 'Student mobile sign in'
+              : 'Sign in'}
+          </CardTitle>
+          <CardDescription className="text-xs">
+            {selectionToken
+              ? 'Your credentials match multiple authorized workspaces. Pick one to continue.'
+              : loginMode === 'mobile'
+              ? 'Sign in with your registered mobile number and PIN or OTP.'
+              : 'Enter your email and password. We automatically open your authorized dashboard.'}
+          </CardDescription>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="space-y-4">
+          {user && !selectionToken && (
+            <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs space-y-2 dark:border-stone-700 dark:bg-stone-900">
+              <p>
+                Signed in as <strong>{user.fullName}</strong> (
+                {user.academyJourney || 'Academy'}).
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Link
+                  href={`/${user.academyJourney || 'student'}`}
+                  className="font-semibold text-emerald-700 underline"
+                >
+                  Continue to Dashboard
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleSwitchAccount()}
+                  className="text-stone-600 underline cursor-pointer"
+                >
+                  Sign out &amp; switch account
+                </button>
+              </div>
+            </div>
+          )}
+
           {error && (
-            <div className="mb-4 rounded bg-red-50 p-3 text-sm font-medium text-red-800 border border-red-200 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
+            >
               {error}
             </div>
           )}
 
           {studentInfoMsg && (
-            <div className="mb-4 rounded bg-emerald-50 p-3 text-xs font-medium text-emerald-800 border border-emerald-200 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300">
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
               {studentInfoMsg}
             </div>
           )}
 
-          {loginMode === 'staff' ? (
-            <form onSubmit={handleStaffSubmit} className="space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
-                  Email Address
+          {selectionToken && choices.length > 0 ? (
+            <div className="space-y-3">
+              <div className="space-y-2">
+                {choices.map((c) => (
+                  <button
+                    key={c.choiceId}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handlePickWorkspace(c.choiceId)}
+                    className="w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-left transition-colors hover:border-emerald-600 hover:bg-emerald-50/40 dark:border-stone-700 dark:bg-stone-900 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-sm text-stone-900 dark:text-stone-100">
+                        {c.organizationName}
+                      </span>
+                      <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        {c.role}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      {c.workspaceType === 'STAFF'
+                        ? 'Management Console'
+                        : c.workspaceType === 'STUDENT'
+                        ? 'Student Dashboard'
+                        : 'YogaOS Academy'}
+                    </p>
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="text-xs text-stone-500 underline cursor-pointer"
+                onClick={() => {
+                  setSelectionToken(null);
+                  setChoices([]);
+                  setError(null);
+                }}
+              >
+                ← Use a different account
+              </button>
+            </div>
+          ) : loginMode === 'email' ? (
+            <form onSubmit={handleUnifiedSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                  Email
                 </label>
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="teacher@studio.in"
-                  className="w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
+                  placeholder="you@example.com"
+                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"
                 />
               </div>
 
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
-                    Password
-                  </label>
-                  <Link href="/forgot-password" className="text-xs text-emerald-700 hover:underline dark:text-emerald-400">
-                    Forgot password?
-                  </Link>
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                  Password
+                </label>
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
+                  placeholder="Enter your password"
+                  className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"
                 />
               </div>
 
-              <Button variant="primary" type="submit" className="w-full" disabled={loading}>
-                {loading ? 'Authenticating...' : 'Sign In'}
+              <Button type="submit" variant="primary" className="w-full" disabled={loading}>
+                {loading ? 'Signing in…' : 'Sign in'}
               </Button>
 
-              <p className="text-center text-xs text-stone-500 mt-4">
-                Don&apos;t have an account?{' '}
-                <Link href={`/register?mode=${journey}${typeof window!=='undefined'&&safeApplication(new URLSearchParams(window.location.search).get('next'))?'&next='+encodeURIComponent(safeApplication(new URLSearchParams(window.location.search).get('next'))!):''}`} className="text-emerald-700 font-medium hover:underline dark:text-emerald-400">
-                  Create an Email & password
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 pt-1">
+                <Link href="/forgot-password" className="hover:underline">
+                  Forgot password?
                 </Link>
-              </p>
-            </form>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex gap-2 text-xs">
+                <Link href="/register" className="hover:underline">
+                  Create account
+                </Link>
+              </div>
+
+              <div className="border-t border-stone-100 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs dark:border-stone-800">
                 <button
                   type="button"
                   onClick={() => {
-                    setStudentMethod('otp');
+                    setLoginMode('mobile');
                     setError(null);
                   }}
-                  className={`flex-1 rounded border py-1.5 font-semibold cursor-pointer ${
-                    studentMethod === 'otp'
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                      : 'border-stone-200 text-stone-600 dark:border-stone-700 dark:text-stone-400'
-                  }`}
+                  className="text-emerald-700 font-medium hover:underline cursor-pointer"
                 >
-                  Mobile OTP
+                  Student mobile / PIN / OTP →
                 </button>
+                <Link href="/activate" className="text-stone-500 hover:underline">
+                  Activate student login
+                </Link>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -303,167 +448,144 @@ export default function LoginPage() {
                     setOtpSent(false);
                     setError(null);
                   }}
-                  className={`flex-1 rounded border py-1.5 font-semibold cursor-pointer ${
+                  className={`flex-1 rounded-lg border py-1.5 text-xs font-semibold cursor-pointer ${
                     studentMethod === 'pin'
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                      : 'border-stone-200 text-stone-600 dark:border-stone-700 dark:text-stone-400'
+                      ? 'border-emerald-600 bg-emerald-700 text-white'
+                      : 'border-stone-300'
                   }`}
                 >
-                  Mobile + PIN / Password
+                  Mobile + PIN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudentMethod('otp');
+                    setError(null);
+                  }}
+                  className={`flex-1 rounded-lg border py-1.5 text-xs font-semibold cursor-pointer ${
+                    studentMethod === 'otp'
+                      ? 'border-emerald-600 bg-emerald-700 text-white'
+                      : 'border-stone-300'
+                  }`}
+                >
+                  Mobile + OTP
                 </button>
               </div>
 
+              {studioChoices.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium">Select your studio:</p>
+                  {studioChoices.map((s) => (
+                    <button
+                      key={s.slug}
+                      type="button"
+                      onClick={(e) =>
+                        studentMethod === 'pin'
+                          ? void handleStudentPinLogin(e, s.slug)
+                          : void handleRequestStudentOtp(e, s.slug)
+                      }
+                      className="w-full rounded-lg border border-stone-200 px-3 py-2 text-left text-xs hover:border-emerald-600 cursor-pointer"
+                    >
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {studentMethod === 'pin' ? (
-                <form onSubmit={(e) => handleStudentPinLogin(e)} className="space-y-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
-                      Registered Mobile Number *
-                    </label>
+                <form onSubmit={handleStudentPinLogin} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium">Mobile Number</label>
                     <input
                       type="tel"
                       required
                       value={mobilePhone}
-                      onChange={(e) => {
-                        setMobilePhone(e.target.value);
-                        setStudioChoices([]);
-                      }}
-                      placeholder="+91 98765 43210"
-                      className="w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
+                      onChange={(e) => setMobilePhone(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
-                      Portal PIN / Password *
-                    </label>
+                  <div>
+                    <label className="block text-xs font-medium">Portal PIN / Password</label>
                     <input
                       type="password"
                       required
                       value={studentPin}
                       onChange={(e) => setStudentPin(e.target.value)}
-                      placeholder="••••"
-                      className="w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
+                      className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
                     />
                   </div>
-
-                  {studioChoices.length > 0 && (
-                    <div className="space-y-2 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
-                      <div className="text-xs font-semibold">Select your studio:</div>
-                      {studioChoices.map((s) => (
-                        <button
-                          key={s.slug}
-                          type="button"
-                          onClick={(e) => {
-                            setStudioSlug(s.slug);
-                            handleStudentPinLogin(e as any, s.slug);
-                          }}
-                          className="w-full rounded border border-stone-200 bg-stone-50 px-3 py-2 text-left text-xs hover:border-emerald-500 dark:border-stone-700 dark:bg-stone-900 cursor-pointer"
-                        >
-                          <div className="font-semibold">{s.name}</div>
-                          <div className="text-stone-500">{s.studentName}</div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <Button variant="primary" type="submit" className="w-full" disabled={loading}>
-                    {loading ? 'Signing In...' : 'Sign In with PIN'}
+                  <Button type="submit" variant="primary" className="w-full" disabled={loading}>
+                    {loading ? 'Signing in…' : 'Sign in with PIN'}
                   </Button>
                 </form>
               ) : !otpSent ? (
-                <form onSubmit={(e) => handleRequestStudentOtp(e)} className="space-y-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
-                      Registered Mobile Number *
-                    </label>
+                <form onSubmit={handleRequestStudentOtp} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium">Mobile Number</label>
                     <input
                       type="tel"
                       required
                       value={mobilePhone}
-                      onChange={(e) => {
-                        setMobilePhone(e.target.value);
-                        setStudioChoices([]);
-                      }}
-                      placeholder="+91 98765 43210"
-                      className="w-full rounded border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
+                      onChange={(e) => setMobilePhone(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
                     />
                   </div>
-
-                  {studioChoices.length > 0 && (
-                    <div className="space-y-2 rounded-lg border border-stone-200 p-3 dark:border-stone-800">
-                      <div className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                        Select your studio:
-                      </div>
-                      {studioChoices.map((s) => (
-                        <button
-                          key={s.slug}
-                          type="button"
-                          onClick={(e) => {
-                            setStudioSlug(s.slug);
-                            handleRequestStudentOtp(e as any, s.slug);
-                          }}
-                          className="w-full rounded border border-stone-200 bg-stone-50 px-3 py-2 text-left text-xs hover:border-emerald-500 dark:border-stone-700 dark:bg-stone-900 cursor-pointer"
-                        >
-                          <div className="font-semibold text-stone-900 dark:text-stone-100">{s.name}</div>
-                          <div className="text-stone-500 dark:text-stone-400">Student: {s.studentName}</div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  <Button variant="primary" type="submit" className="w-full" disabled={loading}>
-                    {loading ? 'Sending OTP...' : 'Send Login OTP'}
+                  <Button type="submit" variant="primary" className="w-full" disabled={loading}>
+                    {loading ? 'Sending OTP…' : 'Send OTP'}
                   </Button>
                 </form>
               ) : (
-                <form onSubmit={handleVerifyStudentOtp} className="space-y-4">
+                <form onSubmit={handleVerifyStudentOtp} className="space-y-3">
                   {devOtpHint && (
-                    <div className="rounded border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                      Dev OTP Code: <span className="font-mono font-bold text-sm">{devOtpHint}</span>
+                    <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs">
+                      Local Dev OTP: <strong>{devOtpHint}</strong>
                     </div>
                   )}
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
-                      Enter 6-Digit OTP *
-                    </label>
+                  <div>
+                    <label className="block text-xs font-medium">Enter OTP</label>
                     <input
                       type="text"
                       required
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="123456"
-                      className="w-full rounded border border-stone-300 bg-white px-3 py-2 text-center font-mono text-base tracking-widest text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
+                      className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
                     />
                   </div>
-
-                  <Button variant="primary" type="submit" className="w-full" disabled={loading}>
-                    {loading ? 'Verifying...' : 'Verify & Open Student Dashboard'}
+                  <Button type="submit" variant="primary" className="w-full" disabled={loading}>
+                    {loading ? 'Verifying…' : 'Verify OTP'}
                   </Button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOtpSent(false);
-                      setOtpCode('');
-                      setDevOtpHint(null);
-                    }}
-                    className="w-full text-center text-xs text-stone-500 hover:underline cursor-pointer"
-                  >
-                    Use a different mobile number
-                  </button>
                 </form>
               )}
 
-              <p className="text-center text-xs text-stone-500 mt-3">
-                Class passes open the specific class, not your account.{' '}
-                <Link href="/student" className="text-emerald-700 font-medium hover:underline dark:text-emerald-400">
-                  Open Student Dashboard
-                </Link>
-              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('email');
+                  setError(null);
+                  setStudioChoices([]);
+                }}
+                className="text-xs text-emerald-700 font-medium hover:underline cursor-pointer"
+              >
+                ← Back to Email + Password sign in
+              </button>
             </div>
           )}
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-md py-16 text-center text-sm text-stone-500">
+          Loading sign in…
+        </div>
+      }
+    >
+      <AcademyUnifiedLoginContent />
+    </Suspense>
   );
 }

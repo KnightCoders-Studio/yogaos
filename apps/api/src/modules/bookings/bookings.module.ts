@@ -18,6 +18,6 @@ import { TenantContextService } from '../../common/context/tenant-context.js';
     AuditService,
     TenantContextService,
   ],
-  exports: [BookingsService, AttendanceService],
+  exports: [BookingsService, AttendanceService, OnlineClassroomService],
 })
 export class BookingsModule {}

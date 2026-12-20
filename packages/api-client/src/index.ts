@@ -197,6 +197,12 @@ export class ApiClient {
     return this.request<InstructorHubResponse>('/classes/sessions/my-hub');
   }
 
+  async getDelegatedInstructorHub(instructorId: string): Promise<InstructorHubResponse> {
+    return this.request<InstructorHubResponse>(
+      `/classes/sessions/instructors/${encodeURIComponent(instructorId)}/hub`
+    );
+  }
+
   async updateInstructorProfile(data: UpdateInstructorProfileRequest): Promise<InstructorProfileDetails> {
     return this.request<InstructorProfileDetails>('/classes/sessions/my-profile', {
       method: 'PATCH',
@@ -1344,8 +1350,86 @@ export class ApiClient {
   async duplicateSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/duplicate`,{method:'POST'});}
   async publishSequenceV2(id:string):Promise<any>{return this.request<any>(`/sequences-v2/${id}/publish`,{method:'POST'});}
   async createConductorV2Session(sequenceVersionId:string):Promise<any>{return this.request<any>('/conductor-v2/sessions',{method:'POST',body:JSON.stringify({sequenceVersionId})});}
+  async launchConductorV2ForClassSession(classSessionId:string):Promise<any>{return this.request<any>(`/conductor-v2/sessions/for-class/${encodeURIComponent(classSessionId)}`,{method:'POST'});}
   async getConductorV2Session(id:string,display=false):Promise<any>{return this.request<any>(`/conductor-v2/sessions/${id}${display?'/display':''}`);}
   async actConductorV2Session(id:string,action:string,positionMs?:number,deltaMs?:number):Promise<any>{return this.request<any>(`/conductor-v2/sessions/${id}`,{method:'PATCH',body:JSON.stringify({action,positionMs,deltaMs})});}
+  async getStudentV2Dashboard(studentToken?: string): Promise<any> {
+    return this.request<any>('/public/student-portal/v2-dashboard', studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : undefined);
+  }
+  async updateStudentSelfProfile(payload: Record<string, any>, studentToken?: string): Promise<any> {
+    return this.request<any>(
+      '/public/student-portal/profile',
+      studentToken
+        ? { method: 'PATCH', body: JSON.stringify(payload), headers: { Authorization: `Bearer ${studentToken}` } }
+        : { method: 'PATCH', body: JSON.stringify(payload) }
+    );
+  }
+  async getDelegatedStudentDashboard(studentId: string): Promise<any> { return this.request<any>(`/students/${encodeURIComponent(studentId)}/dashboard`); }
+  async getStudentLoginAccess(studentId: string): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/login-access`);
+  }
+  async startStudentActivation(studentId: string): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/activation/start`, { method: 'POST' });
+  }
+  async initiateStudentPinReset(studentId: string): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/pin-reset/initiate`, { method: 'POST' });
+  }
+  async completeStudentActivation(payload: { token: string; pinOrPassword: string }): Promise<any> {
+    return this.request<any>('/public/student-auth/activate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async studentEmailLogin(payload: { email: string; password: string; studioSlug?: string }): Promise<any> {
+    return this.request<any>('/public/student-auth/email-login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async provisionLocalTestStudentLogin(studentId: string, payload?: { email?: string }): Promise<any> {
+    return this.request<any>(`/students/${encodeURIComponent(studentId)}/local-test-login`, {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    });
+  }
+  async unifiedLogin(payload: { email: string; password: string; currentApp?: 'MANAGEMENT' | 'ACADEMY' }): Promise<any> {
+    return this.request<any>('/auth/unified-login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async selectUnifiedWorkspace(payload: { selectionToken: string; choiceId: string; currentApp?: 'MANAGEMENT' | 'ACADEMY' }): Promise<any> {
+    return this.request<any>('/auth/unified-login/select', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async exchangeAuthHandoff(payload: { handoffCode: string; expectedApp: 'MANAGEMENT' | 'ACADEMY' }): Promise<any> {
+    return this.request<any>('/auth/exchange-handoff', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+  async getEnrolledStudentVideoAccess(sessionId: string, studentToken?: string): Promise<OnlineClassAccess> {
+    return this.request<OnlineClassAccess>(
+      `/public/student-portal/sessions/${encodeURIComponent(sessionId)}/video-token`,
+      studentToken
+        ? { method: 'POST', headers: { Authorization: `Bearer ${studentToken}` } }
+        : { method: 'POST' }
+    );
+  }
+  async getStudentSessionSequence(sessionId: string, studentToken?: string): Promise<any> {
+    return this.request<any>(
+      `/public/student-portal/sessions/${encodeURIComponent(sessionId)}/sequence`,
+      studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : undefined
+    );
+  }
+  async getStudentLivePresentation(sessionId: string, studentToken?: string): Promise<any> {
+    return this.request<any>(
+      `/public/student-portal/sessions/${encodeURIComponent(sessionId)}/live-presentation`,
+      studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : undefined
+    );
+  }
 
   async getElementTemplate(id: string): Promise<any> {
     return this.request<any>(`/element-templates/${id}`);

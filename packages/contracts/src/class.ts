@@ -494,14 +494,49 @@ export const InstructorProfileDetailsSchema = z.object({
 
 export type InstructorProfileDetails = z.infer<typeof InstructorProfileDetailsSchema>;
 
+export const InstructorBatchSummarySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  category: BatchCategoryEnum,
+  customCategoryLabel: z.string().nullable(),
+  deliveryMode: DeliveryModeEnum,
+  status: BatchStatusEnum,
+  branchId: z.string().uuid(),
+  branchName: z.string(),
+  isDefaultTeacher: z.boolean(),
+  hasSubstituteSessions: z.boolean(),
+  upcomingSessionCount: z.number().int(),
+  defaultSequenceVersion: SequenceVersionSummarySchema.nullable(),
+});
+
+export type InstructorBatchSummary = z.infer<typeof InstructorBatchSummarySchema>;
+
+export const InstructorHubSessionSchema = SessionDetailsSchema.extend({
+  isSubstitute: z.boolean().optional(),
+  conductorV2SessionId: z.string().uuid().nullable().optional(),
+  actions: z.object({
+    canStart: z.boolean(),
+    canComplete: z.boolean(),
+    canLaunchSequence: z.boolean(),
+    canJoinLive: z.boolean(),
+    canTakeAttendance: z.boolean(),
+  }).optional(),
+});
+
+export type InstructorHubSession = z.infer<typeof InstructorHubSessionSchema>;
+
 export const InstructorHubResponseSchema = z.object({
   profile: InstructorProfileDetailsSchema.nullable(),
-  upcomingSessions: z.array(SessionDetailsSchema),
-  recentCompletedSessions: z.array(SessionDetailsSchema),
+  myBatches: z.array(InstructorBatchSummarySchema).optional(),
+  todaySessions: z.array(InstructorHubSessionSchema).optional(),
+  upcomingSessions: z.array(InstructorHubSessionSchema),
+  recentCompletedSessions: z.array(InstructorHubSessionSchema),
   stats: z.object({
     upcomingCount: z.number(),
     completedCount: z.number(),
     totalTeachingHours: z.number(),
+    todayCount: z.number().optional(),
+    batchCount: z.number().optional(),
   }),
 });
 

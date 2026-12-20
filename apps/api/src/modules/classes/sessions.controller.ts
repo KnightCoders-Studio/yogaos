@@ -10,7 +10,10 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
+import { prisma } from '@yogaos/database';
+import { AuditService } from '../../common/services/audit.service.js';
 import {
   SessionCalendarQuerySchema,
   UpdateSessionInstanceRequest,
@@ -33,7 +36,10 @@ import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js'
 @Controller('classes/sessions')
 @UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class SessionsController {
-  constructor(private readonly sessionsService: SessionsService) {}
+  constructor(
+    private readonly sessionsService: SessionsService,
+    private readonly audit: AuditService
+  ) {}
 
   @Get('instructors')
   async listInstructors(@CurrentUser() user: AuthenticatedUser) {
@@ -82,6 +88,51 @@ export class SessionsController {
     };
   }
 
+  @Get('instructors/:instructorId/hub')
+  @RequireRoles('OWNER')
+  async getDelegatedInstructorHub(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('instructorId') instructorId: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const member = await prisma.organizationMember.findFirst({
+      where: {
+        tenantId: user.activeTenantId,
+        userId: instructorId,
+        status: 'ACTIVE',
+      },
+      select: { id: true, role: true },
+    });
+    if (!member) {
+      throw new NotFoundException('Teacher not found in this organization');
+    }
+    const hub = await this.sessionsService.getInstructorHub(
+      user.activeTenantId,
+      instructorId
+    );
+    await this.audit.log({
+      tenantId: user.activeTenantId,
+      userId: user.id,
+      action: 'DELEGATED_TEACHER_DASHBOARD_VIEWED',
+      resourceType: 'User',
+      resourceId: instructorId,
+      details: {
+        delegated: true,
+        actorUserId: user.id,
+        targetUserId: instructorId,
+        targetRole: member.role,
+        result: 'SUCCESS',
+      },
+    });
+    return {
+      success: true,
+      data: hub,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   @Patch('instructors/:instructorId/profile')
   @RequireRoles('OWNER', 'MANAGER')
   async updateTeacherProfile(
@@ -98,6 +149,19 @@ export class SessionsController {
       instructorId,
       validated
     );
+    await this.audit.log({
+      tenantId: user.activeTenantId,
+      userId: user.id,
+      action: 'DELEGATED_TEACHER_PROFILE_UPDATED',
+      resourceType: 'InstructorProfile',
+      resourceId: instructorId,
+      details: {
+        delegated: instructorId !== user.id,
+        actorUserId: user.id,
+        targetUserId: instructorId,
+        result: 'SUCCESS',
+      },
+    });
     return {
       success: true,
       data: profile,

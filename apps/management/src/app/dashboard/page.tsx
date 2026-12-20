@@ -225,7 +225,6 @@ export default function DashboardPage() {
               ...(access.admissions ? [['Course admissions', '/admissions', 'Review applications and confirm enrollment']] : []),
               ...(access.academics ? [['YTTC management', '/yttc', 'Publish a batch, collect fees and track trainees']] : []),
               ...(access.recruitment ? [['Teacher hiring', '/admissions?tab=teachers', 'Review candidates and schedule interviews']] : []),
-              ['Schedule', '/classes/schedule', 'View class times and instructors'],
             ].map(([label, href, description]) => <Link key={href} href={href}
               className="group rounded-xl border border-stone-200 p-4 hover:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-stone-700">
               <span className="flex items-center justify-between gap-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">{label}<ArrowUpRight size={16} aria-hidden /></span>

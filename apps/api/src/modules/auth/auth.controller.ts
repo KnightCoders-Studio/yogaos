@@ -23,8 +23,15 @@ import {
   ResetPasswordRequestSchema,
   VerifyLoginChallengeRequest,
   VerifyLoginChallengeRequestSchema,
+  UnifiedLoginRequest,
+  UnifiedLoginRequestSchema,
+  UnifiedLoginSelectRequest,
+  UnifiedLoginSelectRequestSchema,
+  ExchangeHandoffRequest,
+  ExchangeHandoffRequestSchema,
 } from '@yogaos/contracts';
 import { AuthService } from './auth.service.js';
+import { UnifiedAuthService } from './unified-auth.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RateLimitGuard, RateLimit } from '../../common/guards/rate-limit.guard.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
@@ -33,7 +40,61 @@ import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-
 @UseGuards(RateLimitGuard)
 @RateLimit(30, 60)
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly unifiedAuthService: UnifiedAuthService
+  ) {}
+
+  @Post('unified-login')
+  @RateLimit(15, 60)
+  @HttpCode(HttpStatus.OK)
+  async unifiedLogin(
+    @Body() body: UnifiedLoginRequest,
+    @Req() req: FastifyRequest
+  ) {
+    const validated = UnifiedLoginRequestSchema.parse(body);
+    const result = await this.unifiedAuthService.unifiedLogin(validated, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('unified-login/select')
+  @RateLimit(15, 60)
+  @HttpCode(HttpStatus.OK)
+  async selectWorkspace(
+    @Body() body: UnifiedLoginSelectRequest,
+    @Req() req: FastifyRequest
+  ) {
+    const validated = UnifiedLoginSelectRequestSchema.parse(body);
+    const result = await this.unifiedAuthService.selectWorkspace(validated, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('exchange-handoff')
+  @RateLimit(20, 60)
+  @HttpCode(HttpStatus.OK)
+  async exchangeHandoff(@Body() body: ExchangeHandoffRequest) {
+    const validated = ExchangeHandoffRequestSchema.parse(body);
+    const result = await this.unifiedAuthService.exchangeHandoff(validated);
+    return {
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
 
   @Post('register')
   async register(

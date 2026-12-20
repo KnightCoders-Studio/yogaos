@@ -5,7 +5,7 @@ export function workspaceRedirect(role:Journey|null,path:string,hasAccount:boole
  if(staffPaths.some(p=>isUnder(path,p)))return role?`/${role}`:'/';
  if(!role)return null;
  const home=`/${role}`;
- if(['/','/student','/training','/careers','/login','/register'].includes(path)&&path!==home)return home;
+ if(['/','/student','/training','/careers','/register'].includes(path)&&path!==home)return home;
  if(role==='careers'&&(isUnder(path,'/join')||/^\/site\/[^/]+\/apply\/course(?:\/|$)/.test(path)))return home;
  if(role!=='careers'&&/^\/site\/[^/]+\/apply\/teacher(?:\/|$)/.test(path))return home;
  return null;

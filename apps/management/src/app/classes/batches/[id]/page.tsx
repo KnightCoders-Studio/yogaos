@@ -99,6 +99,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
   const [showRoutinePanel, setShowRoutinePanel] = useState(false);
   const [selectedSession, setSelectedSession] = useState<SessionDetails | null>(null);
   const [showMakeupModal, setShowMakeupModal] = useState(false);
+  const [addClassDate, setAddClassDate] = useState<string | undefined>(undefined);
+  const [sessionModalMode, setSessionModalMode] = useState<'MAKEUP' | 'ADD_CLASS'>('MAKEUP');
   const [makeupOriginalSessionId, setMakeupOriginalSessionId] = useState<string | undefined>(
     undefined
   );
@@ -931,6 +933,16 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
             onViewModeChange={setCalendarViewMode}
             onAnchorDateChange={setCalendarAnchorDate}
             onSelectSession={(s) => setSelectedSession(s)}
+            onAddClassForDate={
+              canManage
+                ? (dateKey) => {
+                    setMakeupOriginalSessionId(undefined);
+                    setAddClassDate(dateKey);
+                    setSessionModalMode('ADD_CLASS');
+                    setShowMakeupModal(true);
+                  }
+                : undefined
+            }
             headerRight={
               <Link href="/classes/schedule">
                 <Button size="sm" variant="outline">
@@ -1471,9 +1483,11 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         }}
       />
 
-      {/* Makeup Session Modal */}
+      {/* Add Class / Makeup Session Modal */}
       <MakeupSessionModal
         open={showMakeupModal}
+        mode={sessionModalMode}
+        defaultDate={addClassDate}
         batches={[batch]}
         fixedBatchId={batch.id}
         defaultOriginalSessionId={makeupOriginalSessionId}
@@ -1483,11 +1497,16 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         onClose={() => {
           setShowMakeupModal(false);
           setMakeupOriginalSessionId(undefined);
+          setAddClassDate(undefined);
+          setSessionModalMode('MAKEUP');
         }}
         onCreated={async () => {
+          const wasAdd = sessionModalMode === 'ADD_CLASS';
           setShowMakeupModal(false);
           setMakeupOriginalSessionId(undefined);
-          setActionSuccess('Makeup session created.');
+          setAddClassDate(undefined);
+          setSessionModalMode('MAKEUP');
+          setActionSuccess(wasAdd ? 'One-off class added to calendar.' : 'Makeup session created.');
           await loadBatchData();
         }}
       />

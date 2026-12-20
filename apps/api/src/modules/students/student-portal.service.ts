@@ -5,6 +5,7 @@ import {
   NotFoundException,
   UnauthorizedException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { prisma, Prisma, BookingStatus } from '@yogaos/database';
 import { classAttendanceModes } from '@yogaos/contracts';
@@ -13,12 +14,20 @@ import type {
   StudentVerifyOtpInput,
   StudentPinLoginInput,
   StudentPortalDashboard,
+  StudentV2Dashboard,
 } from '@yogaos/contracts';
 import * as crypto from 'crypto';
 import { CryptoService } from '../../common/services/crypto.service.js';
+import { AuditService } from '../../common/services/audit.service.js';
 import { BookingsService } from '../bookings/bookings.service.js';
+import { OnlineClassroomService } from '../bookings/online-classroom.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
+import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import { computeStudentTracking } from './student-tracking.util.js';
+import type {
+  StudentLoginAccessSummary,
+  StudentActivationActionResponse,
+} from '@yogaos/contracts';
 
 function normalizePhone(phone: string): string {
   return phone.replace(/[^0-9+]/g, '').trim();
@@ -33,7 +42,9 @@ export class StudentPortalService {
   constructor(
     private readonly cryptoService: CryptoService,
     private readonly bookingsService: BookingsService,
-    private readonly invoicesService: InvoicesService
+    private readonly invoicesService: InvoicesService,
+    private readonly onlineClassroom: OnlineClassroomService,
+    private readonly audit: AuditService
   ) {}
 
   private async findMatchingStudents(mobilePhone: string, studioSlug?: string) {
@@ -524,6 +535,1002 @@ export class StudentPortalService {
       data: { portalPinHash: hash },
     });
     return { updated: true };
+  }
+
+  /**
+   * V2 Enrollment-based Student Dashboard (strictly self-scoped from authenticated token).
+   * Excludes staff-only health/guardian details and other students' records.
+   */
+  async getV2Dashboard(rawToken?: string): Promise<StudentV2Dashboard> {
+    const portal = await this.authenticatePortalToken(rawToken);
+    return this.getV2DashboardForStudent(portal.tenantId, portal.studentId);
+  }
+
+  /**
+   * Shared V2 Dashboard loader used by both student self-login and
+   * server-authorized Owner delegated access. Never returns health/guardian fields.
+   */
+  async getV2DashboardForStudent(
+    tenantId: string,
+    studentId: string
+  ): Promise<StudentV2Dashboard> {
+    const [student, organization] = await Promise.all([
+      prisma.student.findFirst({
+        where: { id: studentId, tenantId, deletedAt: null },
+        select: {
+          id: true,
+          fullName: true,
+          mobilePhone: true,
+          email: true,
+          dateOfBirth: true,
+          gender: true,
+          status: true,
+          createdAt: true,
+          billingAddress: true,
+          billingStateCode: true,
+          emergencyContactName: true,
+          emergencyContactPhone: true,
+          emergencyContactRelation: true,
+          homeBranchId: true,
+          homeBranch: { select: { name: true } },
+        },
+      }),
+      prisma.organization.findFirst({
+        where: { id: tenantId, deletedAt: null },
+        select: { id: true, name: true, slug: true, timezone: true },
+      }),
+    ]);
+
+    if (!student || !organization) {
+      throw new NotFoundException('Student not found in this organization');
+    }
+
+    const now = new Date();
+
+    const [enrollments, attendanceRows] = await Promise.all([
+      prisma.batchEnrollment.findMany({
+        where: {
+          tenantId,
+          studentId,
+          status: { in: ['ACTIVE', 'PAUSED', 'COMPLETED'] },
+        },
+        include: {
+          batch: {
+            include: {
+              branch: { select: { name: true } },
+              instructor: { select: { fullName: true } },
+              weeklySlots: {
+                where: { isActive: true },
+                include: { instructor: { select: { fullName: true } } },
+                orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+              },
+            },
+          },
+          pricingPackage: { select: { name: true } },
+        },
+        orderBy: [{ status: 'asc' }, { enrolledAt: 'desc' }],
+      }),
+      prisma.sessionAttendance.findMany({
+        where: { tenantId, studentId },
+        include: {
+          session: {
+            select: {
+              sessionDate: true,
+              title: true,
+              batchId: true,
+              batch: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: { session: { sessionDate: 'desc' } },
+        take: 100,
+      }),
+    ]);
+
+    const activeEnrollments = enrollments.filter((e) => e.status === 'ACTIVE');
+    const activeBatchIds = Array.from(new Set(activeEnrollments.map((e) => e.batchId)));
+
+    const candidateSessions = activeBatchIds.length
+      ? await prisma.classSessionInstance.findMany({
+          where: {
+            tenantId,
+            batchId: { in: activeBatchIds },
+            endTimestamp: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+          },
+          include: {
+            batch: { select: { name: true } },
+            branch: { select: { name: true } },
+            instructor: { select: { fullName: true } },
+            attachedSequenceVersion: {
+              select: { versionNumber: true, sequence: { select: { title: true } } },
+            },
+          },
+          orderBy: { startTimestamp: 'asc' },
+          take: 60,
+        })
+      : [];
+
+    const upcomingSessions = candidateSessions
+      .filter((s) => {
+        if (!s.batchId) return false;
+        const sessionDay = s.sessionDate.toISOString().slice(0, 10);
+        return activeEnrollments.some((enr) => {
+          if (enr.batchId !== s.batchId) return false;
+          if (enr.startDate && enr.startDate.toISOString().slice(0, 10) > sessionDay) return false;
+          if (enr.endDate && enr.endDate.toISOString().slice(0, 10) < sessionDay) return false;
+          return true;
+        });
+      })
+      .map((s) => {
+        const isOnlineOrHybrid = s.deliveryMode === 'ONLINE' || s.deliveryMode === 'HYBRID';
+        let joinWindowState: 'NOT_APPLICABLE' | 'UPCOMING' | 'OPEN' | 'ENDED' | 'CANCELLED' =
+          'NOT_APPLICABLE';
+        if (s.status === 'CANCELLED') joinWindowState = 'CANCELLED';
+        else if (!isOnlineOrHybrid) joinWindowState = 'NOT_APPLICABLE';
+        else if (s.status === 'COMPLETED' || s.endTimestamp <= now) joinWindowState = 'ENDED';
+        else if (onlineClassIsOpen(s, now)) joinWindowState = 'OPEN';
+        else joinWindowState = 'UPCOMING';
+
+        return {
+          id: s.id,
+          batchId: s.batchId!,
+          batchName: s.batch?.name ?? '',
+          branchName: s.branch.name,
+          title: s.title || s.batch?.name || 'Class Session',
+          description: s.description ?? null,
+          instructorName: s.instructor.fullName,
+          sessionDate: s.sessionDate.toISOString().slice(0, 10),
+          startTimestamp: s.startTimestamp.toISOString(),
+          endTimestamp: s.endTimestamp.toISOString(),
+          deliveryMode: s.deliveryMode,
+          status: s.status,
+          isMakeup: s.isMakeup,
+          cancellationReason: s.cancellationReason ?? null,
+          sequenceTitle: s.attachedSequenceVersion
+            ? `${s.attachedSequenceVersion.sequence.title} · v${s.attachedSequenceVersion.versionNumber}`
+            : null,
+          canJoinLive: joinWindowState === 'OPEN',
+          joinWindowState,
+        };
+      });
+
+    const nextClass =
+      upcomingSessions.find(
+        (s) => s.status !== 'CANCELLED' && s.status !== 'COMPLETED' && new Date(s.endTimestamp) >= now
+      ) ?? null;
+
+    const attendanceSummary = {
+      present: 0,
+      absent: 0,
+      late: 0,
+      excused: 0,
+      totalMarked: attendanceRows.length,
+    };
+    const attendanceHistory = attendanceRows.map((row) => {
+      if (row.status === 'PRESENT') attendanceSummary.present++;
+      else if (row.status === 'ABSENT') attendanceSummary.absent++;
+      else if (row.status === 'LATE') attendanceSummary.late++;
+      else if (row.status === 'EXCUSED') attendanceSummary.excused++;
+      return {
+        id: row.id,
+        sessionInstanceId: row.sessionInstanceId,
+        batchId: row.session.batchId ?? null,
+        batchName: row.session.batch?.name ?? null,
+        sessionDate: row.session.sessionDate.toISOString().slice(0, 10),
+        sessionTitle: row.session.title || row.session.batch?.name || 'Class Session',
+        status: row.status,
+        recordedAt: row.recordedAt.toISOString(),
+        notes: row.notes ?? null,
+      };
+    });
+
+    return {
+      student: {
+        id: student.id,
+        fullName: student.fullName,
+        mobilePhone: student.mobilePhone,
+        email: student.email ?? null,
+        homeBranchName: student.homeBranch.name,
+        dateOfBirth: student.dateOfBirth ? student.dateOfBirth.toISOString().slice(0, 10) : null,
+        gender: student.gender ?? null,
+        status: student.status as any,
+        joinedAt: student.createdAt.toISOString(),
+        billingAddress: (student.billingAddress as Record<string, any> | null) ?? null,
+        billingStateCode: student.billingStateCode ?? null,
+        emergencyContactName: student.emergencyContactName,
+        emergencyContactPhone: student.emergencyContactPhone,
+        emergencyContactRelation: student.emergencyContactRelation,
+      },
+      studio: {
+        id: organization.id,
+        name: organization.name,
+        slug: organization.slug,
+        timezone: organization.timezone,
+      },
+      enrollments: enrollments.map((e) => ({
+        id: e.id,
+        batchId: e.batchId,
+        batchName: e.batch.name,
+        batchDescription: e.batch.description ?? null,
+        category: e.batch.category,
+        customCategoryLabel: e.batch.customCategoryLabel ?? null,
+        deliveryMode: e.batch.deliveryMode,
+        branchName: e.batch.branch.name,
+        defaultTeacherName: e.batch.instructor?.fullName ?? null,
+        status: e.status,
+        enrolledAt: e.enrolledAt.toISOString(),
+        startDate: e.startDate ? e.startDate.toISOString() : null,
+        endDate: e.endDate ? e.endDate.toISOString() : null,
+        pricingPackageLabel: e.pricingPackage?.name ?? null,
+        weeklySlots: e.batch.weeklySlots.map((slot) => ({
+          id: slot.id,
+          dayOfWeek: slot.dayOfWeek,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          title: slot.title ?? null,
+          description: slot.description ?? null,
+          instructorName: slot.instructor?.fullName ?? e.batch.instructor?.fullName ?? null,
+          isActive: slot.isActive,
+        })),
+      })),
+      upcomingSessions,
+      nextClass,
+      attendanceHistory,
+      attendanceSummary,
+    };
+  }
+
+  async getEnrolledStudentVideoAccess(rawToken: string | undefined, sessionId: string) {
+    const portal = await this.authenticatePortalToken(rawToken);
+    return this.onlineClassroom.issueEnrolledStudentAccess(
+      portal.tenantId,
+      portal.studentId,
+      portal.student.fullName,
+      sessionId
+    );
+  }
+
+  private async loadAuthorizedStudentSession(tenantId: string, studentId: string, sessionId: string) {
+    const session = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId },
+      include: {
+        batch: { select: { id: true, name: true } },
+        attachedSequenceVersion: {
+          select: {
+            id: true,
+            status: true,
+            versionNumber: true,
+            totalEstimatedDurationSecs: true,
+            timelineSnapshot: true,
+            sequence: { select: { title: true, deletedAt: true } },
+          },
+        },
+        conductorV2Session: {
+          select: {
+            id: true,
+            status: true,
+            positionMs: true,
+            accumulatedMs: true,
+            resumedAt: true,
+            timelineSnapshot: true,
+            updatedAt: true,
+          },
+        },
+      },
+    });
+    if (!session) {
+      throw new NotFoundException('Class session not found.');
+    }
+    if (!session.batchId) {
+      throw new BadRequestException('This session is not linked to an enrolled batch.');
+    }
+
+    const sessionDay = session.sessionDate.toISOString().slice(0, 10);
+    const enrollments = await prisma.batchEnrollment.findMany({
+      where: {
+        tenantId,
+        batchId: session.batchId,
+        studentId,
+        status: 'ACTIVE',
+      },
+      select: { id: true, startDate: true, endDate: true },
+    });
+    const eligible = enrollments.some((enr) => {
+      if (enr.startDate && enr.startDate.toISOString().slice(0, 10) > sessionDay) return false;
+      if (enr.endDate && enr.endDate.toISOString().slice(0, 10) < sessionDay) return false;
+      return true;
+    });
+    if (!eligible) {
+      throw new BadRequestException('An active batch enrollment covering this class date is required.');
+    }
+
+    return session;
+  }
+
+  /**
+   * Issue 4: Read-only published Sequence viewer for actively enrolled students.
+   * Strictly excludes unpublished/deleted sequences and never exposes edit or teacher controls.
+   */
+  async getSessionSequenceForStudent(rawToken: string | undefined, sessionId: string) {
+    const portal = await this.authenticatePortalToken(rawToken);
+    const session = await this.loadAuthorizedStudentSession(
+      portal.tenantId,
+      portal.studentId,
+      sessionId
+    );
+    const seqVer = session.attachedSequenceVersion;
+    if (!seqVer || seqVer.status !== 'PUBLISHED' || seqVer.sequence.deletedAt) {
+      throw new NotFoundException('No published practice sequence is available for this class.');
+    }
+
+    const snap = (seqVer.timelineSnapshot ?? {}) as {
+      totalDurationMs?: number;
+      items?: Array<{ id?: string; title?: string; label?: string; type?: string; startMs?: number; durationMs?: number; config?: { title?: string; label?: string } }>;
+    };
+    const items = Array.isArray(snap.items)
+      ? [...snap.items]
+          .sort((a, b) => (a.startMs ?? 0) - (b.startMs ?? 0))
+          .map((item, idx) => ({
+            id: String(item.id ?? `step-${idx}`),
+            title: String(item.title || item.label || item.config?.title || item.config?.label || item.type || `Step ${idx + 1}`),
+            type: String(item.type || 'ACTIVITY'),
+            startMs: Number(item.startMs ?? 0),
+            durationMs: Number(item.durationMs ?? 0),
+          }))
+      : [];
+
+    return {
+      readOnly: true as const,
+      sessionId: session.id,
+      batchName: session.batch?.name ?? '',
+      classTitle: session.title || session.batch?.name || 'Class Session',
+      sessionStatus: session.status,
+      sequenceTitle: seqVer.sequence.title,
+      versionNumber: seqVer.versionNumber,
+      totalEstimatedDurationSecs: seqVer.totalEstimatedDurationSecs,
+      totalDurationMs: Number(snap.totalDurationMs ?? seqVer.totalEstimatedDurationSecs * 1000),
+      items,
+      hasLivePresentation: Boolean(
+        session.conductorV2Session &&
+          session.status !== 'CANCELLED' &&
+          session.conductorV2Session.status !== 'COMPLETED'
+      ),
+    };
+  }
+
+  /**
+   * Issue 5: Read-only live Teacher-to-Student Conductor V2 presentation sync.
+   * Students receive current active step & position and can NEVER send control commands.
+   */
+  async getLivePresentationForStudent(rawToken: string | undefined, sessionId: string) {
+    const portal = await this.authenticatePortalToken(rawToken);
+    const session = await this.loadAuthorizedStudentSession(
+      portal.tenantId,
+      portal.studentId,
+      sessionId
+    );
+    const seqVer = session.attachedSequenceVersion;
+    const conductor = session.conductorV2Session;
+
+    if (!conductor || session.status === 'CANCELLED') {
+      return {
+        active: false,
+        readOnly: true as const,
+        sessionId: session.id,
+        sessionStatus: session.status,
+        conductorStatus: conductor ? conductor.status : 'NOT_STARTED',
+        sequenceTitle: seqVer?.sequence.title ?? null,
+        versionNumber: seqVer?.versionNumber ?? null,
+        positionMs: 0,
+        totalDurationMs: 0,
+        activeStep: null,
+        nextStep: null,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    const snap = (conductor.timelineSnapshot ?? {}) as {
+      totalDurationMs?: number;
+      items?: Array<{ id?: string; title?: string; label?: string; type?: string; startMs?: number; durationMs?: number; config?: { title?: string; label?: string } }>;
+    };
+    const items = Array.isArray(snap.items)
+      ? [...snap.items].sort((a, b) => (a.startMs ?? 0) - (b.startMs ?? 0))
+      : [];
+    const totalDurationMs = Number(
+      snap.totalDurationMs ?? (seqVer?.totalEstimatedDurationSecs ?? 0) * 1000
+    );
+
+    const effectivePosMs =
+      conductor.status === 'RUNNING' && conductor.resumedAt
+        ? Math.min(
+            totalDurationMs || Number.MAX_SAFE_INTEGER,
+            conductor.accumulatedMs + Math.max(0, Date.now() - conductor.resumedAt.getTime())
+          )
+        : Math.min(totalDurationMs || Number.MAX_SAFE_INTEGER, conductor.positionMs);
+
+    const activeItem =
+      items.find((i) => {
+        const start = Number(i.startMs ?? 0);
+        const dur = Number(i.durationMs ?? 0);
+        return start <= effectivePosMs && effectivePosMs < start + dur;
+      }) ?? null;
+
+    const nextItem =
+      items.find((i) => Number(i.startMs ?? 0) > effectivePosMs) ?? null;
+
+    const active =
+      session.status !== 'COMPLETED' &&
+      conductor.status !== 'COMPLETED';
+
+    return {
+      active,
+      readOnly: true as const,
+      sessionId: session.id,
+      sessionStatus: session.status,
+      conductorStatus: conductor.status,
+      sequenceTitle: seqVer?.sequence.title ?? null,
+      versionNumber: seqVer?.versionNumber ?? null,
+      positionMs: Math.round(effectivePosMs),
+      totalDurationMs,
+      activeStep: activeItem
+        ? {
+            id: String(activeItem.id ?? ''),
+            title: String(activeItem.title || activeItem.label || activeItem.config?.title || activeItem.config?.label || activeItem.type || 'Current Step'),
+            type: String(activeItem.type || 'ACTIVITY'),
+            elapsedMs: Math.max(0, Math.round(effectivePosMs - Number(activeItem.startMs ?? 0))),
+            remainingMs: Math.max(
+              0,
+              Math.round(Number(activeItem.startMs ?? 0) + Number(activeItem.durationMs ?? 0) - effectivePosMs)
+            ),
+          }
+        : null,
+      nextStep: nextItem
+        ? {
+            id: String(nextItem.id ?? ''),
+            title: String(nextItem.title || nextItem.label || nextItem.config?.title || nextItem.config?.label || nextItem.type || 'Next Step'),
+            type: String(nextItem.type || 'ACTIVITY'),
+          }
+        : null,
+      updatedAt: conductor.updatedAt.toISOString(),
+    };
+  }
+
+  async updateSelfProfile(
+    rawToken: string | undefined,
+    input: {
+      fullName?: string;
+      mobilePhone?: string;
+      email?: string | null;
+      dateOfBirth?: string | null;
+      gender?: string | null;
+      billingAddress?: Record<string, any> | null;
+      emergencyContactName?: string;
+      emergencyContactPhone?: string;
+      emergencyContactRelation?: string;
+    }
+  ) {
+    const portal = await this.authenticatePortalToken(rawToken);
+    const data: Prisma.StudentUpdateInput = {};
+
+    if (input.fullName !== undefined) data.fullName = input.fullName.trim();
+    if (input.mobilePhone !== undefined) data.mobilePhone = normalizePhone(input.mobilePhone);
+    if (input.email !== undefined) data.email = input.email ? input.email.trim().toLowerCase() : null;
+    if (input.gender !== undefined) data.gender = input.gender ? input.gender.trim() : null;
+    if (input.dateOfBirth !== undefined) {
+      if (input.dateOfBirth) {
+        const parsed = new Date(input.dateOfBirth);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new BadRequestException('Invalid date of birth.');
+        }
+        data.dateOfBirth = parsed;
+      } else {
+        data.dateOfBirth = null;
+      }
+    }
+    if (input.billingAddress !== undefined) {
+      data.billingAddress = input.billingAddress
+        ? (input.billingAddress as Prisma.InputJsonValue)
+        : Prisma.JsonNull;
+    }
+    if (input.emergencyContactName !== undefined) {
+      data.emergencyContactName = input.emergencyContactName.trim();
+    }
+    if (input.emergencyContactPhone !== undefined) {
+      data.emergencyContactPhone = input.emergencyContactPhone.trim();
+    }
+    if (input.emergencyContactRelation !== undefined) {
+      data.emergencyContactRelation = input.emergencyContactRelation.trim();
+    }
+
+    await prisma.student.update({
+      where: { id: portal.studentId },
+      data,
+    });
+
+    await this.audit.log({
+      tenantId: portal.tenantId,
+      branchId: portal.student.homeBranchId,
+      action: 'STUDENT_SELF_PROFILE_UPDATED',
+      resourceType: 'Student',
+      resourceId: portal.studentId,
+      details: {
+        updatedFields: Object.keys(data),
+        result: 'SUCCESS',
+      },
+    });
+
+    const refreshed = await this.getV2DashboardForStudent(portal.tenantId, portal.studentId);
+    return refreshed.student;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 5E: Student Portal Activation & PIN Reset Management
+  // ---------------------------------------------------------------------------
+
+  async getLoginAccessSummary(
+    tenantId: string,
+    studentId: string
+  ): Promise<StudentLoginAccessSummary> {
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, tenantId, deletedAt: null },
+      select: {
+        id: true,
+        fullName: true,
+        mobilePhone: true,
+        email: true,
+        portalPinHash: true,
+        academyUserId: true,
+      },
+    });
+    if (!student) {
+      throw new NotFoundException('Student not found in this organization');
+    }
+
+    const now = new Date();
+    const pendingToken = await prisma.studentActivationToken.findFirst({
+      where: {
+        tenantId,
+        studentId,
+        consumedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: {
+        expiresAt: true,
+        purpose: true,
+        deliveryStatus: true,
+      },
+    });
+
+    const hasPortalPin = Boolean(student.portalPinHash);
+    const hasAcademyAccount = Boolean(student.academyUserId);
+    const status =
+      hasPortalPin || hasAcademyAccount
+        ? 'ACTIVE'
+        : pendingToken
+        ? 'ACTIVATION_PENDING'
+        : 'NOT_ACTIVATED';
+
+    return {
+      studentId: student.id,
+      fullName: student.fullName,
+      mobilePhone: student.mobilePhone,
+      email: student.email ?? null,
+      status,
+      hasPortalPin,
+      hasAcademyAccount,
+      pendingActivationExpiresAt: pendingToken ? pendingToken.expiresAt.toISOString() : null,
+      pendingActivationPurpose: pendingToken
+        ? (pendingToken.purpose as 'ACTIVATE' | 'PIN_RESET')
+        : null,
+      lastDeliveryStatus: pendingToken?.deliveryStatus ?? null,
+    };
+  }
+
+  async initiateStudentActivationOrReset(
+    tenantId: string,
+    studentId: string,
+    actorUserId: string,
+    purpose: 'ACTIVATE' | 'PIN_RESET'
+  ): Promise<StudentActivationActionResponse> {
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, tenantId, deletedAt: null },
+      select: {
+        id: true,
+        homeBranchId: true,
+        fullName: true,
+        mobilePhone: true,
+        email: true,
+        status: true,
+        academyUserId: true,
+        portalPinHash: true,
+        courseApplications: { select: { id: true }, take: 1 },
+      },
+    });
+    if (!student) {
+      throw new NotFoundException('Student not found in this organization');
+    }
+    if (['INACTIVE', 'SUSPENDED'].includes(student.status)) {
+      throw new BadRequestException(
+        'Cannot activate login access for an inactive or suspended student.'
+      );
+    }
+    if (student.academyUserId || student.courseApplications.length > 0) {
+      throw new BadRequestException(
+        'This student uses an Academy account to sign in. Password resets are managed through Academy sign-in.'
+      );
+    }
+    if (!student.mobilePhone && !student.email) {
+      throw new BadRequestException(
+        'Add a verified mobile number or email address before starting activation.'
+      );
+    }
+
+    const rawToken = `sa_${crypto.randomBytes(32).toString('hex')}`;
+    const tokenHash = this.cryptoService.hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+    const isLocalDebug = localAuthDebugEnabled();
+    const deliveryStatus = isLocalDebug ? 'LOCAL_DEBUG_ISSUED' : 'DELIVERY_NOT_CONFIGURED';
+
+    await prisma.$transaction(async (tx) => {
+      // Invalidate any previous unconsumed activation tokens
+      await tx.studentActivationToken.updateMany({
+        where: {
+          tenantId,
+          studentId,
+          consumedAt: null,
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
+
+      // On PIN reset, also revoke existing portal sessions so old access stops immediately
+      if (purpose === 'PIN_RESET') {
+        await tx.studentPortalSession.updateMany({
+          where: { tenantId, studentId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+      await tx.studentActivationToken.create({
+        data: {
+          tenantId,
+          studentId,
+          initiatedById: actorUserId,
+          purpose,
+          tokenHash,
+          expiresAt,
+          deliveryStatus,
+        },
+      });
+    });
+
+    await this.audit.log({
+      tenantId,
+      branchId: student.homeBranchId,
+      userId: actorUserId,
+      action:
+        purpose === 'PIN_RESET'
+          ? 'STUDENT_PIN_RESET_INITIATED'
+          : 'STUDENT_ACTIVATION_INITIATED',
+      resourceType: 'Student',
+      resourceId: studentId,
+      details: {
+        actorUserId,
+        targetStudentId: studentId,
+        purpose,
+        deliveryStatus,
+        result: 'SUCCESS',
+      },
+    });
+
+    return {
+      status: purpose === 'PIN_RESET' && student.portalPinHash ? 'ACTIVE' : 'ACTIVATION_PENDING',
+      purpose,
+      deliveryStatus,
+      expiresAt: expiresAt.toISOString(),
+      message: isLocalDebug
+        ? 'Activation link generated for local development testing.'
+        : 'Activation prepared, but SMS/email delivery is not configured in this environment.',
+      ...(isLocalDebug
+        ? {
+            devActivationToken: rawToken,
+            devActivationPath: `/activate?token=${encodeURIComponent(rawToken)}`,
+          }
+        : {}),
+    };
+  }
+
+  async completeStudentActivation(rawToken: string, pinOrPassword: string) {
+    const trimmedToken = rawToken.trim();
+    if (!trimmedToken) {
+      throw new UnauthorizedException('Activation token is required.');
+    }
+    const tokenHash = this.cryptoService.hashToken(trimmedToken);
+    const now = new Date();
+
+    const record = await prisma.studentActivationToken.findUnique({
+      where: { tokenHash },
+      include: {
+        student: {
+          select: {
+            id: true,
+            tenantId: true,
+            homeBranchId: true,
+            fullName: true,
+            mobilePhone: true,
+            email: true,
+            status: true,
+            deletedAt: true,
+            academyUserId: true,
+          },
+        },
+        organization: {
+          select: { id: true, name: true, slug: true, timezone: true, deletedAt: true },
+        },
+      },
+    });
+
+    if (
+      !record ||
+      record.consumedAt ||
+      record.revokedAt ||
+      record.expiresAt <= now ||
+      record.failedAttempts >= record.maxAttempts ||
+      record.student.tenantId !== record.tenantId ||
+      record.student.deletedAt ||
+      record.organization.deletedAt ||
+      ['INACTIVE', 'SUSPENDED'].includes(record.student.status) ||
+      record.student.academyUserId
+    ) {
+      throw new UnauthorizedException(
+        'This activation link is invalid, expired, or has already been used.'
+      );
+    }
+
+    const pinHash = await this.cryptoService.hashPassword(pinOrPassword.trim());
+
+    // Atomic single-use consume prevents replay attacks
+    const consumed = await prisma.studentActivationToken.updateMany({
+      where: {
+        id: record.id,
+        consumedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { consumedAt: now },
+    });
+    if (consumed.count !== 1) {
+      throw new UnauthorizedException('This activation link has already been used.');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.student.update({
+        where: { id: record.studentId },
+        data: { portalPinHash: pinHash },
+      });
+      // Invalidate any other pending activation tokens for this student
+      await tx.studentActivationToken.updateMany({
+        where: {
+          tenantId: record.tenantId,
+          studentId: record.studentId,
+          id: { not: record.id },
+          consumedAt: null,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
+      // On PIN reset, revoke all previous portal sessions
+      if (record.purpose === 'PIN_RESET') {
+        await tx.studentPortalSession.updateMany({
+          where: {
+            tenantId: record.tenantId,
+            studentId: record.studentId,
+            revokedAt: null,
+          },
+          data: { revokedAt: now },
+        });
+      }
+    });
+
+    const sessionToken = await this.issuePortalSession(record.studentId, record.tenantId);
+
+    await this.audit.log({
+      tenantId: record.tenantId,
+      branchId: record.student.homeBranchId,
+      userId: record.initiatedById,
+      action:
+        record.purpose === 'PIN_RESET'
+          ? 'STUDENT_PIN_RESET_COMPLETED'
+          : 'STUDENT_ACTIVATION_COMPLETED',
+      resourceType: 'Student',
+      resourceId: record.studentId,
+      details: {
+        targetStudentId: record.studentId,
+        purpose: record.purpose,
+        result: 'SUCCESS',
+      },
+    });
+
+    return {
+      token: sessionToken,
+      student: {
+        id: record.student.id,
+        fullName: record.student.fullName,
+        mobilePhone: record.student.mobilePhone,
+        email: record.student.email,
+      },
+      studio: {
+        id: record.organization.id,
+        name: record.organization.name,
+        slug: record.organization.slug,
+        timezone: record.organization.timezone,
+      },
+    };
+  }
+
+  /**
+   * Email + Password login for existing Management-created students.
+   * Resolves the original Student record and handles multi-organization duplicate emails cleanly.
+   */
+  async loginWithEmail(input: { email: string; password: string; studioSlug?: string }) {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const candidates = await prisma.student.findMany({
+      where: {
+        deletedAt: null,
+        status: { notIn: ['INACTIVE', 'SUSPENDED'] },
+        email: { equals: normalizedEmail, mode: 'insensitive' },
+        ...(input.studioSlug
+          ? { organization: { slug: input.studioSlug.toLowerCase(), deletedAt: null } }
+          : { organization: { deletedAt: null } }),
+      },
+      include: {
+        organization: { select: { id: true, name: true, slug: true, timezone: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (candidates.length === 0) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (candidates.length > 1 && !input.studioSlug) {
+      return {
+        requiresStudioSelection: true,
+        studios: candidates.map((m) => ({
+          slug: m.organization.slug,
+          name: m.organization.name,
+          studentName: '',
+        })),
+      };
+    }
+
+    if (candidates.length !== 1) {
+      throw new BadRequestException(
+        'Select your studio or contact the studio to resolve duplicate email records.'
+      );
+    }
+
+    const student = candidates[0];
+    if (student.academyUserId) {
+      throw new UnauthorizedException('Sign in with your Academy account credentials.');
+    }
+    if (!student.portalPinHash) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const ok = await this.cryptoService.comparePassword(input.password, student.portalPinHash);
+    if (!ok) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const token = await this.issuePortalSession(student.id, student.tenantId);
+    return {
+      requiresStudioSelection: false,
+      token,
+      student: {
+        id: student.id,
+        fullName: student.fullName,
+        mobilePhone: student.mobilePhone,
+        email: student.email,
+      },
+      studio: student.organization,
+    };
+  }
+
+  /**
+   * LOCAL DEVELOPMENT ONLY: Provision or reset a predictable test password (Test@12345)
+   * for an existing Management-created student. Always rejected in production.
+   */
+  async provisionLocalTestStudentLogin(
+    tenantId: string,
+    studentId: string,
+    actorUserId: string,
+    emailInput?: string
+  ) {
+    if (process.env.NODE_ENV === 'production' || !localAuthDebugEnabled()) {
+      throw new ForbiddenException(
+        'Local test login provisioning is disabled outside local development.'
+      );
+    }
+
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, tenantId, deletedAt: null },
+      select: {
+        id: true,
+        homeBranchId: true,
+        fullName: true,
+        email: true,
+        status: true,
+        academyUserId: true,
+        courseApplications: { select: { id: true }, take: 1 },
+      },
+    });
+    if (!student) {
+      throw new NotFoundException('Student not found in this organization');
+    }
+    if (['INACTIVE', 'SUSPENDED'].includes(student.status)) {
+      throw new BadRequestException(
+        'Cannot enable test login for an inactive or suspended student.'
+      );
+    }
+    if (student.academyUserId || student.courseApplications.length > 0) {
+      throw new BadRequestException(
+        'This student uses an Academy account to sign in.'
+      );
+    }
+
+    const finalEmail = (emailInput?.trim() || student.email?.trim() || '').toLowerCase();
+    if (!finalEmail || !finalEmail.includes('@')) {
+      throw new BadRequestException(
+        'Please provide a valid email address for this student before enabling test login.'
+      );
+    }
+
+    const testPassword = 'Test@12345';
+    const passwordHash = await this.cryptoService.hashPassword(testPassword);
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.student.update({
+        where: { id: student.id },
+        data: {
+          email: finalEmail,
+          portalPinHash: passwordHash,
+        },
+      });
+      await tx.studentActivationToken.updateMany({
+        where: { tenantId, studentId: student.id, consumedAt: null, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.studentPortalSession.updateMany({
+        where: { tenantId, studentId: student.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    });
+
+    await this.audit.log({
+      tenantId,
+      branchId: student.homeBranchId,
+      userId: actorUserId,
+      action: 'STUDENT_LOCAL_TEST_LOGIN_PROVISIONED',
+      resourceType: 'Student',
+      resourceId: student.id,
+      details: {
+        actorUserId,
+        targetStudentId: student.id,
+        emailUpdated: !student.email && Boolean(emailInput),
+        result: 'SUCCESS',
+      },
+    });
+
+    return {
+      status: 'ACTIVE' as const,
+      email: finalEmail,
+      testPassword,
+      message: 'Local test login enabled. Sign in at /login?mode=student with this email and password.',
+    };
   }
 
   async logout(rawToken?: string) {

@@ -4,6 +4,7 @@ import {
   UseGuards,
   Get,
   Post,
+  Patch,
   Body,
   Headers,
   Query,
@@ -23,6 +24,12 @@ import {
   StudentPortalBookSchema,
   SetStudentPinInput,
   SetStudentPinSchema,
+  CompleteStudentActivationInput,
+  CompleteStudentActivationSchema,
+  StudentEmailLoginInput,
+  StudentEmailLoginSchema,
+  UpdateStudentSelfProfileInput,
+  UpdateStudentSelfProfileSchema,
 } from '@yogaos/contracts';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 import { StudentPortalService } from './student-portal.service.js';
@@ -73,6 +80,33 @@ export class StudentAuthController {
       timestamp: new Date().toISOString(),
     };
   }
+
+  @Post('activate')
+  @HttpCode(HttpStatus.OK)
+  async completeActivation(@Body() body: CompleteStudentActivationInput) {
+    const validated = CompleteStudentActivationSchema.parse(body);
+    const data = await this.studentPortalService.completeStudentActivation(
+      validated.token,
+      validated.pinOrPassword
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('email-login')
+  @HttpCode(HttpStatus.OK)
+  async emailLogin(@Body() body: StudentEmailLoginInput) {
+    const validated = StudentEmailLoginSchema.parse(body);
+    const data = await this.studentPortalService.loginWithEmail(validated);
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
 }
 
 @Controller('public/student-portal')
@@ -85,6 +119,83 @@ export class StudentPortalController {
   async getDashboard(@Headers('authorization') authHeader?: string) {
     const token = extractBearer(authHeader);
     const data = await this.studentPortalService.getDashboard(token);
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get('v2-dashboard')
+  async getV2Dashboard(@Headers('authorization') authHeader?: string) {
+    const data = await this.studentPortalService.getV2Dashboard(extractBearer(authHeader));
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Patch('profile')
+  @HttpCode(HttpStatus.OK)
+  async updateProfile(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: UpdateStudentSelfProfileInput
+  ) {
+    const validated = UpdateStudentSelfProfileSchema.parse(body);
+    const data = await this.studentPortalService.updateSelfProfile(
+      extractBearer(authHeader),
+      validated
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('sessions/:sessionId/video-token')
+  @HttpCode(HttpStatus.OK)
+  async getEnrolledVideoToken(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('sessionId') sessionId: string
+  ) {
+    const data = await this.studentPortalService.getEnrolledStudentVideoAccess(
+      extractBearer(authHeader),
+      sessionId
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get('sessions/:sessionId/sequence')
+  async getSessionSequence(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('sessionId') sessionId: string
+  ) {
+    const data = await this.studentPortalService.getSessionSequenceForStudent(
+      extractBearer(authHeader),
+      sessionId
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get('sessions/:sessionId/live-presentation')
+  async getLivePresentation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('sessionId') sessionId: string
+  ) {
+    const data = await this.studentPortalService.getLivePresentationForStudent(
+      extractBearer(authHeader),
+      sessionId
+    );
     return {
       success: true,
       data,
