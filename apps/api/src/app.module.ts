@@ -7,6 +7,7 @@ import { BranchesModule } from './modules/branches/branches.module.js';
 import { RoomsModule } from './modules/rooms/rooms.module.js';
 import { StudentsModule } from './modules/students/students.module.js';
 import { LeadsModule } from './modules/leads/leads.module.js';
+import { AssistantModule } from './modules/assistant/assistant.module.js';
 import { ClassesModule } from './modules/classes/classes.module.js';
 import { BookingsModule } from './modules/bookings/bookings.module.js';
 import { StudentPlansModule } from './modules/student-plans/student-plans.module.js';
@@ -32,6 +33,7 @@ import { PracticeActivitiesModule } from './modules/practice-activities/practice
     RoomsModule,
     StudentsModule,
     LeadsModule,
+    AssistantModule,
     ClassesModule,
     BookingsModule,
     StudentPlansModule,

@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import './leo.css';
 import { AuthProvider } from '../context/auth-context';
 import { ThemeProvider } from '../context/theme-context';
 import { ManagementBoundary } from '../components/management-boundary';
 import { NavHeader } from '../components/nav-header';
+import { LeoLauncher } from '../components/assistant/leo/LeoLauncher';
 
 export const metadata: Metadata = {
   title: 'YogaOS Management',
@@ -24,6 +26,7 @@ export default function RootLayout({
             <ManagementBoundary>
             <main className="w-full px-3 py-4 sm:px-6 lg:px-8 sm:py-6">{children}</main>
             </ManagementBoundary>
+            <LeoLauncher />
           </AuthProvider>
         </ThemeProvider>
       </body>

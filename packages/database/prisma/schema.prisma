@@ -100,6 +100,7 @@ model User {
 
   credentials              UserCredential[]
   sessions                 Session[]
+  assistantActions         AssistantAction[]
   resetTokens              PasswordResetToken[]
   emailLoginChallenges     EmailLoginChallenge[]
   memberships              OrganizationMember[]
@@ -213,6 +214,7 @@ model Organization {
   tenantRoles             TenantRole[]
   invitations             Invitation[]
   auditLogs               AuditLog[]
+  assistantActions        AssistantAction[]
   branches                Branch[]
   rooms                   Room[]
   students                Student[]
@@ -2384,4 +2386,29 @@ model TeacherApplication {
   @@unique([vacancyId,userId])
   @@index([tenantId,status])
   @@index([userId])
+}
+
+/// Assistant Leo: a change Leo prepared that waits for the staff member's Confirm.
+/// The pinned parameters stay on the server; the browser only gets the id.
+model AssistantAction {
+  id            String    @id @default(uuid())
+  tenantId      String
+  userId        String
+  type          String
+  title         String
+  summary       String
+  params        Json
+  route         String?
+  danger        Boolean   @default(false)
+  status        String    @default("pending") // pending | executing | completed | failed | cancelled | superseded | expired
+  resultMessage String?
+  expiresAt     DateTime
+  executedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId, createdAt])
 }

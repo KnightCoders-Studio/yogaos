@@ -1,0 +1,296 @@
+/* Assistant Leo theme (ported from Technova's globals.css).
+ * `.leo-theme` scopes the tokens the Leo components use (bg-primary, text-muted-foreground, bg-leo-surface ...):
+ * they resolve only inside the assistant, so the rest of the console keeps its own look.
+ * Tailwind colours read the RGB triplets (--leo-c-*) so opacity modifiers like bg-danger/10 work;
+ * the plain CSS below reads the full colours (--primary, --accent ...). */
+.leo-theme {
+  --leo-c-background: 250 250 249;
+  --leo-c-foreground: 28 25 23;
+  --leo-c-card: 245 243 239;
+  --leo-c-muted: 236 232 225;
+  --leo-c-muted-foreground: 120 113 108;
+  --leo-c-border: 228 226 222;
+  --leo-c-input: 216 215 214;
+  --leo-c-primary: 184 134 11;
+  --leo-c-primary-foreground: 255 255 255;
+  --leo-c-accent: 251 243 220;
+  --leo-c-secondary: 41 37 36;
+  --leo-c-ring: 184 134 11;
+  --leo-c-danger: 180 35 24;
+  --leo-c-success: 21 128 61;
+  --leo-c-warning: 180 83 9;
+  --leo-c-surface: 253 252 250;
+  --leo-c-surface-2: 245 243 239;
+  --leo-c-surface-hover: 243 240 234;
+  --leo-c-accent-hover: 156 114 9;
+  --leo-c-accent-soft-hover: 247 235 200;
+  --leo-c-accent-border: 232 211 154;
+
+  --background: #FAFAF9;
+  --foreground: #1C1917;
+  --primary: #B8860B;
+  --primary-foreground: #FFFFFF;
+  --ring: #B8860B;
+  --accent: #FBF3DC;
+  --glow: rgba(184, 134, 11, 0.32);
+  --leo-accent-hover: #9C7209;
+  --leo-accent-soft-hover: #F7EBC8;
+  --leo-accent-border: #E8D39A;
+  --leo-surface: #FDFCFA;
+  --leo-surface-2: #F5F3EF;
+  --leo-surface-hover: #F3F0EA;
+  --leo-gold-1: #FFE08A;
+  --leo-gold-2: #F5B82E;
+  --leo-gold-3: #C88A12;
+  --leo-ink: #0D0B07;
+  color: rgb(var(--leo-c-foreground));
+}
+.dark .leo-theme,
+.dark.leo-theme {
+  --leo-c-background: 8 12 20;
+  --leo-c-foreground: 248 250 252;
+  --leo-c-card: 17 24 39;
+  --leo-c-muted: 26 35 53;
+  --leo-c-muted-foreground: 148 163 184;
+  --leo-c-border: 63 51 33;
+  --leo-c-input: 81 62 31;
+  --leo-c-primary: 242 193 78;
+  --leo-c-primary-foreground: 20 16 10;
+  --leo-c-accent: 58 48 32;
+  --leo-c-secondary: 56 189 248;
+  --leo-c-ring: 242 193 78;
+  --leo-c-danger: 248 113 113;
+  --leo-c-success: 74 222 128;
+  --leo-c-warning: 251 191 36;
+  --leo-c-surface: 17 24 39;
+  --leo-c-surface-2: 23 32 51;
+  --leo-c-surface-hover: 26 36 54;
+  --leo-c-accent-hover: 247 210 122;
+  --leo-c-accent-soft-hover: 69 57 35;
+  --leo-c-accent-border: 107 86 38;
+
+  --background: #080C14;
+  --foreground: #F8FAFC;
+  --primary: #F2C14E;
+  --primary-foreground: #14100A;
+  --ring: #F2C14E;
+  --accent: #3A3020;
+  --glow: rgba(242, 193, 78, 0.3);
+  --leo-accent-hover: #F7D27A;
+  --leo-accent-soft-hover: #453923;
+  --leo-accent-border: #6B5626;
+  --leo-surface: #111827;
+  --leo-surface-2: #172033;
+  --leo-surface-hover: #1A2436;
+}
+
+.leo-gold-text {
+  background: linear-gradient(100deg, var(--leo-gold-3, #C88A12) 0%, var(--leo-gold-2, #F5B82E) 45%, var(--leo-gold-1, #FFE08A) 60%, var(--leo-gold-3, #C88A12) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+/* On a light surface the pale highlight of the gradient above vanishes ("e" and "o" of "Leo"):
+   a deeper gold that stays readable on white; dark mode keeps the bright gradient. */
+.leo-gold-text--on-light {
+  background-image: linear-gradient(100deg, #A86A06 0%, #C8860C 40%, #D99A14 60%, #A86A06 100%);
+}
+.dark .leo-gold-text--on-light {
+  background-image: linear-gradient(100deg, var(--leo-gold-3, #C88A12) 0%, var(--leo-gold-2, #F5B82E) 45%, var(--leo-gold-1, #FFE08A) 60%, var(--leo-gold-3, #C88A12) 100%);
+}
+
+.leo-mark {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  isolation: isolate;
+}
+/* gold ring: a conic gradient masked to a thin circle */
+.leo-mark__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  padding: max(1.5px, 6%);
+  background: conic-gradient(from 0deg, #C88A12, #FFE08A, #F5B82E, #8A5A06, #C88A12);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  z-index: 2;
+}
+.leo-mark__core {
+  position: absolute;
+  inset: max(1.5px, 6%);
+  overflow: hidden;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #1E1709 0%, #0D0B07 70%);
+  z-index: 1;
+}
+.leo-mark__img {
+  position: absolute;
+  inset: 6%;
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+}
+.leo-mark__monogram {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  font-size: 0.55em;
+  letter-spacing: 0.02em;
+}
+/* the light sweep that crosses the lion while Leo thinks */
+.leo-mark__shine {
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 236, 170, 0.55) 48%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 236, 170, 0.55) 52%, transparent 65%);
+  transform: translateX(-120%);
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+.leo-mark__halo {
+  position: absolute;
+  inset: -18%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(245, 184, 46, 0.45) 0%, rgba(245, 184, 46, 0) 70%);
+  opacity: 0;
+  z-index: 0;
+}
+
+.leo-mark--idle .leo-mark__halo { animation: leo-breathe 4.5s ease-in-out infinite; }
+.leo-mark--thinking .leo-mark__ring { animation: leo-spin 1.6s linear infinite; }
+.leo-mark--thinking .leo-mark__halo { animation: leo-pulse 1.6s ease-in-out infinite; }
+.leo-mark--thinking .leo-mark__shine { animation: leo-sweep 1.9s cubic-bezier(0.45, 0, 0.2, 1) infinite; }
+.leo-mark--thinking .leo-mark__img,
+.leo-mark--thinking .leo-mark__monogram { animation: leo-nod 1.6s ease-in-out infinite; }
+
+@keyframes leo-spin { to { transform: rotate(360deg); } }
+@keyframes leo-breathe { 0%, 100% { opacity: 0.15; transform: scale(0.96); } 50% { opacity: 0.5; transform: scale(1.04); } }
+@keyframes leo-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.94); } 50% { opacity: 0.95; transform: scale(1.12); } }
+@keyframes leo-sweep { 0% { transform: translateX(-120%); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translateX(120%); opacity: 0; } }
+@keyframes leo-nod { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.045); filter: brightness(1.18) drop-shadow(0 0 4px rgba(255, 210, 110, 0.65)); } }
+
+/* "Leo is thinking" dots (solid gold: Technova's --accent is the soft tint) */
+.leo-dots { display: inline-flex; gap: 3px; margin-left: 2px; }
+.leo-dots > i { width: 4px; height: 4px; border-radius: 9999px; background: var(--primary); animation: leo-dot 1.2s ease-in-out infinite; }
+.leo-dots > i:nth-child(2) { animation-delay: 0.15s; }
+.leo-dots > i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes leo-dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+
+/* floating launcher */
+.leo-launcher {
+  background: linear-gradient(135deg, #17120A 0%, #0D0B07 60%, #221A0A 100%);
+  box-shadow: 0 10px 30px -8px rgba(200, 138, 18, 0.55), 0 0 0 1px rgba(245, 184, 46, 0.45), inset 0 1px 0 rgba(255, 224, 138, 0.18);
+}
+.leo-launcher:hover { box-shadow: 0 14px 36px -8px rgba(200, 138, 18, 0.7), 0 0 0 1px rgba(255, 224, 138, 0.8), inset 0 1px 0 rgba(255, 224, 138, 0.25); }
+.leo-panel-head { background: linear-gradient(120deg, #120E07 0%, #1D160A 55%, #2A1F0B 100%); }
+.leo-panel { box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(232, 211, 154, 0.55); }
+.dark .leo-panel { box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(107, 86, 38, 0.9); }
+@keyframes leo-pop { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+.leo-pop { animation: leo-pop 0.22s ease-out; transform-origin: bottom right; }
+
+/* voice states of the badge: listening = steady bright halo, speaking = quick beat */
+.leo-mark--listening .leo-mark__halo { opacity: 0.55; transform: scale(1.02); transition: opacity 0.2s ease; }
+.leo-mark--speaking .leo-mark__halo { animation: leo-beat 0.9s ease-in-out infinite; }
+.leo-mark--speaking .leo-mark__img,
+.leo-mark--speaking .leo-mark__monogram { filter: brightness(1.12) drop-shadow(0 0 3px rgba(255, 210, 110, 0.55)); }
+@keyframes leo-beat { 0%, 100% { opacity: 0.4; transform: scale(0.98); } 45% { opacity: 1; transform: scale(1.16); } }
+
+/* Leo voice: the orb. `--leo-level` (0..1) is written every animation frame from the real mic / playback level. */
+.leo-orb {
+  --leo-level: 0;
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+}
+.leo-orb__glow {
+  position: absolute;
+  inset: 8%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(245, 184, 46, 0.42) 0%, rgba(245, 184, 46, 0.12) 45%, rgba(245, 184, 46, 0) 70%);
+  opacity: calc(0.35 + var(--leo-level) * 0.65);
+  transform: scale(calc(0.9 + var(--leo-level) * 0.35));
+  z-index: 0;
+}
+.leo-orb__ring {
+  position: absolute;
+  inset: 22%;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(245, 184, 46, 0.7);
+  box-shadow: 0 0 14px -2px rgba(245, 184, 46, 0.45), inset 0 0 10px -4px rgba(255, 224, 138, 0.5);
+  transform: scale(calc(1 + var(--leo-level) * var(--k, 0.3)));
+  opacity: calc(var(--o, 0.6) + var(--leo-level) * 0.4);
+  z-index: 1;
+  will-change: transform, opacity;
+}
+.leo-orb__ring--1 { --k: 0.18; --o: 0.75; }
+.leo-orb__ring--2 { --k: 0.42; --o: 0.42; inset: 15%; border-color: rgba(255, 224, 138, 0.5); }
+.leo-orb__ring--3 { --k: 0.7; --o: 0.22; inset: 8%; border-color: rgba(200, 138, 18, 0.45); }
+/* rotating arc while Leo thinks / acts / (re)connects */
+.leo-orb__arc {
+  position: absolute;
+  inset: 17%;
+  border-radius: 9999px;
+  padding: 2px;
+  background: conic-gradient(from 0deg, rgba(245, 184, 46, 0) 0deg, rgba(255, 224, 138, 0.95) 70deg, rgba(245, 184, 46, 0) 140deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0;
+  z-index: 2;
+}
+.leo-orb__mark { position: relative; z-index: 3; }
+.leo-orb[data-state="thinking"] .leo-orb__arc,
+.leo-orb[data-state="acting"] .leo-orb__arc,
+.leo-orb[data-state="connecting"] .leo-orb__arc,
+.leo-orb[data-state="reconnecting"] .leo-orb__arc { opacity: 1; animation: leo-spin 1.4s linear infinite; }
+.leo-orb[data-state="acting"] .leo-orb__arc { animation-duration: 0.9s; }
+.leo-orb[data-state="thinking"] .leo-orb__ring,
+.leo-orb[data-state="acting"] .leo-orb__ring { animation: leo-orb-wave 1.8s ease-in-out infinite; }
+.leo-orb[data-state="thinking"] .leo-orb__ring--2,
+.leo-orb[data-state="acting"] .leo-orb__ring--2 { animation-delay: 0.3s; }
+.leo-orb[data-state="thinking"] .leo-orb__ring--3,
+.leo-orb[data-state="acting"] .leo-orb__ring--3 { animation-delay: 0.6s; }
+.leo-orb[data-state="connecting"] .leo-orb__ring,
+.leo-orb[data-state="reconnecting"] .leo-orb__ring { opacity: 0.25; }
+.leo-orb[data-state="user_speaking"] .leo-orb__ring--1 { border-color: rgba(255, 236, 170, 0.95); }
+.leo-orb[data-state="error"] .leo-orb__ring { border-color: rgba(220, 38, 38, 0.45); box-shadow: none; opacity: 0.5; transform: none; }
+.leo-orb[data-state="error"] .leo-orb__glow { background: radial-gradient(circle, rgba(220, 38, 38, 0.18) 0%, rgba(220, 38, 38, 0) 70%); opacity: 1; transform: none; }
+.leo-orb[data-state="error"] .leo-orb__mark { filter: grayscale(0.6); opacity: 0.8; }
+@keyframes leo-orb-wave { 0%, 100% { transform: scale(1); opacity: 0.35; } 50% { transform: scale(1.12); opacity: 0.8; } }
+
+/* the voice dock (replaces the composer in voice mode); hotel --surface / --accent-soft -> --leo-surface / --accent */
+.leo-voice-dock { background: linear-gradient(180deg, var(--leo-surface, var(--background)) 0%, color-mix(in srgb, var(--accent) 45%, var(--leo-surface, var(--background))) 100%); }
+.dark .leo-voice-dock { background: linear-gradient(180deg, #120E07 0%, #1A140A 100%); border-color: rgba(107, 86, 38, 0.7); }
+
+/* gold "live" dot on the launcher while a voice session is open */
+.leo-live-dot { box-shadow: 0 0 0 0 rgba(245, 184, 46, 0.7); animation: leo-live 1.8s ease-out infinite; }
+.leo-launcher__live {
+  position: absolute;
+  top: 3px;
+  left: 38px;
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #FFE08A, #F5B82E 60%, #C88A12);
+  border: 2px solid #0D0B07;
+  z-index: 3;
+}
+@keyframes leo-live { 0% { box-shadow: 0 0 0 0 rgba(245, 184, 46, 0.7); } 70% { box-shadow: 0 0 0 7px rgba(245, 184, 46, 0); } 100% { box-shadow: 0 0 0 0 rgba(245, 184, 46, 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .leo-mark__ring, .leo-mark__halo, .leo-mark__shine, .leo-mark__img, .leo-mark__monogram, .leo-dots > i, .leo-pop { animation: none !important; }
+  .leo-mark--thinking .leo-mark__halo, .leo-mark--speaking .leo-mark__halo { opacity: 0.6; }
+  .leo-orb__ring, .leo-orb__arc, .leo-orb__glow, .leo-live-dot { animation: none !important; transition: none !important; }
+  .leo-orb__ring, .leo-orb__glow { transform: none !important; }
+}

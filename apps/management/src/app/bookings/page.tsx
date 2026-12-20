@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { WalkInModal } from '../../components/walkin-modal';
@@ -60,6 +61,7 @@ export default function BookingsOverviewPage() {
   useEffect(() => {
     loadBookings(bookings.length > 0);
   }, [activeTenantId, selectedStatus, page]);
+  useLeoRefresh(() => loadBookings(true));
 
   const statusTabs: Array<{ value: string; label: string }> = [
     { value: '', label: `All (${total})` },

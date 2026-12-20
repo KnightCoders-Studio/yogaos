@@ -21,3 +21,4 @@ export * from './dashboard.js';
 export * from './payroll.js';
 
 export * from "./institute.js";
+export * from './assistant.js';

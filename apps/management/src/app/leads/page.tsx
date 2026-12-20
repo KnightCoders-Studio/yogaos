@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
@@ -128,6 +129,7 @@ export default function LeadsPipelinePage() {
   useEffect(() => {
     loadLeads();
   }, [activeTenantId, page, selectedStatus, selectedSource]);
+  useLeoRefresh(() => loadLeads());
 
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
