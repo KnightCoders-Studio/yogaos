@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {
   prisma,
   Prisma,
@@ -257,7 +258,7 @@ export async function autoEnrollNewBatchSessionsForMemberships(
   let enrolledCount = 0;
   for (const membership of activeMemberships) {
     try {
-      const result = await prisma.$transaction((tx) => autoEnrollMembershipInBatchSessions(tx, {
+      const result = await serializableTransaction((tx) => autoEnrollMembershipInBatchSessions(tx, {
         tenantId,
         studentId: membership.studentId,
         membershipId: membership.id,
@@ -266,7 +267,7 @@ export async function autoEnrollNewBatchSessionsForMemberships(
         expiryDate: membership.expiryDate,
         planName: membership.planNameSnapshot,
         sessionIds,
-      }), { isolationLevel: 'Serializable' });
+      }));
       enrolledCount += result.enrolledCount;
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) ||

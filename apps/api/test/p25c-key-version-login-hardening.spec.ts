@@ -36,6 +36,7 @@ describe('P25c Security Hardening: Startup Secret Guard, Encryption Key Versioni
       REDIS_PASSWORD: 'prod_redis_strong_password_88',
       CURRENT_ENCRYPTION_KEY_VERSION: '2',
       ENCRYPTION_KEYS_JSON: JSON.stringify({ '2': validKeyV2B64 }),
+      CORS_ALLOWED_ORIGINS: 'https://academy.example.com,https://manage.example.com',
       ...overrides,
     };
   }
@@ -69,6 +70,12 @@ describe('P25c Security Hardening: Startup Secret Guard, Encryption Key Versioni
         })
       )
     ).not.toThrow();
+
+    // CORS must be explicit https app origins, never localhost
+    expect(() => assertProductionSecretsSafe(validProdEnv({ CORS_ALLOWED_ORIGINS: undefined }))).toThrow(/CORS_ALLOWED_ORIGINS/);
+    expect(() => assertProductionSecretsSafe(validProdEnv({ CORS_ALLOWED_ORIGINS: 'http://localhost:3000' }))).toThrow(/CORS origin/);
+    expect(() => assertProductionSecretsSafe(validProdEnv({ CORS_ALLOWED_ORIGINS: 'http://academy.example.com' }))).toThrow(/CORS origin/);
+    expect(() => assertProductionSecretsSafe(validProdEnv({ ALLOW_LOCAL_AUTH_DEBUG: 'true' }))).toThrow(/ALLOW_LOCAL_AUTH_DEBUG/);
 
     // Rejects default JWT_SECRET
     expect(() =>
@@ -339,6 +346,7 @@ describe('P25c Security Hardening: Startup Secret Guard, Encryption Key Versioni
     const postVerifyLogin = await authService.login({ email, password }, { ip: unrecognizedIp });
     expect(postVerifyLogin.token).toBeTruthy();
   },
-  20000
+  // Many bcrypt logins: allow headroom when the whole suite runs in parallel.
+  60000
 );
 });

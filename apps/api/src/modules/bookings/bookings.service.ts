@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import { creditedHeartbeatSeconds, onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import {
   Injectable,
@@ -169,7 +170,7 @@ export class BookingsService {
     const resolvedAttendanceMode = data.attendanceMode ?? eligibility.attendanceMode ?? availableModes[0];
 
     // 5. Enforce capacity transactionally
-    const booking = await prisma.$transaction(async (tx) => {
+    const booking = await serializableTransaction(async (tx) => {
       const current=await tx.classSessionInstance.findFirst({where:{id:session.id,tenantId,status:{in:['SCHEDULED','IN_PROGRESS']},endTimestamp:{gt:new Date()}}});
       if(!current)throw new ConflictException('Class is no longer bookable');
       if (!classAttendanceModes(current.deliveryMode).includes(resolvedAttendanceMode)) {
@@ -321,7 +322,7 @@ export class BookingsService {
       });
 
       return created;
-    },{isolationLevel:'Serializable'});
+    });
 
     await this.audit.log({
       tenantId,
@@ -385,7 +386,7 @@ export class BookingsService {
     }
 
     // Cancel booking and auto-promote waitlist entry if queue exists
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await serializableTransaction(async (tx) => {
       const current=await tx.booking.findFirst({where:{id:existing.id,tenantId}});if(!current||current.status!==existing.status||current.isPassCreditDeducted!==existing.isPassCreditDeducted)throw new ConflictException('Booking changed. Refresh and retry.');
       // Refund credit if it was previously deducted
       if (existing.isPassCreditDeducted && existing.studentMembershipId) {
@@ -434,7 +435,7 @@ export class BookingsService {
       });
 
       return cancelledBooking;
-    },{isolationLevel:'Serializable'});
+    });
 
     await this.audit.log({
       tenantId,

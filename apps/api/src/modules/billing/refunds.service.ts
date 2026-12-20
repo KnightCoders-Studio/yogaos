@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {
   Injectable,
   NotFoundException,
@@ -106,7 +107,7 @@ export class RefundsService {
     const refundMode = (data.refundMode as PaymentMode) || payment.paymentMode;
 
     // 3. Process Refund in Transaction
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await serializableTransaction(async (tx) => {
       const current=await tx.paymentTransaction.findFirst({where:{id:payment.id,tenantId}});
       if(!current||Number(current.refundedAmount)!==currentRefunded||!([PaymentStatus.COMPLETED,PaymentStatus.PARTIALLY_REFUNDED] as string[]).includes(current.status))throw new BadRequestException('Payment changed. Refresh and retry.');
       const refundNumber = await this.numberingService.getNextRefundNumber(tx, tenantId, now);
@@ -211,7 +212,7 @@ export class RefundsService {
       });
 
       return refundRecord;
-    },{isolationLevel:'Serializable'});
+    });
 
     await this.audit.log({
       tenantId,

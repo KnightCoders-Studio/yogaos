@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {allowsCourse,journeyCourseFilter} from '../../common/guards/academy-role.js';
 import {assertStudentSessionOrigin} from '../../common/security/student-session-policy.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
@@ -436,7 +437,7 @@ export class InstituteService {
   }
   private async stockBalance(db:any,tenantId:string,productId:string){const rows=await table(db,'stock').groupBy({by:['kind'],where:{tenantId,productId},_sum:{quantity:true}});return rows.reduce((n:number,r:any)=>n+(r.kind==='IN'?1:-1)*(r._sum.quantity??0),0);}
   private async transaction<T>(fn:(db:any)=>Promise<T>):Promise<T>{
-    try{return await prisma.$transaction(fn,{isolationLevel:'Serializable'});}catch(e:any){if(e.code==='P2034')throw new ConflictException('Concurrent change detected. Refresh and retry.');if(e.code==='P2002')throw new ConflictException('Duplicate record');if(e.code==='P2003')throw new ConflictException('Record is used by another module');throw e;}
+    try{return await serializableTransaction(fn);}catch(e:any){if(e.code==='P2034')throw new ConflictException('Concurrent change detected. Refresh and retry.');if(e.code==='P2002')throw new ConflictException('Duplicate record');if(e.code==='P2003')throw new ConflictException('Record is used by another module');throw e;}
   }
   async save(user:AuthenticatedUser,key:string,body:unknown,id?:string){
     const tenantId=this.context(user,key);const spec=getSpec(key);if(id&&spec.createOnly)bad('This record is immutable');

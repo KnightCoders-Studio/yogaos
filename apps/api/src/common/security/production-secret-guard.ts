@@ -205,6 +205,19 @@ export function assertProductionSecretsSafe(
     );
   }
 
+  // Browsers may only call the API from the real app domains.
+  const origins = (env.CORS_ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
+  if (!origins.length) {
+    throw new Error('CRITICAL SECURITY CONFIGURATION: Production deployment requires CORS_ALLOWED_ORIGINS (comma-separated https app URLs).');
+  }
+  const badOrigin = origins.find((o) => !/^https:\/\/[^/\s]+$/.test(o) || /localhost|127\.0\.0\.1|\[::1\]/i.test(o));
+  if (badOrigin) {
+    throw new Error(`CRITICAL SECURITY CONFIGURATION: CORS origin "${badOrigin}" must be an https URL without a path, and not localhost.`);
+  }
+  if (env.ALLOW_LOCAL_AUTH_DEBUG === 'true') {
+    throw new Error('CRITICAL SECURITY CONFIGURATION: ALLOW_LOCAL_AUTH_DEBUG must not be enabled in production.');
+  }
+
   if (hasDefaultPostgresSecret(env)) {
     throw new Error(
       'CRITICAL SECURITY CONFIGURATION: Production deployment cannot use the default .env.example POSTGRES_PASSWORD / DATABASE_URL credential.'

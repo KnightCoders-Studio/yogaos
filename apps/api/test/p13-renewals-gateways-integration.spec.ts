@@ -1,3 +1,4 @@
+import { createLegacyCreditPlan } from './support/legacy-plans.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as crypto from 'node:crypto';
 import {
@@ -65,7 +66,10 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
 
   const razorpaySecret = 'rzp_sec_test_12345';
 
+  const previousSandbox = process.env.ALLOW_TEST_PAYMENT_SANDBOX;
   beforeAll(async () => {
+    // The staff-side gateway flow is only reachable in the explicit test sandbox.
+    process.env.ALLOW_TEST_PAYMENT_SANDBOX = 'true';
     auditService = new AuditService();
     taxSettingsService = new TaxSettingsService(auditService);
     numberingService = new NumberingService();
@@ -236,9 +240,7 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
     createdStudentIds.push(studentB1);
 
     // 6. Create Membership Plans
-    planA = await plansService.createPlan(
-      tenantA,
-      {
+    planA = await createLegacyCreditPlan(tenantA, {
         name: 'Monthly 10 Class Pass',
         planType: 'CLASS_PACK',
         price: 4500,
@@ -246,9 +248,7 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
         validityDays: 30,
         durationDays: 30,
         isMultiBranchValid: true,
-      },
-      staffA
-    );
+      });
 
     planUnlimitedA = await plansService.createPlan(
       tenantA,
@@ -263,9 +263,7 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
       staffA
     );
 
-    planB = await plansService.createPlan(
-      tenantB,
-      {
+    planB = await createLegacyCreditPlan(tenantB, {
         name: 'Mumbai 10 Class Pass',
         planType: 'CLASS_PACK',
         price: 5000,
@@ -273,9 +271,7 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
         validityDays: 30,
         durationDays: 30,
         isMultiBranchValid: true,
-      },
-      staffB
-    );
+      });
 
     // 7. Create Existing Memberships:
     // (a) One expiring in 3 days
@@ -347,6 +343,7 @@ describe('P13 Real Database Integration Tests (Renewals, Reminders, Payment Gate
   });
 
   afterAll(async () => {
+    process.env.ALLOW_TEST_PAYMENT_SANDBOX = previousSandbox;
     // Teardown test orgs and associated cascade records
     for (const orgId of createdOrgIds) {
       await prisma.organization.delete({ where: { id: orgId } }).catch(() => {});

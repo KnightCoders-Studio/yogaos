@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {
   Injectable,
   NotFoundException,
@@ -114,7 +115,7 @@ export class PaymentsService {
     const now = new Date();
 
     // 4. Record Payment in Transaction
-    const transaction = await prisma.$transaction(async (tx) => {
+    const transaction = await serializableTransaction(async (tx) => {
       if(invoice){invoice=await tx.taxInvoice.findFirst({where:{id:invoice.id,tenantId,studentId:student.id}});if(!invoice||!['ISSUED','PARTIALLY_PAID'].includes(invoice.status)||data.amount>Number(invoice.balanceDue)+0.001)throw new BadRequestException('Invoice balance or status changed. Refresh and retry.');}
       if(invoice?.razorpayKeyId && (!verifiedRazorpay || verifiedRazorpay.orderId!==invoice.razorpayOrderId || Math.round(data.amount*100)!==invoice.razorpayAmountMinor))throw new BadRequestException("Invoice is reserved for Razorpay reconciliation");
       if(verifiedRazorpay && (!invoice?.razorpayOrderId || verifiedRazorpay.orderId!==invoice.razorpayOrderId))throw new BadRequestException("Verified gateway order mismatch");
@@ -258,7 +259,7 @@ export class PaymentsService {
       }
 
       return payment;
-    },{isolationLevel:'Serializable'});
+    });
 
     await this.audit.log({
       tenantId,

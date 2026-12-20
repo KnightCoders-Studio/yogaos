@@ -1742,6 +1742,7 @@ model Sequence {
 
   @@index([tenantId, status])
   @@index([tenantId, title])
+  @@index([tenantId, folderId])
 }
 
 model SequenceVersion {

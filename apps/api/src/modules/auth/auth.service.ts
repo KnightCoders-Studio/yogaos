@@ -1,4 +1,5 @@
 import { localAuthDebugEnabled } from '../../common/security/dev-auth-policy.js';
+import { appUrl, emailConfigured, sendEmail } from '../../common/services/email.js';
 import {
   Injectable,
   Optional,
@@ -225,10 +226,17 @@ export class AuthService {
           userAgent: meta.userAgent,
         });
 
-        logger.info(
-          { userId: user.id, ipAddress: clientIp },
-          '[SANDBOX EMAIL] Login verification challenge issued for unrecognized IP'
-        );
+        logger.info({ userId: user.id, ipAddress: clientIp }, 'Login verification challenge issued for unrecognized IP');
+        if (emailConfigured()) {
+          const portal = data.portal === 'MANAGEMENT' ? 'MANAGEMENT' : 'ACADEMY';
+          const link = `${appUrl(portal)}/verify-sign-in?token=${encodeURIComponent(rawChallengeToken)}`;
+          await sendEmail({
+            to: user.email,
+            toName: user.fullName,
+            subject: 'Confirm your YogaOS sign-in',
+            text: `Namaste ${user.fullName},\n\nSomeone is signing in to your account from a new location. If this is you, open this link on the same device within 15 minutes, then sign in again:\n\n${link}\n\nIf this was not you, change your password.\n\nYogaOS`,
+          }).catch((err) => logger.warn({ err, userId: user.id }, 'Login verification email failed'));
+        }
 
         const isDev = localAuthDebugEnabled();
         throw new UnauthorizedException({
@@ -424,7 +432,7 @@ export class AuthService {
     data: ForgotPasswordRequest,
     meta: { ip?: string; userAgent?: string } = {}
   ): Promise<{ message: string; resetToken?: string }> {
-    if(!localAuthDebugEnabled())return {message:'Password reset email delivery is not configured. Contact your administrator.'};
+    if(!localAuthDebugEnabled()&&!emailConfigured())return {message:'Password reset email delivery is not configured. Contact your administrator.'};
     const email = data.email.toLowerCase();
     const user = await prisma.user.findUnique({ where: { email } });
 
@@ -453,9 +461,21 @@ export class AuthService {
       userAgent: meta.userAgent,
     });
 
+    if (emailConfigured()) {
+      const portal = data.portal === 'MANAGEMENT' ? 'MANAGEMENT' : 'ACADEMY';
+      const link = `${appUrl(portal)}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      // Delivery problems are logged, never revealed: the response must not show whether the email exists.
+      await sendEmail({
+        to: user.email,
+        toName: user.fullName,
+        subject: 'Reset your YogaOS password',
+        text: `Namaste ${user.fullName},\n\nWe received a request to reset your password. Open this link within 1 hour to choose a new one:\n\n${link}\n\nIf you did not ask for this, you can ignore this email; your password stays the same.\n\nYogaOS`,
+      }).catch((err) => logger.warn({ err, userId: user.id }, 'Password reset email failed'));
+    }
+
     const isDev = localAuthDebugEnabled();
     return {
-      message: 'If an account exists for that email, a password reset link has been generated.',
+      message: 'If an account exists for that email, a password reset link has been sent.',
       ...(isDev ? { resetToken: rawToken } : {}),
     };
   }

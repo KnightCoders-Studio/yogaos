@@ -133,15 +133,50 @@ export const TenantRoleDetailsSchema = z.object({
 });
 export type TenantRoleDetails = z.infer<typeof TenantRoleDetailsSchema>;
 
-export const PublicTrialInquiryRequestSchema = z.object({
-  fullName: z.string().min(2, 'Full name is required').max(150),
-  phone: phoneField(),
-  email: z.string().email().optional().nullable(),
-  branchId: z.string().uuid().optional().nullable(),
-  sessionInstanceId: z.string().uuid().optional().nullable(),
-  notes: z.string().max(1000).optional().nullable(),
-});
+export const PublicTrialInquiryRequestSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Full name is required').max(150),
+    phone: phoneField(),
+    email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254).optional().nullable(),
+    branchId: z.string().uuid().optional().nullable(),
+    /** When set, this is a free trial booking for that class; otherwise a plain enquiry. */
+    sessionInstanceId: z.string().uuid().optional().nullable(),
+    notes: z.string().trim().max(1000).optional().nullable(),
+    emergencyContactName: z.string().trim().max(150).optional().nullable(),
+    emergencyContactPhone: z.string().trim().max(32).optional().nullable(),
+    emergencyContactRelation: z.string().trim().max(64).optional().nullable(),
+    acceptedTerms: z.boolean().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.sessionInstanceId) return;
+    // A trial puts someone on a real class roster, so the studio needs an emergency contact.
+    if (!data.emergencyContactName || data.emergencyContactName.length < 2)
+      ctx.addIssue({ code: 'custom', path: ['emergencyContactName'], message: 'Emergency contact name is required' });
+    const phoneCheck = phoneField('Enter a valid emergency contact phone (8–15 digits)').safeParse(data.emergencyContactPhone ?? '');
+    if (!phoneCheck.success)
+      ctx.addIssue({ code: 'custom', path: ['emergencyContactPhone'], message: phoneCheck.error.issues[0]?.message ?? 'Enter a valid emergency contact phone' });
+    if (!data.emergencyContactRelation || data.emergencyContactRelation.length < 2)
+      ctx.addIssue({ code: 'custom', path: ['emergencyContactRelation'], message: 'Emergency contact relation is required' });
+    if (data.acceptedTerms !== true)
+      ctx.addIssue({ code: 'custom', path: ['acceptedTerms'], message: 'Please confirm you are fit to take part in a yoga class' });
+  });
 export type PublicTrialInquiryRequest = z.input<typeof PublicTrialInquiryRequestSchema>;
+
+export type PublicTrialInquiryResponse = {
+  leadId: string;
+  status: string;
+  message: string;
+  /** Present when a free trial seat was reserved. */
+  trial?: {
+    bookingId: string;
+    className: string;
+    startTimestamp: string;
+    endTimestamp: string;
+    branchName: string;
+    address: string;
+    instructorName: string;
+  };
+};
 
 export const PublicStudioInfoSchema = z.object({
   id: z.string().uuid(),
@@ -168,6 +203,7 @@ export const PublicStudioInfoSchema = z.object({
       startTimestamp: z.string(),
       endTimestamp: z.string(),
       capacity: z.number(),
+      seatsLeft: z.number().optional(),
     })
   ),
 });

@@ -10,6 +10,7 @@ const publicRoutes = [
   '/register',
   '/forgot-password',
   '/reset-password',
+  '/verify-sign-in',
   '/accept-invite',
   '/unauthorized',
 ];

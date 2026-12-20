@@ -8,6 +8,8 @@ import {
   NotFoundException,
   UnauthorizedException,
   BadRequestException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { prisma, Prisma, BookingStatus, MembershipStatus } from '@yogaos/database';
 import { classAttendanceModes } from '@yogaos/contracts';
@@ -34,6 +36,9 @@ function phoneDigits(phone: string): string {
   return phone.replace(/\D/g, '');
 }
 
+
+const PIN_MAX_FAILURES = 5;
+const PIN_LOCK_WINDOW_MS = 15 * 60 * 1000;
 @Injectable()
 export class StudentPortalService {
   constructor(
@@ -220,7 +225,15 @@ export class StudentPortalService {
         'No PIN/password set yet. Please sign in once using Mobile OTP and set a PIN in your dashboard.'
       );
     }
+    // Per-account lockout: a short PIN must not be guessable by spreading attempts across many IPs.
+    const windowStart = new Date(Date.now() - PIN_LOCK_WINDOW_MS);
+    const lastSuccess = await prisma.auditLog.findFirst({ where: { action: 'STUDENT_PIN_LOGIN_OK', resourceId: student.id, createdAt: { gte: windowStart } }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    const recentFailures = await prisma.auditLog.count({ where: { action: 'STUDENT_PIN_LOGIN_FAILED', resourceId: student.id, createdAt: { gte: lastSuccess?.createdAt ?? windowStart } } });
+    if (recentFailures >= PIN_MAX_FAILURES) {
+      throw new HttpException('Too many wrong PIN attempts. Try again in 15 minutes, or sign in with OTP.', HttpStatus.TOO_MANY_REQUESTS);
+    }
     const ok = await this.cryptoService.comparePassword(input.pinOrPassword, student.portalPinHash);
+    await prisma.auditLog.create({ data: { tenantId: student.tenantId, action: ok ? 'STUDENT_PIN_LOGIN_OK' : 'STUDENT_PIN_LOGIN_FAILED', resourceType: 'Student', resourceId: student.id } });
     if (!ok) {
       throw new UnauthorizedException('Invalid mobile number or PIN/password');
     }

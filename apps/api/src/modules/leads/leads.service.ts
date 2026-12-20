@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { prisma, LeadStatus, LeadSource, StudentStatus } from '@yogaos/database';
+import { studentIdsByPhone } from '../../common/utils/phone.util.js';
 import {
   CreateLeadRequest,
   UpdateLeadRequest,
@@ -57,9 +58,9 @@ export class LeadsService {
     const lead = await this.getLead(tenantId, leadId, branchScope);
     if (!lead.email) throw new BadRequestException('Add an email address to this lead before sending');
     const apiKey = process.env.BREVO_API_KEY;
-    const from = process.env.LEADS_EMAIL_FROM;
+    const from = process.env.EMAIL_FROM || process.env.LEADS_EMAIL_FROM;
     if (!apiKey || !from) {
-      throw new ServiceUnavailableException('Lead email is not configured. Set BREVO_API_KEY and LEADS_EMAIL_FROM on the API server.');
+      throw new ServiceUnavailableException('Lead email is not configured. Set BREVO_API_KEY and EMAIL_FROM on the API server.');
     }
 
     const organization = await prisma.organization.findUnique({ where: { id: tenantId }, select: { name: true } });
@@ -436,6 +437,7 @@ export class LeadsService {
         deletedAt: null,
         OR: [
           { mobilePhone: lead.phone.trim() },
+          { id: { in: await studentIdsByPhone(prisma, tenantId, lead.phone) } },
           lead.email ? { email: lead.email.trim().toLowerCase() } : { id: 'no-match' },
         ],
       },
@@ -447,6 +449,21 @@ export class LeadsService {
       if (existingStudent) {
         // Link to existing student without creating duplicate
         studentId = existingStudent.id;
+        if (existingStudent.status === 'TRIAL' || existingStudent.status === 'LEAD') {
+          // A website trial student joins for real: activate with the details the front desk confirmed.
+          await tx.student.update({
+            where: { id: existingStudent.id },
+            data: {
+              status: 'ACTIVE' as StudentStatus,
+              homeBranchId: data.homeBranchId,
+              emergencyContactName: data.emergencyContactName,
+              emergencyContactPhone: data.emergencyContactPhone,
+              emergencyContactRelation: data.emergencyContactRelation,
+              ...(data.dateOfBirth ? { dateOfBirth: new Date(data.dateOfBirth) } : {}),
+              ...(data.gender ? { gender: data.gender } : {}),
+            },
+          });
+        }
         await tx.studentActivity.create({
           data: {
             tenantId,

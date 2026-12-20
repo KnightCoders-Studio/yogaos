@@ -318,7 +318,10 @@ describe('Phase 1 Integration Tests (Media Protection, Kokoro TTS & Element Temp
     );
   });
 
-  it(
+  // Needs the Kokoro model weights (not in git); skipped on machines without them.
+  const ttsModelDir = process.env.TTS_MODEL_DIR || path.resolve(process.cwd(), 'tts-models');
+  const ttsModelsPresent = ['kokoro-v1.0.int8.onnx', 'voices-v1.0.bin'].every((f) => fs.existsSync(path.join(ttsModelDir, f)));
+  it.skipIf(!ttsModelsPresent)(
     'generates real Kokoro TTS audio, caches per tenant, and preserves immutability on regeneration',
     { timeout: 60000 },
     async () => {

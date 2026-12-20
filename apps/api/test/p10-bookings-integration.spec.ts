@@ -534,6 +534,15 @@ describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)
     });
   });
 
+  /** Shifts a session to start/end the given number of minutes from now. */
+  async function moveSession(id: string, startMin: number, endMin: number) {
+    const now = Date.now();
+    await prisma.classSessionInstance.update({
+      where: { id },
+      data: { startTimestamp: new Date(now + startMin * 60000), endTimestamp: new Date(now + endMin * 60000) },
+    });
+  }
+
   describe('3. Attendance Check-In, Corrections & Audit Trail', () => {
     let student2BookingId: string;
 
@@ -547,6 +556,8 @@ describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)
         },
       });
       student2BookingId = b2!.id;
+      // Check-in is only allowed from 15 minutes before a class until it ends: run the class now.
+      await moveSession(sessionCap2, -10, 50);
     });
 
     it('should mark student as ATTENDED and generate AttendanceRecord', async () => {
@@ -595,6 +606,8 @@ describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)
     });
 
     it('should support marking student as NO_SHOW', async () => {
+      // No-shows are finalised 15 minutes after the class ends.
+      await moveSession(sessionCap2, -120, -60);
       const marked = await attendanceService.markAttendance(
         tenantA,
         student2BookingId,

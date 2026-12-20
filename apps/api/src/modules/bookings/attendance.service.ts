@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {
   Injectable,
   NotFoundException,
@@ -102,7 +103,7 @@ export class AttendanceService {
       ? AttendanceCompletionStatus.COMPLETED
       : AttendanceCompletionStatus.IN_PROGRESS;
 
-    const record = await prisma.$transaction(async (tx) => {
+    const record = await serializableTransaction(async (tx) => {
       const current=await tx.booking.findFirst({where:{id:booking.id,tenantId}});
       if(!current||current.status!==booking.status||current.isPassCreditDeducted!==booking.isPassCreditDeducted)throw new BadRequestException('Booking changed. Refresh and retry.');
       // 1. Handle Pass Credit Deduction / Refund
@@ -181,7 +182,7 @@ export class AttendanceService {
         }
         return null;
       }
-    },{isolationLevel:'Serializable'});
+    });
 
     const user = await prisma.user.findUnique({
       where: { id: userId },

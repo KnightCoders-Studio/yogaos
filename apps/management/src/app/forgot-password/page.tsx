@@ -21,7 +21,7 @@ export default function ForgotPasswordPage() {
 
     try {
       const client = getApiClient();
-      const res = await client.forgotPassword({ email });
+      const res = await client.forgotPassword({ email, portal: 'MANAGEMENT' });
       setMessage(res.message);
       if (res.resetToken) {
         setDevResetToken(res.resetToken);

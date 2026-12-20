@@ -20,6 +20,7 @@ import {
   TenantRoleDetails,
   PublicStudioInfo,
   PublicTrialInquiryRequest,
+  PublicTrialInquiryResponse,
   CreateBranchRequest,
   UpdateBranchRequest,
   BranchDetails,
@@ -369,6 +370,14 @@ export class ApiClient {
     });
   }
 
+  /** Confirms a new sign-in location from the link in the verification email. */
+  async verifyLoginChallenge(token: string): Promise<{ verified: boolean; message: string }> {
+    return this.request<{ verified: boolean; message: string }>('/auth/login/verify-challenge', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  }
+
   async resetPassword(data: ResetPasswordRequest): Promise<{ message: string }> {
     return this.request<{ message: string }>('/auth/reset-password', {
       method: 'POST',
@@ -513,7 +522,7 @@ export class ApiClient {
   async submitPublicTrial(
     slug: string,
     data: PublicTrialInquiryRequest
-  ): Promise<{ leadId: string; status: string; message: string }> {
+  ): Promise<PublicTrialInquiryResponse> {
     return this.request(`/public/studios/${encodeURIComponent(slug)}/trial-inquiry`, {
       method: 'POST',
       body: JSON.stringify(data),

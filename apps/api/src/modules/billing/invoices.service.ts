@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {
   Injectable,
   NotFoundException,
@@ -144,7 +145,7 @@ export class InvoicesService {
 
     const now = new Date();
 
-    const invoice = await prisma.$transaction(async (tx) => {
+    const invoice = await serializableTransaction(async (tx) => {
       const membershipTermsSnapshot = await membershipTerms(tx);
       if(eventProgramId){
         if(data.membershipPlanId||data.studentMembershipId||academyCourseApplicationId)throw new BadRequestException('Event invoice cannot be linked to a membership or course admission');
@@ -240,7 +241,7 @@ export class InvoicesService {
       });
 
       return created;
-    }, {isolationLevel:"Serializable"});
+    });
 
     await this.audit.log({
       tenantId,

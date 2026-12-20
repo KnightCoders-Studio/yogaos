@@ -205,7 +205,7 @@ export class StudentMembershipsService {
     }
 
     const now = new Date();
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await serializableTransaction(async (tx) => {
       const frozen = await tx.studentMembership.update({
         where: { id, status: MembershipStatus.ACTIVE, updatedAt: membership.updatedAt },
         data: { status: MembershipStatus.FROZEN, frozenAt: now, freezeReason: data.freezeReason },
@@ -222,7 +222,7 @@ export class StudentMembershipsService {
         data: { status: 'CANCELLED', cancelledAt: now, cancellationReason: MEMBERSHIP_FREEZE_CANCELLATION },
       });
       return frozen;
-    }, { isolationLevel: 'Serializable' });
+    });
 
     await this.audit.log({
       tenantId,
@@ -278,7 +278,7 @@ export class StudentMembershipsService {
 
     const newExpiry = new Date(membership.expiryDate.getTime() + daysFrozen * 24 * 60 * 60 * 1000);
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await serializableTransaction(async (tx) => {
       const active = await tx.studentMembership.update({
         where: { id, status: MembershipStatus.FROZEN, updatedAt: membership.updatedAt },
         data: {
@@ -297,7 +297,7 @@ export class StudentMembershipsService {
         });
       }
       return active;
-    }, { isolationLevel: 'Serializable' });
+    });
 
     await this.audit.log({
       tenantId,

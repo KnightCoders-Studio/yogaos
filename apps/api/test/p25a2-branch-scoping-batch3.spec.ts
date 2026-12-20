@@ -673,9 +673,10 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
     await expect(gatewaysService.getWebhookEvents(tenantId, {}, scopeA)).rejects.toThrow(
       ForbiddenException
     );
+    // Staff-side online checkout is switched off for everyone (manual verified payments only).
     await expect(
       gatewaysService.initiateCheckout(tenantId, { invoiceId: unpaidBInv.id, provider: 'RAZORPAY' }, managerAUserId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
+    ).rejects.toThrow(/not implemented/);
 
     // Guard check with @RequireAllBranches metadata
     const guard = new BranchScopeGuard(new Reflector());
@@ -733,9 +734,12 @@ describe('P25a-2 Branch Scoping: Batch 3 (Billing, Payroll, Dashboard, Conductor
       managerAUserId,
       scopeA
     );
-    const expectedInstASessions = await prisma.classSessionInstance.count({
-      where: { tenantId, instructorId: instructorAUserId, branchId: branchAId, status: { not: 'CANCELLED' } },
+    // Payouts pay only for classes already taught (completed or ended) in the period.
+    const instASessions = await prisma.classSessionInstance.findMany({
+      where: { tenantId, instructorId: instructorAUserId, branchId: branchAId, status: { not: 'CANCELLED' }, startTimestamp: { gte: new Date(monthStart), lte: new Date(monthEnd) } },
+      select: { status: true, endTimestamp: true },
     });
+    const expectedInstASessions = instASessions.filter((s) => s.status === 'COMPLETED' || s.endTimestamp <= new Date()).length;
     const payoutA = await payrollService.createTeacherPayout(
       tenantId,
       { instructorId: instructorAUserId, periodStart: monthStart, periodEnd: monthEnd },

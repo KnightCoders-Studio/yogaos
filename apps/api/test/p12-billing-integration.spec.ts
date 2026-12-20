@@ -1,3 +1,4 @@
+import { assignLegacyCreditMembership, createLegacyCreditPlan } from './support/legacy-plans.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   prisma,
@@ -223,26 +224,15 @@ describe('P12 Real Database Integration Tests (Billing, Payments, Invoices, GST 
     createdStudentIds.push(studentB1);
 
     // 6. Create a class pack plan & membership for Student A1 to test credit adjustments on refund
-    const plan = await plansService.createPlan(
-      tenantA,
-      {
+    const plan = await createLegacyCreditPlan(tenantA, {
         name: '10 Class Pass Pack',
         planType: 'CLASS_PACK',
         price: 3500,
         validityDays: 30,
         creditCount: 10,
-      },
-      staffA
-    );
+      });
 
-    const mem = await studentMembershipsService.assignMembership(
-      tenantA,
-      {
-        studentId: studentA1,
-        planId: plan.id,
-      },
-      staffA
-    );
+    const mem = await assignLegacyCreditMembership(tenantA, { studentId: studentA1, membershipPlanId: plan.id }, staffA);
     membershipA1Id = mem.id;
   });
 

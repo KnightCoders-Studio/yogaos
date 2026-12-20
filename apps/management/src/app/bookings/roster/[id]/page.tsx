@@ -638,6 +638,14 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
                               >
                                 {b.studentName}
                               </Link>
+                              {b.notes?.startsWith('Free trial class') && (
+                                <span
+                                  className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700"
+                                  title={b.notes}
+                                >
+                                  FREE TRIAL
+                                </span>
+                              )}
                               {(b.studentCurrentStreak ?? 0) > 0 && (
                                 <span
                                   className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-700"

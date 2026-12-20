@@ -1,3 +1,4 @@
+import { assignLegacyCreditMembership, createLegacyCreditPlan } from './support/legacy-plans.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
   prisma,
@@ -298,6 +299,12 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
     });
   });
 
+  /** Check-in is allowed only from 15 minutes before a class until it ends: move the class to now. */
+  async function runSessionNow(id: string) {
+    const now = Date.now();
+    await prisma.classSessionInstance.update({ where: { id }, data: { startTimestamp: new Date(now - 10 * 60000), endTimestamp: new Date(now + 50 * 60000) } });
+  }
+
   describe('1. Membership Plan Configuration & Lifecycle', () => {
     it('should create a TIME_UNLIMITED membership plan with tax and SAC defaults', async () => {
       const plan = await plansService.createPlan(
@@ -328,8 +335,11 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
       unlimitedPlanId = plan.id;
     });
 
-    it('should create a CLASS_PACK membership plan with credit count', async () => {
-      const plan = await plansService.createPlan(
+    it('should reject new CLASS_PACK plans but keep existing (legacy) packs usable', async () => {
+      await expect(
+        plansService.createPlan(tenantA, { name: 'New pack', planType: 'CLASS_PACK', price: 3500, validityDays: 60, creditCount: 10 }, staffA)
+      ).rejects.toThrow(BadRequestException);
+      const plan = await createLegacyCreditPlan(
         tenantA,
         {
           name: '10-Class Practice Pack',
@@ -341,8 +351,7 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
           maxFreezesAllowed: 1,
           maxFreezeDays: 14,
           isMultiBranchValid: true,
-        },
-        staffA
+        }
       );
 
       expect(plan.id).toBeDefined();
@@ -353,18 +362,17 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
       classPackPlanId = plan.id;
     });
 
-    it('should create a SINGLE_DROP_IN plan defaulting creditCount to 1', async () => {
-      const plan = await plansService.createPlan(
-        tenantA,
-        {
-          name: 'Single Class Drop-In Pass',
-          planType: 'SINGLE_DROP_IN',
-          price: 600,
-          validityDays: 7,
-          isMultiBranchValid: true,
-        },
-        staffA
-      );
+    it('should keep legacy SINGLE_DROP_IN plans defaulting creditCount to 1', async () => {
+      await expect(
+        plansService.createPlan(tenantA, { name: 'New drop-in', planType: 'SINGLE_DROP_IN', price: 600, validityDays: 7 }, staffA)
+      ).rejects.toThrow(BadRequestException);
+      const plan = await createLegacyCreditPlan(tenantA, {
+        name: 'Single Class Drop-In Pass',
+        planType: 'SINGLE_DROP_IN',
+        price: 600,
+        validityDays: 7,
+        isMultiBranchValid: true,
+      });
 
       expect(plan.creditCount).toBe(1);
       dropInPlanId = plan.id;
@@ -393,15 +401,11 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
 
   describe('2. Student Membership Assignment & Historical Snapshot Preservation', () => {
     it('should assign a 10-class pack to a student and record immutable snapshots', async () => {
-      const membership = await membershipsService.assignMembership(
-        tenantA,
-        {
+      const membership = await assignLegacyCreditMembership(tenantA, {
           studentId: student1,
           membershipPlanId: classPackPlanId,
           notes: 'Assigned via front-desk registration',
-        },
-        staffA
-      );
+        }, staffA);
 
       expect(membership.id).toBeDefined();
       expect(membership.studentId).toBe(student1);
@@ -506,27 +510,19 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
   describe('4. Class Passes & Auditable Entitlement Credit Ledger', () => {
     it('should track manual credit adjustments and prevent negative balances', async () => {
       // Assign 5-class pack to Student 2
-      const pack5 = await plansService.createPlan(
-        tenantA,
-        {
+      const pack5 = await createLegacyCreditPlan(tenantA, {
           name: '5-Class Mini Pack',
           planType: 'CLASS_PACK',
           price: 2000,
           validityDays: 30,
           creditCount: 5,
           isMultiBranchValid: true,
-        },
-        staffA
-      );
+        });
 
-      const membership = await membershipsService.assignMembership(
-        tenantA,
-        {
+      const membership = await assignLegacyCreditMembership(tenantA, {
           studentId: student2,
           membershipPlanId: pack5.id,
-        },
-        staffA
-      );
+        }, staffA);
       student2MembershipId = membership.id;
 
       // Initial credit count = 5
@@ -610,6 +606,7 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
       });
       expect(dbBooking).toBeDefined();
 
+      await runSessionNow(sessionA);
       // Check-in student
       await attendanceService.markAttendance(
         tenantA,
@@ -668,14 +665,12 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
   describe('6. Overspend Prevention Under Exhausted Credits', () => {
     it('should prevent credit deduction when pass balance is 0', async () => {
       // Assign 1-class drop in pass to Student 3
-      const membership = await membershipsService.assignMembership(
-        tenantA,
-        {
+      // The pass must already be active when the class starts.
+      const membership = await assignLegacyCreditMembership(tenantA, {
           studentId: student3,
           membershipPlanId: dropInPlanId,
-        },
-        staffA
-      );
+          startDate: new Date(Date.now() - 2 * 3600000).toISOString(),
+        }, staffA);
       expect(membership.remainingCredits).toBe(1);
 
       // Create booking 1
@@ -685,6 +680,7 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
         staffA
       );
 
+      await runSessionNow(sessionA);
       // Attend booking 1 -> balance becomes 0
       await attendanceService.markAttendance(
         tenantA,
@@ -710,9 +706,7 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
   describe('7. Multi-Branch Restriction Enforcement', () => {
     it('should deny eligibility if membership is restricted to a different branch', async () => {
       // Create a plan restricted only to Branch B (Gurugram)
-      const restrictedPlan = await plansService.createPlan(
-        tenantA,
-        {
+      const restrictedPlan = await createLegacyCreditPlan(tenantA, {
           name: 'Gurugram Local Only Pack',
           planType: 'CLASS_PACK',
           price: 2500,
@@ -720,20 +714,14 @@ describe('P11 Real Database Integration Tests (Membership Plans, Student Members
           creditCount: 5,
           isMultiBranchValid: false,
           homeBranchId: branchB,
-        },
-        staffA
-      );
+        });
 
       // Assign to student 1 (whose home branch is branchA, session is in branchA)
-      await membershipsService.assignMembership(
-        tenantA,
-        {
+      await assignLegacyCreditMembership(tenantA, {
           studentId: student1,
           membershipPlanId: restrictedPlan.id,
           homeBranchId: branchB,
-        },
-        staffA
-      );
+        }, staffA);
 
       // Check eligibility for session in Branch A -> must be false for the restricted plan
       const sA = await prisma.classSessionInstance.create({

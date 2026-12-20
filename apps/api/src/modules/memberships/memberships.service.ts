@@ -1,3 +1,4 @@
+import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import {
   Injectable,
   ConflictException,
@@ -446,7 +447,7 @@ export class MembershipsService {
       (resolvedAssignment.role !== UserRole.OWNER || nextStatus !== MemberStatus.ACTIVE);
 
     try {
-      await prisma.$transaction(
+      await serializableTransaction(
         async (tx) => {
           if (losesActiveOwnerStanding) {
             const activeOwnerCount = await tx.organizationMember.count({
@@ -513,9 +514,7 @@ export class MembershipsService {
               });
             }
           }
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-      );
+        });
     } catch (err) {
       if ((err as { code?: string })?.code === 'P2034') {
         throw new ConflictException('Concurrent modification on last studio OWNER; please retry');
@@ -561,7 +560,7 @@ export class MembershipsService {
     }
 
     try {
-      await prisma.$transaction(
+      await serializableTransaction(
         async (tx) => {
           if (member.role === UserRole.OWNER && member.status === MemberStatus.ACTIVE) {
             const activeOwnerCount = await tx.organizationMember.count({
@@ -582,9 +581,7 @@ export class MembershipsService {
           await tx.organizationMember.delete({
             where: { id: memberId },
           });
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-      );
+        });
     } catch (err) {
       if ((err as { code?: string })?.code === 'P2034') {
         throw new ConflictException('Concurrent modification on last studio OWNER; please retry');

@@ -90,6 +90,8 @@ export type SwitchTenantRequest = z.infer<typeof SwitchTenantRequestSchema>;
 
 export const ForgotPasswordRequestSchema = z.object({
   email: z.string().email(),
+  /** Which app the reset link in the email should open. */
+  portal: z.enum(['ACADEMY', 'MANAGEMENT']).optional(),
 });
 export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
 
