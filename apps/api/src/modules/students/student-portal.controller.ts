@@ -4,6 +4,7 @@ import {
   UseGuards,
   Get,
   Post,
+  Patch,
   Body,
   Headers,
   Query,
@@ -19,16 +20,16 @@ import {
   StudentVerifyOtpSchema,
   StudentPinLoginInput,
   StudentPinLoginSchema,
-  StudentTokenLoginInput,
-  StudentTokenLoginSchema,
   StudentPortalBookInput,
   StudentPortalBookSchema,
   SetStudentPinInput,
   SetStudentPinSchema,
-  StudentRequestPlanInput,
-  StudentRequestPlanSchema,
-  StudentBuyPlanInput,
-  StudentBuyPlanSchema,
+  CompleteStudentActivationInput,
+  CompleteStudentActivationSchema,
+  StudentEmailLoginInput,
+  StudentEmailLoginSchema,
+  UpdateStudentSelfProfileInput,
+  UpdateStudentSelfProfileSchema,
 } from '@yogaos/contracts';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 import { StudentPortalService } from './student-portal.service.js';
@@ -80,11 +81,26 @@ export class StudentAuthController {
     };
   }
 
-  @Post('token-login')
+  @Post('activate')
   @HttpCode(HttpStatus.OK)
-  async tokenLogin(@Body() body: StudentTokenLoginInput) {
-    const validated = StudentTokenLoginSchema.parse(body);
-    const data = await this.studentPortalService.loginWithBookingToken(validated);
+  async completeActivation(@Body() body: CompleteStudentActivationInput) {
+    const validated = CompleteStudentActivationSchema.parse(body);
+    const data = await this.studentPortalService.completeStudentActivation(
+      validated.token,
+      validated.pinOrPassword
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('email-login')
+  @HttpCode(HttpStatus.OK)
+  async emailLogin(@Body() body: StudentEmailLoginInput) {
+    const validated = StudentEmailLoginSchema.parse(body);
+    const data = await this.studentPortalService.loginWithEmail(validated);
     return {
       success: true,
       data,
@@ -103,6 +119,88 @@ export class StudentPortalController {
   async getDashboard(@Headers('authorization') authHeader?: string) {
     const token = extractBearer(authHeader);
     const data = await this.studentPortalService.getDashboard(token);
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get('v2-dashboard')
+  async getV2Dashboard(@Headers('authorization') authHeader?: string) {
+    const data = await this.studentPortalService.getV2Dashboard(extractBearer(authHeader));
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Patch('profile')
+  @HttpCode(HttpStatus.OK)
+  async updateProfile(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() body: UpdateStudentSelfProfileInput
+  ) {
+    const validated = UpdateStudentSelfProfileSchema.parse(body);
+    const data = await this.studentPortalService.updateSelfProfile(
+      extractBearer(authHeader),
+      validated
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('sessions/:sessionId/video-token')
+  @HttpCode(HttpStatus.OK)
+  async getEnrolledVideoToken(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('sessionId') sessionId: string
+  ) {
+    const data = await this.studentPortalService.getEnrolledStudentVideoAccess(
+      extractBearer(authHeader),
+      sessionId
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('sessions/:sessionId/confirm-join')
+  async confirmJoin(@Headers('authorization') auth: string | undefined, @Param('sessionId') id: string) {
+    return { success: true, data: await this.studentPortalService.confirmClassJoin(extractBearer(auth), id) };
+  }
+
+  @Get('sessions/:sessionId/sequence')
+  async getSessionSequence(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('sessionId') sessionId: string
+  ) {
+    const data = await this.studentPortalService.getSessionSequenceForStudent(
+      extractBearer(authHeader),
+      sessionId
+    );
+    return {
+      success: true,
+      data,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get('sessions/:sessionId/live-presentation')
+  async getLivePresentation(
+    @Headers('authorization') authHeader: string | undefined,
+    @Param('sessionId') sessionId: string
+  ) {
+    const data = await this.studentPortalService.getLivePresentationForStudent(
+      extractBearer(authHeader),
+      sessionId
+    );
     return {
       success: true,
       data,
@@ -162,47 +260,6 @@ export class StudentPortalController {
     };
   }
 
-  @Post('request-plan')
-  @HttpCode(HttpStatus.OK)
-  async requestPlan(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: StudentRequestPlanInput
-  ) {
-    const token = extractBearer(authHeader);
-    const validated = StudentRequestPlanSchema.parse(body);
-    const data = await this.studentPortalService.requestMembershipPlan(
-      token,
-      validated.membershipPlanId
-    );
-    return {
-      success: true,
-      data,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('buy-plan')
-  @HttpCode(HttpStatus.OK)
-  async buyPlan(
-    @Headers('authorization') authHeader: string | undefined,
-    @Body() body: StudentBuyPlanInput
-  ) {
-    const token = extractBearer(authHeader);
-    const validated = StudentBuyPlanSchema.parse(body);
-    const data = await this.studentPortalService.buyPlanAsStudent(token, validated);
-    return {
-      success: true,
-      data,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  @Post('invoice/:id/razorpay/start')
-  async startPayment(@Headers('authorization') auth:string|undefined,@Param('id') id:string){return {success:true,data:await this.studentPortalService.membershipPayment(extractBearer(auth),id,'start')};}
-  @Post('invoice/:id/razorpay/verify')
-  async verifyPayment(@Headers('authorization') auth:string|undefined,@Param('id') id:string,@Body() body:unknown){return {success:true,data:await this.studentPortalService.membershipPayment(extractBearer(auth),id,'verify',body)};}
-  @Post('invoice/:id/razorpay/refresh')
-  async refreshPayment(@Headers('authorization') auth:string|undefined,@Param('id') id:string){return {success:true,data:await this.studentPortalService.membershipPayment(extractBearer(auth),id,'refresh')};}
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(@Headers('authorization') authHeader?: string) {

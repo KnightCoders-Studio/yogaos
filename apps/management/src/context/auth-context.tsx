@@ -61,19 +61,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setActiveRole(profile.activeRole || null);
       setToken(storedToken);
     } catch (err) {
+      const status = (err as { status?: number })?.status;
       console.warn('Failed to restore session:', err);
-      // Keep the saved sign-in if the API was only unreachable; a reload signs back in once it is up.
-      if (!isTransientFailure(err)) {
+      // Only clear stored session token on genuine 401 (expired/revoked).
+      // Transient network errors, API restarts, 5xx or 403 must never prematurely log the user out.
+      if (status === 401) {
         localStorage.removeItem('yogaos_management_token');
         localStorage.removeItem('yogaos_management_tenant_id');
+        setUser(null);
+        setToken(null);
+        setMemberships([]);
+        setActiveTenantId(null);
+        setActiveRole(null);
+        client.setTenantId(undefined);
+        client.setAuthToken(undefined);
       }
-      setUser(null);
-      setToken(null);
-      setMemberships([]);
-      setActiveTenantId(null);
-      setActiveRole(null);
-      client.setTenantId(undefined);
-      client.setAuthToken(undefined);
     } finally {
       setIsLoading(false);
     }

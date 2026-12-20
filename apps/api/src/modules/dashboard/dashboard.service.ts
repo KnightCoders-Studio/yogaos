@@ -35,9 +35,6 @@ export class DashboardService {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
     const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
 
-    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const in3Days = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-
     // Role checks
     const activeRole = user.activeRole;
     const isOwnerOrManager = activeRole === UserRole.OWNER || activeRole === UserRole.MANAGER;
@@ -64,19 +61,11 @@ export class DashboardService {
 
     const [
       sessions,
-      activeMembershipsCount,
-      expiringIn7Count,
-      expiringIn3Count,
-      expiringTodayCount,
-      expiredUnrenewedCount,
-      expiringMemberships,
       leadCounts,
       gatewayConfigs,
       failedWebhookCount,
       reminderStats,
       failedReminders,
-      activeConductorSessions,
-      offlineReadyCount,
     ] = await Promise.all([
       // Sessions for the day
       prisma.classSessionInstance.findMany({
@@ -94,80 +83,6 @@ export class DashboardService {
               status: true,
             },
           },
-          waitlistEntries: {
-            where: { status: 'WAITING' },
-            select: { id: true },
-          },
-          conductorSession: {
-            select: { id: true, status: true },
-          },
-        },
-      }),
-
-      // Active memberships
-      prisma.studentMembership.count({
-        where: { tenantId, status: 'ACTIVE', deletedAt: null, ...homeBranchFilter },
-      }),
-
-      // Expiring in 7 days
-      prisma.studentMembership.count({
-        where: {
-          tenantId,
-          status: 'ACTIVE',
-          deletedAt: null,
-          expiryDate: { gte: now, lte: in7Days },
-          ...homeBranchFilter,
-        },
-      }),
-
-      // Expiring in 3 days
-      prisma.studentMembership.count({
-        where: {
-          tenantId,
-          status: 'ACTIVE',
-          deletedAt: null,
-          expiryDate: { gte: now, lte: in3Days },
-          ...homeBranchFilter,
-        },
-      }),
-
-      // Expiring today
-      prisma.studentMembership.count({
-        where: {
-          tenantId,
-          status: 'ACTIVE',
-          deletedAt: null,
-          expiryDate: { gte: startOfDay, lte: endOfDay },
-          ...homeBranchFilter,
-        },
-      }),
-
-      // Expired unrenewed
-      prisma.studentMembership.count({
-        where: {
-          tenantId,
-          deletedAt: null,
-          ...homeBranchFilter,
-          OR: [
-            { status: 'EXPIRED' },
-            { status: 'ACTIVE', expiryDate: { lt: now } },
-          ],
-        },
-      }),
-
-      // Recent expiring memberships
-      prisma.studentMembership.findMany({
-        where: {
-          tenantId,
-          status: 'ACTIVE',
-          deletedAt: null,
-          expiryDate: { gte: now, lte: in7Days },
-          ...homeBranchFilter,
-        },
-        orderBy: { expiryDate: 'asc' },
-        take: 10,
-        include: {
-          student: { select: { fullName: true } },
         },
       }),
 
@@ -200,38 +115,6 @@ export class DashboardService {
         where: { tenantId, status: 'FAILED', ...reminderBranchWhere },
         orderBy: { createdAt: 'desc' },
         take: 10,
-      }),
-
-      // Active conductor sessions
-      prisma.conductorSession.findMany({
-        where: {
-          tenantId,
-          status: { in: ['READY', 'RUNNING', 'PAUSED', 'INTERRUPTED'] },
-          ...(Object.keys(sessionBranchFilter).length > 0
-            ? { sessionInstance: sessionBranchFilter }
-            : {}),
-        },
-        include: {
-          sessionInstance: {
-            include: {
-              classType: { select: { name: true } },
-              instructor: { select: { fullName: true } },
-            },
-          },
-        },
-        orderBy: { updatedAt: 'desc' },
-        take: 10,
-      }),
-
-      // Offline ready conductor sessions count
-      prisma.conductorSession.count({
-        where: {
-          tenantId,
-          isOfflineReady: true,
-          ...(Object.keys(sessionBranchFilter).length > 0
-            ? { sessionInstance: sessionBranchFilter }
-            : {}),
-        },
       }),
     ]);
 
@@ -288,15 +171,12 @@ export class DashboardService {
 
     // Process Sessions
     let totalScheduledToday = sessions.length;
-    let totalCapacity = 0;
     let totalBooked = 0;
     let totalAttended = 0;
     let totalNoShow = 0;
     let totalLateCancel = 0;
 
     const todaySessions = sessions.map((s: any) => {
-      totalCapacity += s.capacity;
-      
       const activeBookings = s.bookings.filter(
         (b: any) => b.status !== 'CANCELLED'
       );
@@ -320,30 +200,25 @@ export class DashboardService {
 
       return {
         id: s.id,
-        classTemplateName: s.classType.name,
+        classTemplateName: s.classType?.name ?? s.batch?.name ?? 'Yoga Class',
         batchName: s.batch?.name,
         branchId: s.branch.id,
         branchName: s.branch.name,
-        roomId: s.room.id,
-        roomName: s.room.name,
+        roomId: s.room?.id ?? null,
+        roomName: s.room?.name ?? 'Studio',
         instructorId: s.instructor.id,
         instructorName: s.instructor.fullName,
         startTime: s.startTimestamp.toISOString(),
         endTime: s.endTimestamp.toISOString(),
         capacity: s.capacity,
         bookedCount,
-        waitlistCount: s.waitlistEntries.length,
         attendedCount: attendedInSession,
         status: s.status,
-        conductorSessionId: s.conductorSession?.id ?? null,
-        conductorStatus: s.conductorSession?.status ?? null,
       };
     });
 
     const attendanceRatePercentage =
       totalBooked > 0 ? Math.round((totalAttended / totalBooked) * 100) : 0;
-    const utilizationPercentage =
-      totalCapacity > 0 ? Math.round((totalBooked / totalCapacity) * 100) : 0;
 
     // Process Leads
     const leadMap: Record<string, number> = {};
@@ -402,24 +277,6 @@ export class DashboardService {
       if (r.status === 'FAILED') failedRemindersCount = r._count._all;
     });
 
-    // Conductor Summary
-    const conductorSummary = {
-      activeSessions: activeConductorSessions.map((c: any) => ({
-        id: c.id,
-        sessionInstanceId: c.sessionInstanceId,
-        classTitle: c.sessionInstance.classType.name,
-        instructorName: c.sessionInstance.instructor.fullName,
-        status: c.status,
-        currentStepIndex: c.currentStepIndex,
-        totalSteps: 1, // baseline
-        startedAt: c.actualStartedAt?.toISOString() ?? null,
-        isOfflineReady: c.isOfflineReady,
-      })),
-      unfinishedSessionsCount: activeConductorSessions.length,
-      offlineReadySessionsCount: offlineReadyCount,
-      unsyncedEventsEstimate: 0,
-    };
-
     return {
       generatedAt: now.toISOString(),
       tenantId,
@@ -433,35 +290,8 @@ export class DashboardService {
         totalLateCancel,
         attendanceRatePercentage,
       },
-      capacityUtilization: {
-        totalCapacity,
-        totalBooked,
-        utilizationPercentage,
-      },
-      membershipAlerts: {
-        activeCount: activeMembershipsCount,
-        expiringIn7DaysCount: expiringIn7Count,
-        expiringIn3DaysCount: expiringIn3Count,
-        expiringTodayCount: expiringTodayCount,
-        expiredUnrenewedCount: expiredUnrenewedCount,
-        recentExpiring: expiringMemberships.map((m: any) => {
-          const diffDays = Math.ceil(
-            (new Date(m.expiryDate).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
-          );
-          return {
-            id: m.id,
-            studentId: m.studentId,
-            studentName: m.student.fullName,
-            planName: m.planNameSnapshot,
-            endDate: m.expiryDate.toISOString(),
-            status: m.status,
-            daysRemaining: Math.max(0, diffDays),
-          };
-        }),
-      },
       financialSummary,
       leadPipeline,
-      conductorSummary,
       integrations: {
         gateways,
         webhookExceptionsCount: failedWebhookCount,

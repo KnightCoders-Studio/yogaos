@@ -77,19 +77,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setActiveRole(profile.activeRole || null);
       setToken(storedToken);
     } catch (err) {
+      const status = (err as { status?: number })?.status;
       console.warn("Failed to restore session:", err);
-      // Keep the saved sign-in if the API was only unreachable; a reload signs back in once it is up.
-      if (!isTransientFailure(err)) {
+      // Only clear stored token on genuine 401 (expired/revoked).
+      // Transient network/restart/5xx/403 failures must never clear a valid session.
+      if (status === 401) {
         localStorage.removeItem("yogaos_academy_token");
         localStorage.removeItem("yogaos_academy_tenant_id");
+        setUser(null);
+        setToken(null);
+        setMemberships([]);
+        setActiveTenantId(null);
+        setActiveRole(null);
+        client.setTenantId(undefined);
+        client.setAuthToken(undefined);
       }
-      setUser(null);
-      setToken(null);
-      setMemberships([]);
-      setActiveTenantId(null);
-      setActiveRole(null);
-      client.setTenantId(undefined);
-      client.setAuthToken(undefined);
     }  finally {
   const st = localStorage.getItem('yogaos_student_token');
 
@@ -107,15 +109,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const d = await client.getStudentPortalDashboard(st);
 
       if (
-        restoredJourney === 'careers' ||
-        (d.academyJourney || 'student') !== (restoredJourney || 'student')
+        restoredJourney !== null &&
+        (restoredJourney === 'careers' ||
+          (d.academyJourney || 'student') !== restoredJourney)
       ) {
         clearStudentSession();
       }
     } catch (e) {
       const status = (e as { status?: number })?.status || 0;
 
-      if ([401, 403].includes(status)) {
+      // Only clear student token on genuine 401 expiry/revocation (never 403 or transient errors).
+      if (status === 401) {
         clearStudentSession();
       }
     }

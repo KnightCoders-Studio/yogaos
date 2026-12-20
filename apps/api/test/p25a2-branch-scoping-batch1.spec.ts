@@ -10,7 +10,6 @@ import { BranchScopeGuard } from '../src/common/guards/branch-scope.guard.js';
 import { MembershipsService } from '../src/modules/memberships/memberships.service.js';
 import { BranchesService } from '../src/modules/branches/branches.service.js';
 import { BranchesController } from '../src/modules/branches/branches.controller.js';
-import { RoomsService } from '../src/modules/rooms/rooms.service.js';
 import { StudentsService } from '../src/modules/students/students.service.js';
 import { LeadsService } from '../src/modules/leads/leads.service.js';
 
@@ -40,7 +39,6 @@ describe('P25a-2 Branch Scoping: Migration Backfill, Audit, Memberships & Batch 
   const branchScopeGuard = new BranchScopeGuard(new Reflector());
   const membershipsService = new MembershipsService(crypto, audit);
   const branchesService = new BranchesService(audit);
-  const roomsService = new RoomsService(audit);
   const studentsService = new StudentsService(crypto, audit);
   const leadsService = new LeadsService(audit);
 
@@ -175,17 +173,13 @@ describe('P25a-2 Branch Scoping: Migration Backfill, Audit, Memberships & Batch 
     recepAOnlyUserId = recepA.userId;
     createdUserIds.push(recepAOnlyUserId);
 
-    // Seed Rooms in Branch A and Branch B
-    const rA = await roomsService.createRoom(
-      tenantAId,
-      { branchId: branchAId, name: 'Surya Hall A', maxMatCapacity: 20 },
-      ownerAUserId
-    );
-    const rB = await roomsService.createRoom(
-      tenantAId,
-      { branchId: branchBId, name: 'Chandra Hall B', maxMatCapacity: 25 },
-      ownerAUserId
-    );
+    // Seed Rooms in Branch A and Branch B directly via Prisma for downstream fixtures
+    const rA = await prisma.room.create({
+      data: { tenantId: tenantAId, branchId: branchAId, name: 'Surya Hall A', maxMatCapacity: 20 },
+    });
+    const rB = await prisma.room.create({
+      data: { tenantId: tenantAId, branchId: branchBId, name: 'Chandra Hall B', maxMatCapacity: 25 },
+    });
     roomAId = rA.id;
     roomBId = rB.id;
 
@@ -407,10 +401,16 @@ describe('P25a-2 Branch Scoping: Migration Backfill, Audit, Memberships & Batch 
     // Branch A scoped caller cannot grant allBranches=true or Branch B access
     const branchAScope = { allBranches: false, allowedBranchIds: [branchAId] };
     await expect(
-      membershipsService.inviteMember(
+      membershipsService.provisionMember(
         tenantAId,
         managerAOnlyUserId,
-        { email: `esc1-${Date.now()}@yogaos-test.in`, role: UserRole.RECEPTIONIST, allBranches: true },
+        {
+          fullName: 'Esc 1',
+          email: `esc1-${Date.now()}@yogaos-test.in`,
+          password: 'Password123!',
+          role: UserRole.RECEPTIONIST,
+          allBranches: true,
+        },
         {},
         undefined,
         branchAScope
@@ -418,11 +418,13 @@ describe('P25a-2 Branch Scoping: Migration Backfill, Audit, Memberships & Batch 
     ).rejects.toThrow(ForbiddenException);
 
     await expect(
-      membershipsService.inviteMember(
+      membershipsService.provisionMember(
         tenantAId,
         managerAOnlyUserId,
         {
+          fullName: 'Esc 2',
           email: `esc2-${Date.now()}@yogaos-test.in`,
+          password: 'Password123!',
           role: UserRole.RECEPTIONIST,
           allBranches: false,
           allowedBranchIds: [branchBId],
@@ -529,25 +531,6 @@ describe('P25a-2 Branch Scoping: Migration Backfill, Audit, Memberships & Batch 
         managerAOnlyUserId,
         scopeA
       )
-    ).rejects.toThrow(ForbiddenException);
-
-    // Rooms: Branch B room omitted from list, 403 on read/create/update/delete in Branch B
-    const visibleRooms = await roomsService.getRooms(tenantAId, undefined, scopeA);
-    expect(visibleRooms.map((r) => r.id)).toEqual([roomAId]);
-    await expect(roomsService.getRoom(tenantAId, roomBId, scopeA)).rejects.toThrow(ForbiddenException);
-    await expect(
-      roomsService.createRoom(
-        tenantAId,
-        { branchId: branchBId, name: 'Rogue Room', maxMatCapacity: 10 },
-        managerAOnlyUserId,
-        scopeA
-      )
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      roomsService.updateRoom(tenantAId, roomBId, { name: 'Hacked Room' }, managerAOnlyUserId, scopeA)
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      roomsService.deleteRoom(tenantAId, roomBId, managerAOnlyUserId, scopeA)
     ).rejects.toThrow(ForbiddenException);
 
     // Students: Branch B-only student omitted from list and 403 on read/update/health

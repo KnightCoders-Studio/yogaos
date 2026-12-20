@@ -1,28 +1,43 @@
 import { Module } from '@nestjs/common';
 import { ClassTypesController } from './class-types.controller.js';
-import { ClassTypesService } from './class-types.service.js';
 import { BatchesController } from './batches.controller.js';
-import { BatchesService } from './batches.service.js';
 import { SessionsController } from './sessions.controller.js';
+import { BatchEnrollmentsController } from './batch-enrollments.controller.js';
+import { SessionAttendanceController } from './session-attendance.controller.js';
+import { ClassTypesService } from './class-types.service.js';
+import { BatchesService } from './batches.service.js';
 import { SessionsService } from './sessions.service.js';
+import { BatchEnrollmentsService } from './batch-enrollments.service.js';
+import { SessionAttendanceService } from './session-attendance.service.js';
 import { ConflictValidationService } from './conflict-validation.service.js';
-import { CryptoService } from '../../common/services/crypto.service.js';
-import { AuditService } from '../../common/services/audit.service.js';
-import { TenantContextService } from '../../common/context/tenant-context.js';
 import { ClassScheduleMaintenance } from './class-schedule-maintenance.service.js';
+import { AuditService } from '../../common/services/audit.service.js';
 
 @Module({
-  controllers: [ClassTypesController, BatchesController, SessionsController],
+  controllers: [
+    ClassTypesController,
+    BatchesController,
+    SessionsController,
+    BatchEnrollmentsController,
+    SessionAttendanceController,
+  ],
   providers: [
-    ClassScheduleMaintenance,
     ClassTypesService,
     BatchesService,
     SessionsService,
+    BatchEnrollmentsService,
+    SessionAttendanceService,
     ConflictValidationService,
-    CryptoService,
+    ClassScheduleMaintenance,
     AuditService,
-    TenantContextService,
   ],
-  exports: [ClassTypesService, BatchesService, SessionsService, ConflictValidationService],
+  exports: [
+    ClassTypesService,
+    BatchesService,
+    SessionsService,
+    BatchEnrollmentsService,
+    SessionAttendanceService,
+    ConflictValidationService,
+  ],
 })
 export class ClassesModule {}

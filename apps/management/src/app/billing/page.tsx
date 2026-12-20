@@ -23,14 +23,13 @@ export default function BillingDashboardPage() {
   const [taxSettings, setTaxSettings] = useState<OrganizationTaxSettings | null>(null);
   const [students, setStudents] = useState<any[]>([]);
 
-  // P13 States: Renewals, Reminders, Gateways, Reconciliation
-  const [upcomingRenewals, setUpcomingRenewals] = useState<any[]>([]);
+  // P13 States: Reminders, Gateways, Reconciliation
   const [reminders, setReminders] = useState<any[]>([]);
   const [gatewayConfigs, setGatewayConfigs] = useState<any[]>([]);
   const [reconciliationList, setReconciliationList] = useState<any[]>([]);
 
   const [activeTab, setActiveTab] = useState<
-    'payments' | 'renewals' | 'reminders' | 'gateways' | 'reconciliation' | 'refunds' | 'creditNotes' | 'taxSettings'
+    'payments' | 'reminders' | 'gateways' | 'reconciliation' | 'refunds' | 'creditNotes' | 'taxSettings'
   >('payments');
 
   const [loading, setLoading] = useState(true);
@@ -50,14 +49,6 @@ export default function BillingDashboardPage() {
   const [refundPayment, setRefundPayment] = useState<PaymentTransactionDetails | null>(null);
   const [refundAmount, setRefundAmount] = useState<number>(0);
   const [refundReason, setRefundReason] = useState('Customer requested refund');
-  const [refundRestoreCredits, setRefundRestoreCredits] = useState(false);
-
-  // Renewal Modal State
-  const [showRenewalModal, setShowRenewalModal] = useState(false);
-  const [selectedRenewal, setSelectedRenewal] = useState<any | null>(null);
-  const [renewCollectPayment, setRenewCollectPayment] = useState(false);
-  const [renewPaymentMode, setRenewPaymentMode] = useState<any>('UPI');
-  const [renewUtr, setRenewUtr] = useState('');
 
   // Gateway Config Form State
   const [selectedProvider, setSelectedProvider] = useState<'RAZORPAY' | 'STRIPE'>('RAZORPAY');
@@ -102,7 +93,6 @@ export default function BillingDashboardPage() {
         creditNotesData,
         taxData,
         studentsData,
-        renewalsData,
         remindersData,
         gatewaysData,
         reconciliationData,
@@ -113,7 +103,6 @@ export default function BillingDashboardPage() {
         client.getCreditNotes().catch(() => []),
         client.getTaxSettings().catch(() => null),
         client.getStudents().catch(() => null),
-        client.getUpcomingRenewals({ daysAhead: 14, includeExpired: true }).catch(() => null),
         client.getBillingReminders({ limit: 50 }).catch(() => []),
         client.getGatewayConfigs().catch(() => []),
         client.getReconciliationList({ limit: 50 }).catch(() => []),
@@ -137,7 +126,6 @@ export default function BillingDashboardPage() {
         const list = 'students' in (studentsData as any) ? (studentsData as any).students : Array.isArray(studentsData) ? studentsData : [];
         setStudents(list);
       }
-      if (renewalsData && 'items' in (renewalsData as any)) setUpcomingRenewals((renewalsData as any).items);
       if (Array.isArray(remindersData)) setReminders(remindersData);
       else if (remindersData && 'items' in (remindersData as any)) setReminders((remindersData as any).items);
       if (Array.isArray(gatewaysData)) setGatewayConfigs(gatewaysData);
@@ -191,7 +179,6 @@ export default function BillingDashboardPage() {
         amount: Number(refundAmount),
         reason: refundReason,
         refundMode: refundPayment.paymentMode,
-        restoreMembershipCredit: refundRestoreCredits,
       });
       if (res) {
         setSuccessMsg(`Refund of ₹${res.amount} processed successfully (Credit Note: ${res.creditNoteId ? 'Issued' : 'N/A'})`);
@@ -201,27 +188,6 @@ export default function BillingDashboardPage() {
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to process refund');
-    }
-  };
-
-  const handleRenewSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRenewal) return;
-    try {
-      const res = await client.renewMembership({
-        studentMembershipId: selectedRenewal.id,
-        collectPaymentNow: renewCollectPayment,
-        paymentMode: renewPaymentMode,
-        utrReference: renewUtr || undefined,
-      });
-      if (res) {
-        setSuccessMsg(`Membership renewed successfully for ${selectedRenewal.studentName}!`);
-        setShowRenewalModal(false);
-        setSelectedRenewal(null);
-        loadData();
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Failed to renew membership');
     }
   };
 
@@ -301,7 +267,7 @@ export default function BillingDashboardPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900">Billing & Revenue Operations</h1>
           <p className="text-sm text-stone-500">
-            Multi-mode payments, renewals, gateways, automated reminders, and daily reconciliation.
+            Multi-mode payments, gateways, automated reminders, and daily reconciliation.
           </p>
           {loading && (
             <p role="status" className="mt-1 text-xs font-medium text-stone-400 animate-pulse">
@@ -406,16 +372,6 @@ export default function BillingDashboardPage() {
           }`}
         >
           Payments History ({payments.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('renewals')}
-          className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-            activeTab === 'renewals'
-              ? 'border-emerald-600 text-emerald-800 font-semibold'
-              : 'border-transparent text-stone-500 hover:text-stone-700'
-          }`}
-        >
-          Renewals & Expiries ({upcomingRenewals.length})
         </button>
         <button
           onClick={() => setActiveTab('reminders')}
@@ -559,93 +515,6 @@ export default function BillingDashboardPage() {
               </tbody>
             </table>
           </div>
-        </Card>
-      )}
-
-      {/* Tab: Renewals & Expiries */}
-      {activeTab === 'renewals' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Expiring & Lapsed Memberships</CardTitle>
-            <CardDescription>
-              Identify upcoming expiries and renew memberships with automatic credit ledger allocation and tax invoicing.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-stone-600">
-                <thead className="bg-stone-50 text-xs uppercase text-stone-400 border-b border-stone-200">
-                  <tr>
-                    <th className="px-4 py-3">Student</th>
-                    <th className="px-4 py-3">Plan</th>
-                    <th className="px-4 py-3">Expiry Date</th>
-                    <th className="px-4 py-3">Timeline</th>
-                    <th className="px-4 py-3">Renewal State</th>
-                    <th className="px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-stone-100">
-                  {upcomingRenewals.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-stone-400">
-                        No memberships approaching expiry in this period.
-                      </td>
-                    </tr>
-                  ) : (
-                    upcomingRenewals.map((r) => (
-                      <tr key={r.id} className="hover:bg-stone-50/50">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-stone-900">{r.studentName}</div>
-                          <div className="text-xs text-stone-400">{r.studentPhone || r.studentEmail}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-stone-800">{r.planName}</div>
-                          <div className="text-xs text-stone-500">₹{r.planPrice}</div>
-                        </td>
-                        <td className="px-4 py-3 text-stone-600">
-                          {new Date(r.expiryDate).toLocaleDateString()}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge
-                            variant={
-                              r.isExpired
-                                ? 'destructive'
-                                : r.daysRemaining <= 3
-                                ? 'warning'
-                                : 'success'
-                            }
-                          >
-                            {r.isExpired ? `Expired (${Math.abs(r.daysRemaining)}d ago)` : `In ${r.daysRemaining} days`}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge variant="outline">{r.renewalStatus}</Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {canOperate && !r.hasBeenRenewed && (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs"
-                              onClick={() => {
-                                setSelectedRenewal(r);
-                                setShowRenewalModal(true);
-                              }}
-                            >
-                              Renew Plan
-                            </Button>
-                          )}
-                          {r.hasBeenRenewed && (
-                            <span className="text-xs text-emerald-700 font-semibold">Renewed ✓</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
         </Card>
       )}
 
@@ -1264,80 +1133,6 @@ export default function BillingDashboardPage() {
         </div>
       )}
 
-      {/* Renewal Modal */}
-      {showRenewalModal && selectedRenewal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-stone-200">
-            <h3 className="text-lg font-bold text-stone-900 mb-2">Renew Membership Plan</h3>
-            <p className="text-xs text-stone-500 mb-4">
-              Renew {selectedRenewal.studentName} for {selectedRenewal.planName} (₹{selectedRenewal.planPrice})
-            </p>
-            <form onSubmit={handleRenewSubmit} className="space-y-4">
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="collectNow"
-                  checked={renewCollectPayment}
-                  onChange={(e) => setRenewCollectPayment(e.target.checked)}
-                  className="h-4 w-4 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-                />
-                <label htmlFor="collectNow" className="text-xs text-stone-700 cursor-pointer">
-                  Collect payment immediately at renewal
-                </label>
-              </div>
-
-              {renewCollectPayment && (
-                <>
-                  <div>
-                    <label className="block text-xs font-semibold text-stone-700 uppercase mb-1">
-                      Payment Mode
-                    </label>
-                    <select
-                      value={renewPaymentMode}
-                      onChange={(e: any) => setRenewPaymentMode(e.target.value)}
-                      className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                    >
-                      <option value="UPI">UPI</option>
-                      <option value="CASH">Cash</option>
-                      <option value="CARD">Card</option>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-stone-700 uppercase mb-1">
-                      UTR / Transaction Ref
-                    </label>
-                    <input
-                      type="text"
-                      value={renewUtr}
-                      onChange={(e) => setRenewUtr(e.target.value)}
-                      placeholder="Optional UTR"
-                      className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                </>
-              )}
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setShowRenewalModal(false);
-                    setSelectedRenewal(null);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" className="bg-emerald-700 hover:bg-emerald-800 text-white">
-                  Confirm Renewal
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Reconciliation Modal */}
       {showReconcileModal && selectedReconcilePayment && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
@@ -1434,21 +1229,6 @@ export default function BillingDashboardPage() {
                   className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
                 />
               </div>
-
-              {refundPayment.studentMembershipId && (
-                <div className="flex items-center gap-2 pt-2">
-                  <input
-                    type="checkbox"
-                    id="restoreCredits"
-                    checked={refundRestoreCredits}
-                    onChange={(e) => setRefundRestoreCredits(e.target.checked)}
-                    className="h-4 w-4 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <label htmlFor="restoreCredits" className="text-xs text-stone-700 cursor-pointer">
-                    Adjust membership credit balance (Credit Ledger debit)
-                  </label>
-                </div>
-              )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-stone-200">
                 <Button

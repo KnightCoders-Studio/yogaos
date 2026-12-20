@@ -112,9 +112,9 @@ export function computeStudentTracking(
       deliveryMode?: string;
       dropInPrice?: any;
       meetingUrl: string | null;
-      classType: { name: string };
+      classType: { name: string } | null;
       branch: { name: string };
-      room: { name: string };
+      room: { name: string } | null;
       instructor: { fullName: string };
     };
   }>,
@@ -172,9 +172,9 @@ export function computeStudentTracking(
       bookingId: b.id,
       sessionInstanceId: b.sessionInstanceId,
       joinToken: b.joinToken,
-      className: b.session.classType.name,
+      className: b.session.classType?.name ?? 'Yoga Class',
       branchName: b.session.branch.name,
-      roomName: b.session.room.name,
+      roomName: b.session.room?.name ?? 'Studio',
       instructorName: b.session.instructor.fullName,
       sessionDate: b.session.sessionDate.toISOString().slice(0, 10),
       startTimestamp: b.session.startTimestamp.toISOString(),

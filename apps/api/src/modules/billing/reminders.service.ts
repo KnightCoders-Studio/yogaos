@@ -315,48 +315,9 @@ export class RemindersService {
     branchScope?: BranchScopeContext
   ) {
     const now = new Date();
-    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const results: any[] = [];
 
-    // 1. Memberships approaching expiry (next 7 days)
-    const expiringMemberships = await prisma.studentMembership.findMany({
-      where: {
-        tenantId,
-        deletedAt: null,
-        status: 'ACTIVE',
-        expiryDate: { gte: now, lte: in7Days },
-        ...applyBranchFilter('homeBranchId', undefined, branchScope),
-      },
-      include: {
-        student: true,
-      },
-    });
-
-    for (const m of expiringMemberships) {
-      const daysLeft = Math.ceil(
-        (new Date(m.expiryDate).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
-      );
-      try {
-        const created = await this.createReminder(
-          tenantId,
-          {
-            studentId: m.studentId,
-            studentMembershipId: m.id,
-            reminderType: 'EXPIRY_APPROACHING',
-            channel: 'EMAIL',
-            subject: `Your yoga membership expires in ${daysLeft} days!`,
-            messageBody: `Namaste ${m.student.fullName}, your membership (${m.planNameSnapshot}) will expire in ${daysLeft} days on ${new Date(m.expiryDate).toLocaleDateString()}. Renew today to keep your practice uninterrupted.`,
-          },
-          undefined,
-          branchScope
-        );
-        results.push(created);
-      } catch (err: any) {
-        // Ignored or deduplicated
-      }
-    }
-
-    // 2. Overdue invoices
+    // Overdue invoices
     const overdueInvoices = await prisma.taxInvoice.findMany({
       where: {
         tenantId,
@@ -392,7 +353,6 @@ export class RemindersService {
     }
 
     return {
-      scannedExpiringMemberships: expiringMemberships.length,
       scannedOverdueInvoices: overdueInvoices.length,
       remindersCreated: results.length,
     };

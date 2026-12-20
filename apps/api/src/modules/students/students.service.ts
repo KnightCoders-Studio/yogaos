@@ -114,23 +114,131 @@ export class StudentsService {
         !callerContext.effectivePermissions.includes(Permissions.BOOKING_CREATE) &&
         !callerContext.effectivePermissions.includes(Permissions.ATTENDANCE_CHECK_IN));
 
-    const mapped: StudentSummary[] = students.map((s) => ({
-      id: s.id,
-      tenantId: s.tenantId,
-      homeBranchId: s.homeBranchId,
-      homeBranchName: s.homeBranch.name,
-      fullName: s.fullName,
-      mobilePhone: s.mobilePhone,
-      email: s.email,
-      status: s.status as any,
-      ...(omitHealthAlert
-        ? {}
-        : {
-            hasHealthAlert: s.hasHealthAlert,
-            cautionBadge: s.hasHealthAlert ? 'Physical Restriction Flagged' : undefined,
+    const studentIds = students.map((s) => s.id);
+    const now = new Date();
+    const [enrollmentRows, attendanceGroups, pendingTokens] = studentIds.length
+      ? await Promise.all([
+          prisma.batchEnrollment.findMany({
+            where: {
+              tenantId,
+              studentId: { in: studentIds },
+            },
+            select: {
+              studentId: true,
+              status: true,
+              batch: { select: { name: true } },
+            },
           }),
-      createdAt: s.createdAt.toISOString(),
-    }));
+          prisma.sessionAttendance.groupBy({
+            by: ['studentId', 'status'],
+            where: {
+              tenantId,
+              studentId: { in: studentIds },
+            },
+            _count: { _all: true },
+          }),
+          prisma.studentActivationToken.findMany({
+            where: {
+              tenantId,
+              studentId: { in: studentIds },
+              consumedAt: null,
+              revokedAt: null,
+              expiresAt: { gt: now },
+            },
+            select: { studentId: true },
+          }),
+        ])
+      : [[], [], []];
+
+    const pendingActivationSet = new Set(pendingTokens.map((t) => t.studentId));
+
+    const enrollmentByStudent = new Map<
+      string,
+      { status: 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELLED' | 'NONE'; activeBatchNames: string[] }
+    >();
+    const statusPriority: Record<string, number> = {
+      ACTIVE: 4,
+      PAUSED: 3,
+      COMPLETED: 2,
+      CANCELLED: 1,
+      NONE: 0,
+    };
+    for (const row of enrollmentRows) {
+      const current = enrollmentByStudent.get(row.studentId) ?? {
+        status: 'NONE',
+        activeBatchNames: [],
+      };
+      if ((statusPriority[row.status] ?? 0) > (statusPriority[current.status] ?? 0)) {
+        current.status = row.status as any;
+      }
+      if (row.status === 'ACTIVE' && row.batch?.name && !current.activeBatchNames.includes(row.batch.name)) {
+        current.activeBatchNames.push(row.batch.name);
+      }
+      enrollmentByStudent.set(row.studentId, current);
+    }
+
+    const attendanceByStudent = new Map<
+      string,
+      { present: number; absent: number; late: number; excused: number; totalMarked: number }
+    >();
+    for (const grp of attendanceGroups) {
+      const current = attendanceByStudent.get(grp.studentId) ?? {
+        present: 0,
+        absent: 0,
+        late: 0,
+        excused: 0,
+        totalMarked: 0,
+      };
+      const count = grp._count._all;
+      if (grp.status === 'PRESENT') current.present += count;
+      else if (grp.status === 'ABSENT') current.absent += count;
+      else if (grp.status === 'LATE') current.late += count;
+      else if (grp.status === 'EXCUSED') current.excused += count;
+      current.totalMarked += count;
+      attendanceByStudent.set(grp.studentId, current);
+    }
+
+    const mapped: StudentSummary[] = students.map((s) => {
+      const enr = enrollmentByStudent.get(s.id);
+      const att = attendanceByStudent.get(s.id);
+      const hasPortalPin = Boolean(s.portalPinHash);
+      const hasAcademyAccount = Boolean(s.academyUserId);
+      const loginAccessStatus =
+        hasPortalPin || hasAcademyAccount
+          ? 'ACTIVE'
+          : pendingActivationSet.has(s.id)
+          ? 'ACTIVATION_PENDING'
+          : 'NOT_ACTIVATED';
+      return {
+        id: s.id,
+        tenantId: s.tenantId,
+        homeBranchId: s.homeBranchId,
+        homeBranchName: s.homeBranch.name,
+        fullName: s.fullName,
+        mobilePhone: s.mobilePhone,
+        email: s.email,
+        status: s.status as any,
+        enrollmentStatus: enr?.status ?? 'NONE',
+        activeBatchNames: enr?.activeBatchNames ?? [],
+        loginAccessStatus,
+        hasPortalPin,
+        hasAcademyAccount,
+        attendanceSummary: att ?? {
+          present: 0,
+          absent: 0,
+          late: 0,
+          excused: 0,
+          totalMarked: 0,
+        },
+        ...(omitHealthAlert
+          ? {}
+          : {
+              hasHealthAlert: s.hasHealthAlert,
+              cautionBadge: s.hasHealthAlert ? 'Physical Restriction Flagged' : undefined,
+            }),
+        createdAt: s.createdAt.toISOString(),
+      };
+    });
 
     return {
       students: mapped,

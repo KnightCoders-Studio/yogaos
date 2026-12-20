@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BookingStatusEnum, WaitlistStatusEnum } from '@yogaos/contracts';
+import { BookingStatusEnum } from '@yogaos/contracts';
 
 /**
  * Pure domain state machine validator for booking lifecycle transitions.
@@ -16,24 +16,7 @@ function isValidBookingTransition(from: string, to: string): boolean {
   return allowedTransitions[from]?.includes(to) ?? false;
 }
 
-/**
- * Deterministic FIFO queue priority selector
- */
-interface QueueItem {
-  id: string;
-  studentId: string;
-  priorityRank: number;
-  status: 'WAITING' | 'PROMOTED' | 'CANCELLED';
-}
-
-function getNextWaitlistPromotion(queue: QueueItem[]): QueueItem | null {
-  const waiting = queue
-    .filter((q) => q.status === 'WAITING')
-    .sort((a, b) => a.priorityRank - b.priorityRank);
-  return waiting[0] || null;
-}
-
-describe('Booking Lifecycle & Waitlist Queue Unit Tests', () => {
+describe('Booking Lifecycle Unit Tests', () => {
   describe('Booking Lifecycle State Transitions', () => {
     it('should validate all supported booking status enum values', () => {
       const statuses = ['BOOKED', 'ATTENDED', 'LATE_CANCEL', 'NO_SHOW', 'CANCELLED'];
@@ -60,53 +43,6 @@ describe('Booking Lifecycle & Waitlist Queue Unit Tests', () => {
       expect(isValidBookingTransition('CANCELLED', 'ATTENDED')).toBe(false);
       expect(isValidBookingTransition('CANCELLED', 'NO_SHOW')).toBe(false);
       expect(isValidBookingTransition('UNKNOWN', 'ATTENDED')).toBe(false);
-    });
-  });
-
-  describe('Waitlist Queue Ordering & Promotion Logic', () => {
-    it('should validate all supported waitlist status enum values', () => {
-      const statuses = ['WAITING', 'PROMOTED', 'EXPIRED', 'CANCELLED'];
-      statuses.forEach((s) => {
-        expect(WaitlistStatusEnum.safeParse(s).success).toBe(true);
-      });
-    });
-
-    it('should deterministically select the lowest priority rank for promotion', () => {
-      const queue: QueueItem[] = [
-        { id: 'w3', studentId: 's3', priorityRank: 3, status: 'WAITING' },
-        { id: 'w1', studentId: 's1', priorityRank: 1, status: 'WAITING' },
-        { id: 'w2', studentId: 's2', priorityRank: 2, status: 'WAITING' },
-      ];
-
-      const next = getNextWaitlistPromotion(queue);
-      expect(next).not.toBeNull();
-      expect(next?.id).toBe('w1');
-      expect(next?.priorityRank).toBe(1);
-    });
-
-    it('should ignore already PROMOTED or CANCELLED entries when selecting next in queue', () => {
-      const queue: QueueItem[] = [
-        { id: 'w1', studentId: 's1', priorityRank: 1, status: 'PROMOTED' },
-        { id: 'w2', studentId: 's2', priorityRank: 2, status: 'CANCELLED' },
-        { id: 'w3', studentId: 's3', priorityRank: 3, status: 'WAITING' },
-        { id: 'w4', studentId: 's4', priorityRank: 4, status: 'WAITING' },
-      ];
-
-      const next = getNextWaitlistPromotion(queue);
-      expect(next).not.toBeNull();
-      expect(next?.id).toBe('w3');
-      expect(next?.studentId).toBe('s3');
-      expect(next?.priorityRank).toBe(3);
-    });
-
-    it('should return null when no waiting candidates exist', () => {
-      const queue: QueueItem[] = [
-        { id: 'w1', studentId: 's1', priorityRank: 1, status: 'PROMOTED' },
-        { id: 'w2', studentId: 's2', priorityRank: 2, status: 'CANCELLED' },
-      ];
-
-      const next = getNextWaitlistPromotion(queue);
-      expect(next).toBeNull();
     });
   });
 });

@@ -4,11 +4,9 @@ import {
   UserRole,
   MemberStatus,
   BookingStatus,
-  WaitlistStatus,
   CheckInMethod,
 } from '@yogaos/database';
 import { BookingsService } from '../src/modules/bookings/bookings.service.js';
-import { WaitlistService } from '../src/modules/bookings/waitlist.service.js';
 import { AttendanceService } from '../src/modules/bookings/attendance.service.js';
 import { AuditService } from '../src/common/services/audit.service.js';
 import {
@@ -17,10 +15,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)', () => {
+describe('P10 Real Database Integration Tests (Bookings & Attendance)', () => {
   let auditService: AuditService;
   let bookingsService: BookingsService;
-  let waitlistService: WaitlistService;
   let attendanceService: AttendanceService;
 
   // Cleanup tracking
@@ -48,7 +45,6 @@ describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)
   beforeAll(async () => {
     auditService = new AuditService();
     bookingsService = new BookingsService(auditService);
-    waitlistService = new WaitlistService(auditService);
     attendanceService = new AttendanceService(auditService);
 
     // 1. Create Tenant A
@@ -422,115 +418,6 @@ describe('P10 Real Database Integration Tests (Bookings, Waitlists & Attendance)
         },
       });
       expect(count).toBe(1);
-    });
-  });
-
-  describe('2. Waitlist FIFO Queue & Auto-Promotion on Cancellation', () => {
-    let waitlistEntry1Id: string;
-
-    it('should queue Student 3 on the waitlist when session is full with priority rank 1', async () => {
-      const entry = await waitlistService.joinWaitlist(
-        tenantA,
-        {
-          sessionInstanceId: sessionCap2,
-          studentId: student3,
-          notes: 'Wants spot if someone cancels',
-        },
-        userStaffA
-      );
-
-      expect(entry).toBeDefined();
-      expect(entry.priorityRank).toBe(1);
-      expect(entry.status).toBe(WaitlistStatus.WAITING);
-      expect(entry.studentName).toBe('Rahul Verma');
-      waitlistEntry1Id = entry.id;
-    });
-
-    it('should prevent duplicate waitlist entries for the same student and session', async () => {
-      await expect(
-        waitlistService.joinWaitlist(
-          tenantA,
-          {
-            sessionInstanceId: sessionCap2,
-            studentId: student3,
-          },
-          userStaffA
-        )
-      ).rejects.toThrow(ConflictException);
-    });
-
-    it('releases the seat on cancellation and lets staff confirm the queued student', async () => {
-      // Find Student 1's booking
-      const b1 = await prisma.booking.findFirst({
-        where: {
-          tenantId: tenantA,
-          sessionInstanceId: sessionCap2,
-          studentId: student1,
-          status: BookingStatus.BOOKED,
-        },
-      });
-      expect(b1).toBeDefined();
-
-      // Cancel Student 1's booking
-      const cancelled = await bookingsService.cancelBooking(
-        tenantA,
-        b1!.id,
-        { cancellationReason: 'Travel clash' },
-        userStaffA
-      );
-
-      expect(cancelled.status).toBe(BookingStatus.CANCELLED);
-      expect(cancelled.cancellationReason).toBe('Travel clash');
-
-      const waiting = await prisma.waitlistEntry.findUnique({ where: { id: waitlistEntry1Id } });
-      expect(waiting?.status).toBe(WaitlistStatus.WAITING);
-      expect(waiting?.promotedToBookingId).toBeNull();
-      await waitlistService.promoteWaitlistEntry(tenantA, waitlistEntry1Id, userStaffA);
-
-      const updatedWaitlist = await prisma.waitlistEntry.findUnique({
-        where: { id: waitlistEntry1Id },
-      });
-      expect(updatedWaitlist?.status).toBe(WaitlistStatus.PROMOTED);
-      expect(updatedWaitlist?.promotedToBookingId).not.toBeNull();
-
-      // Verify Student 3 now has an active confirmed BOOKED reservation
-      const s3Booking = await prisma.booking.findFirst({
-        where: {
-          sessionInstanceId: sessionCap2,
-          studentId: student3,
-          status: BookingStatus.BOOKED,
-        },
-      });
-      expect(s3Booking).toBeDefined();
-      expect(s3Booking?.id).toBe(updatedWaitlist?.promotedToBookingId);
-
-      // Verify total active bookings remain at capacity (2/2: Student 2 and Student 3)
-      const activeCount = await prisma.booking.count({
-        where: {
-          sessionInstanceId: sessionCap2,
-          status: BookingStatus.BOOKED,
-        },
-      });
-      expect(activeCount).toBe(2);
-    });
-
-    it('should allow cancelling a waitlist entry', async () => {
-      // Add Student 1 to waitlist
-      const entry = await waitlistService.joinWaitlist(
-        tenantA,
-        {
-          sessionInstanceId: sessionCap2,
-          studentId: student1,
-        },
-        userStaffA
-      );
-
-      await waitlistService.cancelWaitlist(tenantA, entry.id, userStaffA);
-
-      const fetched = await prisma.waitlistEntry.findUnique({
-        where: { id: entry.id },
-      });
-      expect(fetched?.status).toBe(WaitlistStatus.CANCELLED);
     });
   });
 

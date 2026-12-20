@@ -103,3 +103,84 @@ export const VerifyLoginChallengeRequestSchema = z.object({
   token: z.string().min(16, 'Invalid login verification token'),
 });
 export type VerifyLoginChallengeRequest = z.infer<typeof VerifyLoginChallengeRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Unified Sign-In & Cross-Origin Handoff Contracts
+// ---------------------------------------------------------------------------
+
+export const AuthAppOriginEnum = z.enum(['MANAGEMENT', 'ACADEMY']);
+export type AuthAppOrigin = z.infer<typeof AuthAppOriginEnum>;
+
+export const UnifiedWorkspaceChoiceSchema = z.object({
+  choiceId: z.string().min(1),
+  app: AuthAppOriginEnum,
+  workspaceType: z.enum(['STAFF', 'ACADEMY', 'STUDENT']),
+  role: z.string(),
+  organizationName: z.string(),
+  organizationSlug: z.string(),
+  targetPath: z.string(),
+  label: z.string(),
+});
+export type UnifiedWorkspaceChoice = z.infer<typeof UnifiedWorkspaceChoiceSchema>;
+
+export const UnifiedLoginRequestSchema = z.object({
+  email: z.string().trim().refine(value => z.string().email().safeParse(value).success || /^\+?[0-9][0-9 ()-]{8,18}$/.test(value) && value.replace(/\D/g, '').length >= 10 && value.replace(/\D/g, '').length <= 15, 'Enter a valid email or registered mobile number'),
+  password: z.string().min(1, 'Password is required'),
+  currentApp: AuthAppOriginEnum.optional(),
+});
+export type UnifiedLoginRequest = z.infer<typeof UnifiedLoginRequestSchema>;
+
+export const UnifiedLoginSelectRequestSchema = z.object({
+  selectionToken: z.string().trim().min(16, 'Selection token is required'),
+  choiceId: z.string().trim().min(1, 'Workspace choice is required'),
+  currentApp: AuthAppOriginEnum.optional(),
+});
+export type UnifiedLoginSelectRequest = z.infer<typeof UnifiedLoginSelectRequestSchema>;
+
+export const ExchangeHandoffRequestSchema = z.object({
+  handoffCode: z.string().trim().min(16, 'Handoff code is required'),
+  expectedApp: AuthAppOriginEnum,
+});
+export type ExchangeHandoffRequest = z.infer<typeof ExchangeHandoffRequestSchema>;
+
+export const UnifiedAuthenticatedResultSchema = z.object({
+  status: z.literal('AUTHENTICATED'),
+  app: AuthAppOriginEnum,
+  portal: z.enum(['MANAGEMENT', 'ACADEMY', 'STUDENT_PORTAL']),
+  role: z.string(),
+  academyJourney: z.enum(['student', 'training', 'careers']).nullable().optional(),
+  activeTenantId: z.string().uuid().nullable().optional(),
+  targetPath: z.string(),
+  requiresHandoff: z.boolean(),
+  handoffCode: z.string().optional(),
+  token: z.string().optional(),
+  user: UserProfileSchema.optional(),
+  memberships: z.array(MembershipSummarySchema).optional(),
+  student: z.object({
+    id: z.string().uuid(),
+    fullName: z.string(),
+    mobilePhone: z.string(),
+    email: z.string().nullable(),
+  }).optional(),
+  studio: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    slug: z.string(),
+    timezone: z.string(),
+  }).optional(),
+});
+export type UnifiedAuthenticatedResult = z.infer<typeof UnifiedAuthenticatedResultSchema>;
+
+export const UnifiedSelectionRequiredResultSchema = z.object({
+  status: z.literal('SELECTION_REQUIRED'),
+  selectionToken: z.string(),
+  expiresInSeconds: z.number().int(),
+  choices: z.array(UnifiedWorkspaceChoiceSchema),
+});
+export type UnifiedSelectionRequiredResult = z.infer<typeof UnifiedSelectionRequiredResultSchema>;
+
+export const UnifiedLoginResponseSchema = z.discriminatedUnion('status', [
+  UnifiedAuthenticatedResultSchema,
+  UnifiedSelectionRequiredResultSchema,
+]);
+export type UnifiedLoginResponse = z.infer<typeof UnifiedLoginResponseSchema>;

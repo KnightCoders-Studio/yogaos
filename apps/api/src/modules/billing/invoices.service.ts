@@ -9,7 +9,6 @@ import {
   TaxInvoiceDetails,
   InvoiceListQuery,
 } from "@yogaos/contracts";
-import {ownedPlanWhere,unsettledPlanWhere} from '../student-plans/purchase-policy.js';
 import { TaxCalculator } from "./tax-calculator.js";
 import { NumberingService } from "./numbering.service.js";
 import { TaxSettingsService } from "./tax-settings.service.js";
@@ -66,62 +65,6 @@ export class InvoicesService {
     assertBranchAllowed(student.homeBranchId, branchScope);
     assertBranchAllowed(branch?.id || null, branchScope);
 
-    if (data.studentMembershipId) {
-      const membership = await prisma.studentMembership.findFirst({
-        where: {
-          id: data.studentMembershipId,
-          tenantId,
-          studentId: student.id,
-          deletedAt: null,
-        },
-      });
-      if (!membership) {
-        throw new NotFoundException(
-          `Student membership with ID ${data.studentMembershipId} not found`,
-        );
-      }
-    }
-
-    const membershipTerms = async (db: Prisma.TransactionClient) => {
-      if (!data.membershipPlanId) return undefined;
-      const plan = await db.membershipPlan.findFirst({
-        where: {
-          id: data.membershipPlanId,
-          tenantId,
-          isActive: true,
-          deletedAt: null,
-        },
-      });
-      if (!plan) throw new BadRequestException("Membership plan unavailable");
-      if (plan.planType !== "COURSE_PACKAGE" && plan.planType !== "TIME_UNLIMITED") throw new BadRequestException("Legacy class-credit plans are no longer sold. Choose a time-based membership.");
-      if (
-        plan.homeBranchId &&
-        !plan.isMultiBranchValid &&
-        plan.homeBranchId !== student.homeBranchId
-      )
-        throw new BadRequestException("Membership plan branch mismatch");
-      if (data.studentMembershipId)
-        throw new BadRequestException(
-          "Use a new plan invoice or an existing membership invoice, not both",
-        );
-      const quoted = data.lineItems.reduce((total, line) => total + (line.quantity ?? 1) * line.unitPrice, 0);
-      if (Math.abs(quoted - Number(plan.price)) > 0.001)
-        throw new BadRequestException(
-          "Plan invoice price must match configured plan",
-        );
-      return {
-        name: plan.name,
-        planType: plan.planType,
-        validityDays: plan.validityDays,
-        price: plan.price.toString(),
-        batchId: plan.batchId,
-        autoEnrollClasses: plan.autoEnrollClasses,
-        isMultiBranchValid: plan.isMultiBranchValid,
-        homeBranchId: plan.homeBranchId ?? student.homeBranchId ?? null,
-        creditCount: plan.creditCount,
-        attendanceMode: plan.attendanceMode,
-      };
-    };
     const taxSettings = await this.taxSettingsService.getTaxSettings(tenantId);
 
     const supplierStateCode =
@@ -145,7 +88,6 @@ export class InvoicesService {
     const now = new Date();
 
     const invoice = await prisma.$transaction(async (tx) => {
-      const membershipTermsSnapshot = await membershipTerms(tx);
       if(eventProgramId){
         if(data.membershipPlanId||data.studentMembershipId||academyCourseApplicationId)throw new BadRequestException('Event invoice cannot be linked to a membership or course admission');
         const program=await tx.instituteProgram.findFirst({where:{tenantId,id:eventProgramId}});
@@ -159,11 +101,6 @@ export class InvoicesService {
         if(!course||course.status!=='OPEN'||course.feeMinor<=0)throw new BadRequestException('Paid training course is unavailable');
         if(data.lineItems.length!==1||data.lineItems[0]?.quantity!==1||Math.round(data.lineItems[0]!.unitPrice*100)!==course.feeMinor||data.discountAmount!==0)throw new BadRequestException('Training invoice amount must match the course fee');
         if(await tx.taxInvoice.findFirst({where:{tenantId,studentId:student.id,status:{notIn:['VOID','CREDITED']},lineItems:{some:{metadata:{path:['courseId'],equals:trainingCourseId}}}}}))throw new BadRequestException('Training invoice already exists for this student. Use the existing invoice.');
-      }
-      if(data.membershipPlanId){
-        const scope={tenantId,studentId:student.id,membershipPlanId:data.membershipPlanId};
-        if(await tx.studentMembership.findFirst({where:{...scope,...ownedPlanWhere(now)}}))throw new BadRequestException('This package is already owned. Renew after expiry.');
-        if(await tx.taxInvoice.findFirst({where:{AND:[scope,unsettledPlanWhere()]}}))throw new BadRequestException('An invoice already exists for this package. Use the existing invoice or contact the studio.');
       }
       if (academyCourseApplicationId) {
         const admission = await tx.courseApplication.findFirst({
@@ -180,9 +117,6 @@ export class InvoicesService {
           tenantId,
           branchId: branch?.id || null,
           studentId: student.id,
-          studentMembershipId: data.studentMembershipId || null,
-          membershipPlanId: data.membershipPlanId || null,
-          membershipTermsSnapshot,
           academyCourseApplicationId,
           invoiceNumber,
           fiscalYear,

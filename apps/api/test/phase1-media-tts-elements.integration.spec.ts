@@ -20,7 +20,6 @@ import { MediaService } from '../src/modules/media/media.service.js';
 import { KokoroTtsProvider } from '../src/modules/media/tts/kokoro-tts.provider.js';
 import { TtsService } from '../src/modules/media/tts/tts.service.js';
 import { ElementTemplatesService } from '../src/modules/element-templates/element-templates.service.js';
-import { SequencesService } from '../src/modules/sequences/sequences.service.js';
 
 describe('Phase 1 Integration Tests (Media Protection, Kokoro TTS & Element Templates)', () => {
   const audit = new AuditService();
@@ -28,7 +27,6 @@ describe('Phase 1 Integration Tests (Media Protection, Kokoro TTS & Element Temp
   const ttsProvider = new KokoroTtsProvider();
   const ttsService = new TtsService(ttsProvider, mediaService);
   const templatesService = new ElementTemplatesService(audit);
-  const sequencesService = new SequencesService(audit);
 
   const createdOrgIds: string[] = [];
   const createdUserIds: string[] = [];
@@ -278,44 +276,6 @@ describe('Phase 1 Integration Tests (Media Protection, Kokoro TTS & Element Temp
         userA
       )
     ).rejects.toThrow(ForbiddenException);
-  });
-
-  it('protects media assets referenced by published sequences from replacement and archival', async () => {
-    const seq = await sequencesService.createSequence(
-      tenantA,
-      {
-        title: 'Published Guard Sequence',
-        steps: [
-          {
-            stepOrder: 1,
-            asanaId: asanaA.id,
-            durationSeconds: 30,
-            voiceAudioMediaId: shortAudioA.id,
-          },
-        ],
-      },
-      userA
-    );
-    await sequencesService.publishSequence(tenantA, seq.id, {}, userA);
-
-    await expect(
-      mediaService.replaceMedia(
-        tenantA,
-        shortAudioA.id,
-        {
-          fileName: 'new.mp3',
-          fileSize: 14000,
-          mimeType: 'audio/mpeg',
-          storageKey: 'studios/a/new.mp3',
-          url: 'http://localhost:4000/v1/media/files/new.mp3',
-        },
-        userA
-      )
-    ).rejects.toThrow(ConflictException);
-
-    await expect(mediaService.archiveMedia(tenantA, shortAudioA.id, userA)).rejects.toThrow(
-      ConflictException
-    );
   });
 
   it(

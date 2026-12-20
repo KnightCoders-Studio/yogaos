@@ -2,7 +2,7 @@
 import { canOpenStaffPath, staffAccess, staffHome } from '../lib/staff-access';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/auth-context';
 import { useTheme } from '../context/theme-context';
 import {
@@ -31,19 +31,20 @@ const operations = [
   ['Payments & invoices', '/billing/invoices', Wallet],
   ['YTTC management', '/yttc', GraduationCap],
   ['Schedule', '/classes/schedule', Calendar],
-  ['Membership plans', '/memberships/plans', Wallet],
   ['Admissions & recruitment', '/admissions', GraduationCap],
   ['Classes & batches', '/classes', BookOpen],
-  ['Bookings', '/bookings', ClipboardCheck],
   ['Institute Management', '/institute', Building2],
   ['Teachers', '/teachers', UserCheck],
   ['Leads', '/leads', Users],
   ['Billing overview', '/billing', Wallet],
+  ['Unified Finance', '/finance', Wallet],
   ['Payroll', '/payroll', Wallet],
-  ['Kiosk', '/kiosk', ClipboardCheck],
   ['Asana Library', '/asana-library', BookOpen],
   ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
+  ['Website Builder', '/website', Building2],
+  ['Engagement', '/engagement', ClipboardCheck],
+  ['Reports & Ops', '/reports', LayoutDashboard],
   ['Studio Settings', '/settings', Settings],
 ] as const;
 const teaching = [
@@ -53,17 +54,16 @@ const teaching = [
   ['Schedule', '/classes/schedule', Calendar],
   ['Asana Library', '/asana-library', BookOpen],
   ['Media Library', '/media-library', Film],
-  ['Class history', '/conductor/history', ClipboardCheck],
 ] as const;
 const operationSections = [
-  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes', '/bookings', '/kiosk'] },
-  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/memberships/plans', '/yttc', '/admissions', '/teachers', '/leads'] },
-  { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/billing/invoices', '/billing', '/payroll'] },
-  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/settings'] },
+  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/students', '/classes/schedule', '/classes'] },
+  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/teachers', '/leads'] },
+  { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/finance', '/billing/invoices', '/billing', '/payroll'] },
+  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/engagement', '/reports', '/settings'] },
 ] as const;
 const teachingSections = [
-  { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/instructor/sequences', '/teaching', '/classes/schedule', '/conductor/history'] },
-  { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/media-library'] },
+  { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/instructor/sequences', '/teaching', '/classes/schedule'] },
+  { id: 'resources', label: 'Studio & Resources', Icon: BookOpen, hrefs: ['/asana-library', '/sequences-v2', '/media-library'] },
 ] as const;
 export function NavHeader() {
   const { user, activeRole, activeTenantId, memberships, switchTenant, logout, isLoading } = useAuth();
@@ -73,12 +73,43 @@ export function NavHeader() {
   const [open, setOpen] = useState(false);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const instructor = activeRole === 'INSTRUCTOR' || activeRole === 'THERAPIST';
+  const [currentHash, setCurrentHash] = useState('');
+  const [delegatedInstructorQuery, setDelegatedInstructorQuery] = useState('');
+  useEffect(() => {
+    const syncLocation = () => {
+      setCurrentHash(window.location.hash || '');
+      const params = new URLSearchParams(window.location.search);
+      const instructorId = window.location.pathname === '/instructor' ? params.get('instructorId') : null;
+      setDelegatedInstructorQuery(instructorId ? `?instructorId=${encodeURIComponent(instructorId)}` : '');
+    };
+    syncLocation();
+    window.addEventListener('hashchange', syncLocation);
+    return () => window.removeEventListener('hashchange', syncLocation);
+  }, [path]);
+  const isDelegatedTeacherView = activeRole === 'OWNER' && path === '/instructor' && Boolean(delegatedInstructorQuery);
+  const isDelegatedStudentView = activeRole === 'OWNER' && /^\/students\/[^/]+\/dashboard$/.test(path);
+  const instructor = activeRole === 'INSTRUCTOR' || activeRole === 'THERAPIST' || isDelegatedTeacherView;
+  const showInstructorProfileLink = instructor;
   const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
-  const links = instructor ? teaching : operations.filter(([, href]) => canOpenStaffPath(activeRole, access, href));
-  const activeHref = links
-    .filter(([, href]) => path === href || path.startsWith(`${href}/`))
-    .sort((a, b) => b[1].length - a[1].length)[0]?.[1];
+  if (isDelegatedStudentView) return null;
+  const links = instructor
+    ? teaching
+    : operations.filter(([, href]) => canOpenStaffPath(activeRole, access, href));
+  const resolveHref = (href: string) => {
+    if (href === '/instructor#account' && path === '/instructor' && delegatedInstructorQuery) {
+      return `/instructor${delegatedInstructorQuery}#account`;
+    }
+    if (href === '/instructor' && path === '/instructor' && delegatedInstructorQuery) {
+      return `/instructor${delegatedInstructorQuery}`;
+    }
+    return href;
+  };
+  const activeHref =
+    path === '/instructor' && (currentHash === '#account' || currentHash === '#instructor-profile')
+      ? '/instructor#account'
+      : links
+          .filter(([, href]) => !href.includes('#') && (path === href || path.startsWith(`${href}/`)))
+          .sort((a, b) => b[1].length - a[1].length)[0]?.[1];
   const primaryLink = links.find(([, href]) => href === (instructor ? '/instructor' : '/dashboard')) ?? links[0];
   const PrimaryIcon = primaryLink?.[2] ?? LayoutDashboard;
   const sections = (instructor ? teachingSections : operationSections)
@@ -161,10 +192,14 @@ export function NavHeader() {
           aria-label="Quick navigation"
           className="flex gap-1 overflow-x-auto border-t px-2 py-2 text-xs md:gap-4 md:px-5 md:text-sm"
         >
-          {links.slice(0, 6).map(([label, href]) => (
+          {links.slice(0, showInstructorProfileLink ? 7 : 6).map(([label, href]) => (
             <Link
               key={href}
-              href={href}
+              href={resolveHref(href)}
+              aria-current={activeHref === href ? 'page' : undefined}
+              onClick={() => {
+                if (href === '/instructor') setCurrentHash('');
+              }}
               className={`whitespace-nowrap rounded-md px-2 py-2 ${activeHref === href ? 'bg-emerald-700 text-white' : ''}`}
             >
               {label}
@@ -216,9 +251,12 @@ export function NavHeader() {
                           {section.links.map(([label, href, Icon]) => (
                             <Link
                               key={href}
-                              href={href}
+                              href={resolveHref(href)}
                               aria-current={activeHref === href ? 'page' : undefined}
-                              onClick={() => setOpen(false)}
+                              onClick={() => {
+                                if (href === '/instructor') setCurrentHash('');
+                                setOpen(false);
+                              }}
                               className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm ${activeHref === href ? 'bg-emerald-700 font-semibold text-white' : 'hover:bg-stone-100 dark:hover:bg-stone-800'}`}
                             >
                               <Icon size={16} aria-hidden="true" />
@@ -231,14 +269,39 @@ export function NavHeader() {
                   );
                 })}
               </div>
+              {/* Profile Card (below module list in drawer) */}
+              <div className="border-t border-stone-200 pt-3 dark:border-stone-700">
+                <Link
+                  href={resolveHref('/instructor#account')}
+                  onClick={() => {
+                    setCurrentHash('#account');
+                    setOpen(false);
+                  }}
+                  className="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 transition-colors hover:border-emerald-500 hover:bg-emerald-50/60 dark:border-stone-700 dark:bg-stone-800/70 dark:hover:border-emerald-600"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">
+                    {(user.fullName || 'U')
+                      .split(/\s+/)
+                      .map((p) => p[0])
+                      .slice(0, 2)
+                      .join('')
+                      .toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-stone-900 dark:text-stone-100">
+                      {user.fullName}
+                    </span>
+                    <span className="block truncate text-[11px] text-stone-500 dark:text-stone-400">
+                      {activeRole || 'Member'} · {user.email}
+                    </span>
+                  </span>
+                </Link>
+              </div>
               {!activeRole && user.canCreateStudio && (
                 <Link href="/dashboard" onClick={() => setOpen(false)}>
                   Set up studio
                 </Link>
               )}
-              <Link className="block border-t border-stone-200 px-3 pt-3 text-sm text-stone-600 hover:text-emerald-700 dark:border-stone-700 dark:text-stone-300" href="/accept-invite" onClick={() => setOpen(false)}>
-                Accept invitation
-              </Link>
             </>
           ) : (
             <>

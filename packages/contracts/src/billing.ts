@@ -207,7 +207,6 @@ export type InvoiceListQuery = z.input<typeof InvoiceListQuerySchema>;
 export const RecordPaymentSchema = z.object({
   studentId: z.string().uuid('Valid student ID is required'),
   invoiceId: z.string().uuid().optional().nullable(),
-  studentMembershipId: z.string().uuid().optional().nullable(),
   branchId: z.string().uuid().optional().nullable(),
   amount: z.coerce
     .number<number>()
@@ -275,7 +274,6 @@ export const ProcessRefundSchema = z.object({
   reason: z.string().trim().min(3, 'Reason must be at least 3 characters').max(255),
   refundMode: PaymentModeEnum.optional().nullable(),
   utrReference: z.string().trim().max(100).optional().nullable(),
-  restoreMembershipCredit: z.boolean().default(false),
   idempotencyKey: z.string().trim().max(128).optional().nullable(),
 });
 

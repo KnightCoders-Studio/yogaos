@@ -220,13 +220,11 @@ export default function DashboardPage() {
                 data?.financialSummary && !selectedBranchId && !loadingMetrics
                   ? `${data.financialSummary.pendingInvoicesCount} unpaid or partially paid · Review payments`
                   : 'Find a student, record payment and view receipts']] : []),
-              ['Classes & attendance', '/bookings', 'Open a roster, check in students or book a walk-in'],
-              ['Students', '/students', 'View student records and memberships'],
+              ['Classes & attendance', '/classes/schedule', 'Open calendar, take session attendance or manage batches'],
+              ['Students', '/students', 'View student records and profiles'],
               ...(access.admissions ? [['Course admissions', '/admissions', 'Review applications and confirm enrollment']] : []),
               ...(access.academics ? [['YTTC management', '/yttc', 'Publish a batch, collect fees and track trainees']] : []),
               ...(access.recruitment ? [['Teacher hiring', '/admissions?tab=teachers', 'Review candidates and schedule interviews']] : []),
-              ['Schedule', '/classes/schedule', 'View class times and instructors'],
-              ...(isOwnerOrManager ? [['Membership plans', '/memberships/plans', 'Set prices, validity and batch access']] : []),
             ].map(([label, href, description]) => <Link key={href} href={href}
               className="group rounded-xl border border-stone-200 p-4 hover:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-stone-700">
               <span className="flex items-center justify-between gap-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">{label}<ArrowUpRight size={16} aria-hidden /></span>
@@ -239,20 +237,19 @@ export default function DashboardPage() {
               <Link href="/teachers">Teachers</Link><Link href="/payroll">Payroll</Link><Link href="/settings">Studio settings</Link>
             </>}
             <Link href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/site/${activeOrg.organizationSlug}`}>Public institute page ↗</Link>
-            <Link href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/book/${activeOrg.organizationSlug}`}>Trial booking ↗</Link>
           </div>
 
           {branchesLoaded && branches.length === 0 && isOwnerOrManager && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs sm:text-sm text-amber-900">
               <div>
-                <p className="font-semibold">Studio Setup Incomplete: Add a Branch &amp; Practice Room</p>
+                <p className="font-semibold">Studio Setup Incomplete: Add a Branch</p>
                 <p className="text-xs text-amber-800 mt-0.5">
-                  Create your first physical branch and yoga hall (shala) before scheduling class batches.
+                  Create your first branch before scheduling class batches.
                 </p>
               </div>
               <Link href="/settings" className="shrink-0">
                 <Button variant="primary" size="sm">
-                  Add Branch &amp; Room in Settings →
+                  Add Branch in Settings →
                 </Button>
               </Link>
             </div>
@@ -314,7 +311,7 @@ export default function DashboardPage() {
               <Card className="hover:border-stone-300 dark:hover:border-stone-700 transition-colors">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardDescription className="text-[11px] uppercase font-bold tracking-wider text-stone-500">
-                    Sessions &amp; Capacity
+                    Scheduled Sessions
                   </CardDescription>
                   <div className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                     <Calendar className="h-4 w-4" />
@@ -327,15 +324,9 @@ export default function DashboardPage() {
                   </div>
                   <div className="space-y-1.5 pt-1 border-t border-stone-100 text-xs text-stone-600">
                     <div className="flex justify-between items-center">
-                      <span className="text-stone-500">Capacity Utilization:</span>
-                      <span className="font-semibold text-stone-900 bg-stone-100 px-1.5 py-0.5 rounded text-[11px]">
-                        {data.capacityUtilization.utilizationPercentage}%
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-stone-500">Booked Seats:</span>
+                      <span className="text-stone-500">Booked Students:</span>
                       <span className="font-medium text-stone-800">
-                        {data.capacityUtilization.totalBooked} / {data.capacityUtilization.totalCapacity}
+                        {data.attendanceSummary.totalBooked}
                       </span>
                     </div>
                   </div>
@@ -437,12 +428,6 @@ export default function DashboardPage() {
                     {selectedDate} · {timezone} · Open a roster to take attendance.
                   </CardDescription>
                 </div>
-                {isOwnerOrManager && <Link href="/conductor/history" className="shrink-0">
-                  <Button variant="outline" size="sm" className="h-8 text-xs font-semibold">
-                    <Play className="h-3.5 w-3.5 mr-1 text-emerald-600" />
-                    Conductor History
-                  </Button>
-                </Link>}
               </div>
             </CardHeader>
             <CardContent className="pt-0 px-0 sm:px-6 pb-4">
@@ -451,10 +436,9 @@ export default function DashboardPage() {
                 <div className="divide-y px-4 md:hidden">
                   {data.todaySessions.map(session => <div key={session.id} className="space-y-2 py-4 text-sm">
                     <p className="font-bold">{session.classTemplateName} · {session.batchName}</p>
-                    <p>{new Date(session.startTime).toLocaleTimeString([], {timeZone: timezone, hour:'2-digit', minute:'2-digit'})} · {session.branchName} · {session.roomName}</p>
-                    <p>{session.instructorName} · {session.bookedCount}/{session.capacity} booked</p>
-                    <Link href={`/bookings/roster/${session.id}`} className="inline-block rounded-lg bg-emerald-800 px-4 py-3 text-white">Open roster</Link>
-                    {isOwnerOrManager && <Link className="ml-3 underline" href={`/conductor/${session.id}`}>Conductor</Link>}
+                    <p>{new Date(session.startTime).toLocaleTimeString([], {timeZone: timezone, hour:'2-digit', minute:'2-digit'})} · {session.branchName}</p>
+                    <p>{session.instructorName} · {session.bookedCount} booked</p>
+                    <Link href={`/classes/sessions/${session.id}/attendance`} className="inline-block rounded-lg bg-emerald-800 px-4 py-3 text-white">Attendance</Link>
                   </div>)}
                 </div>
                 <div className="hidden overflow-x-auto md:block">
@@ -463,10 +447,10 @@ export default function DashboardPage() {
                       <tr>
                         <th className="py-3 px-4">Time</th>
                         <th className="py-3 px-4">Class & Batch</th>
-                        <th className="py-3 px-4">Branch / Room</th>
+                        <th className="py-3 px-4">Branch</th>
                         <th className="py-3 px-4">Instructor</th>
-                        <th className="py-3 px-4">Roster / Cap</th>
-                        <th className="py-3 px-4">Conductor</th>
+                        <th className="py-3 px-4">Booked</th>
+                        <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4 text-right">Action</th>
                       </tr>
                     </thead>
@@ -484,45 +468,18 @@ export default function DashboardPage() {
                           </td>
                           <td className="py-3 px-4">
                             <p className="font-medium text-stone-800">{session.branchName}</p>
-                            <p className="text-[11px] text-stone-500">{session.roomName}</p>
                           </td>
                           <td className="py-3 px-4 text-stone-700 font-medium">{session.instructorName}</td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span className="font-bold text-stone-900">{session.bookedCount}</span>
-                            <span className="text-stone-500"> / {session.capacity}</span>
-                            {session.waitlistCount > 0 && (
-                              <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 border border-amber-200">
-                                {session.waitlistCount} waitlist
-                              </span>
-                            )}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            {session.conductorStatus ? (
-                              <Badge
-                                variant={
-                                  session.conductorStatus === 'RUNNING'
-                                    ? 'success'
-                                    : session.conductorStatus === 'PAUSED'
-                                    ? 'warning'
-                                    : session.conductorStatus === 'COMPLETED'
-                                    ? 'outline'
-                                    : 'default'
-                                }
-                                className="text-[10px] font-bold"
-                              >
-                                {session.conductorStatus}
-                              </Badge>
-                            ) : (
-                              <span className="text-stone-400 text-xs">Ready</span>
-                            )}
+                            <Badge variant="outline" className="text-[10px] font-bold">
+                              {session.status}
+                            </Badge>
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <Link href={`/bookings/roster/${session.id}`} className="mr-3 font-semibold text-emerald-700 underline dark:text-emerald-300">Roster</Link>
-                            {isOwnerOrManager && <Link href={`/conductor/${session.id}`}>
-                              <Button variant="outline" size="sm" className="h-7 text-xs px-2.5">
-                                {session.conductorStatus ? 'Resume' : 'Launch'}
-                              </Button>
-                            </Link>}
+                            <Link href={`/classes/sessions/${session.id}/attendance`} className="font-semibold text-emerald-700 underline dark:text-emerald-300">Attendance</Link>
                           </td>
                         </tr>
                       ))}

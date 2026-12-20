@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Patch,
   Delete,
   Param,
@@ -17,6 +18,16 @@ import {
   CreateBatchRequestSchema,
   UpdateBatchRequest,
   UpdateBatchSchema,
+  CreateBatchPricingPackageRequest,
+  BatchPricingPackageInputSchema,
+  UpdateBatchPricingPackageRequest,
+  UpdateBatchPricingPackageSchema,
+  BatchWeeklySlotInputSchema,
+  CreateBatchWeeklySlotRequest,
+  UpdateBatchWeeklySlotSchema,
+  UpdateBatchWeeklySlotRequest,
+  BulkSaveWeeklySlotsSchema,
+  BulkSaveWeeklySlotsRequest,
   BatchListQuerySchema,
   GenerateSessionsRequest,
   GenerateSessionsSchema,
@@ -176,6 +187,59 @@ export class BatchesController {
     };
   }
 
+  @Post(':id/pricing')
+  @HttpCode(HttpStatus.CREATED)
+  @RequireRoles('OWNER', 'MANAGER')
+  async addPricingPackage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: CreateBatchPricingPackageRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = BatchPricingPackageInputSchema.parse(body);
+    const created = await this.batchesService.addPricingPackage(
+      user.activeTenantId,
+      id,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
+    return {
+      success: true,
+      data: created,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Patch(':id/pricing/:packageId')
+  @RequireRoles('OWNER', 'MANAGER')
+  async updatePricingPackage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('packageId') packageId: string,
+    @Body() body: UpdateBatchPricingPackageRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = UpdateBatchPricingPackageSchema.parse(body);
+    const updated = await this.batchesService.updatePricingPackage(
+      user.activeTenantId,
+      id,
+      packageId,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
+    return {
+      success: true,
+      data: updated,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequireRoles('OWNER', 'MANAGER')
@@ -215,6 +279,127 @@ export class BatchesController {
     return {
       success: true,
       data: result,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Get(':id/schedule')
+  async getSchedule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const slots = await this.batchesService.getWeeklySchedule(
+      user.activeTenantId,
+      id,
+      extractUserBranchScope(user)
+    );
+    return {
+      success: true,
+      data: slots,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post(':id/schedule/slots')
+  @HttpCode(HttpStatus.CREATED)
+  @RequireRoles('OWNER', 'MANAGER')
+  async createScheduleSlot(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: CreateBatchWeeklySlotRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = BatchWeeklySlotInputSchema.parse(body);
+    const created = await this.batchesService.createWeeklySlot(
+      user.activeTenantId,
+      id,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
+    return {
+      success: true,
+      data: created,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Patch(':id/schedule/slots/:slotId')
+  @RequireRoles('OWNER', 'MANAGER')
+  async updateScheduleSlot(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('slotId') slotId: string,
+    @Body() body: UpdateBatchWeeklySlotRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = UpdateBatchWeeklySlotSchema.parse(body);
+    const updated = await this.batchesService.updateWeeklySlot(
+      user.activeTenantId,
+      id,
+      slotId,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
+    return {
+      success: true,
+      data: updated,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Delete(':id/schedule/slots/:slotId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireRoles('OWNER', 'MANAGER')
+  async removeScheduleSlot(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('slotId') slotId: string,
+    @Query('mode') mode?: string
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const normalizedMode = mode === 'DELETE' ? 'DELETE' : 'DEACTIVATE';
+    await this.batchesService.removeWeeklySlot(
+      user.activeTenantId,
+      id,
+      slotId,
+      normalizedMode,
+      user.id,
+      extractUserBranchScope(user)
+    );
+  }
+
+  @Put(':id/schedule')
+  @RequireRoles('OWNER', 'MANAGER')
+  async saveSchedule(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: BulkSaveWeeklySlotsRequest
+  ) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const validated = BulkSaveWeeklySlotsSchema.parse(body);
+    const slots = await this.batchesService.saveWeeklySchedule(
+      user.activeTenantId,
+      id,
+      validated,
+      user.id,
+      extractUserBranchScope(user)
+    );
+    return {
+      success: true,
+      data: slots,
       timestamp: new Date().toISOString(),
     };
   }

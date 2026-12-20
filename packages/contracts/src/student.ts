@@ -99,6 +99,81 @@ export const CreateStudentNoteSchema = z.object({
 
 export type CreateStudentNoteRequest = z.infer<typeof CreateStudentNoteSchema>;
 
+export const StudentLoginAccessStatusEnum = z.enum([
+  'NOT_ACTIVATED',
+  'ACTIVATION_PENDING',
+  'ACTIVE',
+]);
+export type StudentLoginAccessStatus = z.infer<typeof StudentLoginAccessStatusEnum>;
+
+export const OwnerStudentPasswordSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('manual'), password: z.string().regex(/^[0-9]{8}$/, 'Password must contain exactly 8 digits') }).strict(),
+  z.object({ mode: z.literal('generate') }).strict(),
+]);
+export type OwnerStudentPasswordInput = z.infer<typeof OwnerStudentPasswordSchema>;
+
+export const OwnerStudentPasswordResultSchema = z.object({
+  loginId: z.string(),
+  configured: z.literal(true),
+  generatedPassword: z.string().optional(),
+});
+export type OwnerStudentPasswordResult = z.infer<typeof OwnerStudentPasswordResultSchema>;
+
+export const StudentLoginAccessSummarySchema = z.object({
+  loginId: z.string().optional(),
+  passwordConfigured: z.boolean().optional(),
+  ownerPasswordManaged: z.boolean().optional(),
+  canManagePassword: z.boolean().optional(),
+  studentId: z.string().uuid(),
+  fullName: z.string(),
+  mobilePhone: z.string(),
+  email: z.string().nullable(),
+  status: StudentLoginAccessStatusEnum,
+  hasPortalPin: z.boolean(),
+  hasAcademyAccount: z.boolean(),
+  pendingActivationExpiresAt: z.string().nullable(),
+  pendingActivationPurpose: z.enum(['ACTIVATE', 'PIN_RESET']).nullable(),
+  lastDeliveryStatus: z.string().nullable(),
+});
+export type StudentLoginAccessSummary = z.infer<typeof StudentLoginAccessSummarySchema>;
+
+export const StudentActivationActionResponseSchema = z.object({
+  status: StudentLoginAccessStatusEnum,
+  purpose: z.enum(['ACTIVATE', 'PIN_RESET']),
+  deliveryStatus: z.enum(['DELIVERY_NOT_CONFIGURED', 'LOCAL_DEBUG_ISSUED', 'SENT']),
+  expiresAt: z.string(),
+  message: z.string(),
+  devActivationToken: z.string().optional(),
+  devActivationPath: z.string().optional(),
+});
+export type StudentActivationActionResponse = z.infer<
+  typeof StudentActivationActionResponseSchema
+>;
+
+export const CompleteStudentActivationSchema = z.object({
+  token: z.string().trim().min(16, 'Activation token is required').max(200),
+  pinOrPassword: z
+    .string()
+    .trim()
+    .min(4, 'PIN or password must be at least 4 characters')
+    .max(64, 'PIN or password must be at most 64 characters'),
+});
+export type CompleteStudentActivationInput = z.infer<typeof CompleteStudentActivationSchema>;
+
+export const StudentEmailLoginSchema = z.object({
+  email: z.string().trim().email('Valid email address is required'),
+  password: z.string().min(1, 'Password is required'),
+  studioSlug: z.string().trim().min(1).optional(),
+});
+export type StudentEmailLoginInput = z.infer<typeof StudentEmailLoginSchema>;
+
+export const ProvisionLocalTestStudentLoginSchema = z.object({
+  email: z.string().trim().email('Valid email address is required').optional(),
+});
+export type ProvisionLocalTestStudentLoginInput = z.infer<
+  typeof ProvisionLocalTestStudentLoginSchema
+>;
+
 export const StudentSummarySchema = z.object({
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
@@ -110,6 +185,18 @@ export const StudentSummarySchema = z.object({
   status: StudentStatusEnum,
   hasHealthAlert: z.boolean().optional(),
   cautionBadge: z.string().optional(), // Non-clinical caution badge for front desk
+  enrollmentStatus: z.enum(['ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED', 'NONE']).optional(),
+  activeBatchNames: z.array(z.string()).optional(),
+  loginAccessStatus: StudentLoginAccessStatusEnum.optional(),
+  hasPortalPin: z.boolean().optional(),
+  hasAcademyAccount: z.boolean().optional(),
+  attendanceSummary: z.object({
+    present: z.number().int(),
+    absent: z.number().int(),
+    late: z.number().int(),
+    excused: z.number().int(),
+    totalMarked: z.number().int(),
+  }).optional(),
   createdAt: z.string(),
 });
 
@@ -231,11 +318,6 @@ export const StudentVerifyOtpSchema = z.object({
 });
 export type StudentVerifyOtpInput = z.input<typeof StudentVerifyOtpSchema>;
 
-export const StudentTokenLoginSchema = z.object({
-  joinToken: z.string().min(4, 'Join token is required'),
-});
-export type StudentTokenLoginInput = z.input<typeof StudentTokenLoginSchema>;
-
 export const StudentPortalBookSchema = z.object({
   sessionInstanceId: z.string().uuid('Valid session ID is required'),
   attendanceMode: z.enum(['OFFLINE', 'ONLINE']).optional(),
@@ -253,19 +335,6 @@ export const SetStudentPinSchema = z.object({
   pinOrPassword: z.string().min(4, 'Minimum 4 characters required').max(64),
 });
 export type SetStudentPinInput = z.input<typeof SetStudentPinSchema>;
-
-export const StudentRequestPlanSchema = z.object({
-  membershipPlanId: z.string().uuid('Valid plan ID is required'),
-});
-export type StudentRequestPlanInput = z.input<typeof StudentRequestPlanSchema>;
-
-export const StudentBuyPlanSchema = z.object({
-  membershipPlanId: z.string().uuid('Valid plan ID is required'),
-  paymentMode: z.enum(['UPI', 'CARD', 'BANK_TRANSFER', 'ONLINE', 'CASH']).default('UPI'),
-  payNow: z.boolean().default(true),
-  utrReference: z.string().max(100).optional(),
-});
-export type StudentBuyPlanInput = z.input<typeof StudentBuyPlanSchema>;
 
 export const StudentPortalDashboardSchema = z.object({
   academyJourney: z.enum(['student','training','careers']).optional(),
@@ -310,68 +379,6 @@ export const StudentPortalDashboardSchema = z.object({
       meetingUrl: z.string().nullable(),
     })
   ),
-  availablePlans: z
-    .array(
-      z.object({
-        id: z.string().uuid(),
-        name: z.string(),
-        description: z.string().nullable(),
-        planType: z.string(),
-        price: z.number(),
-        taxRatePercent: z.number(),
-        validityDays: z.number().int(),
-        creditCount: z.number().int().nullable(),
-        attendanceMode: z.enum(['OFFLINE', 'ONLINE']).nullable().optional(),
-        batchId: z.string().uuid().nullable().optional(),
-        batchName: z.string().nullable().optional(),
-        batchScheduleLabel: z.string().nullable().optional(),
-        autoEnrollClasses: z.boolean().optional(),
-        yogaStyle: z.string().nullable().optional(),
-        imageUrl: z.string().nullable().optional(),
-        includedYogaTopics: z.array(z.string()).optional(),
-        classTypeName: z.string().nullable().optional(),
-        courseLevel: z.string().nullable().optional(),
-        instructorName: z.string().nullable().optional(),
-      })
-    )
-    .optional(),
-  memberships: z.array(
-    z.object({
-      id: z.string().uuid(),
-      planName: z.string(),
-      planType: z.string(),
-      attendanceMode: z.enum(['OFFLINE', 'ONLINE']).nullable().optional(),
-      status: z.string(),
-      startDate: z.string(),
-      expiryDate: z.string(),
-      remainingCredits: z.number().int().nullable(),
-      totalCredits: z.number().int().nullable(),
-      batchId: z.string().uuid().nullable().optional(),
-      batchName: z.string().nullable().optional(),
-      autoEnrollClasses: z.boolean().optional(),
-    })
-  ),
-  wallet: z
-    .object({
-      totalAvailableCredits: z.number().int(),
-      hasUnlimitedPass: z.boolean(),
-      totalAllocatedCredits: z.number().int(),
-      totalUsedCredits: z.number().int(),
-      activePassCount: z.number().int(),
-      nextExpiryDate: z.string().nullable(),
-      ledger: z.array(
-        z.object({
-          id: z.string().uuid(),
-          entryType: z.string(),
-          creditsDelta: z.number().int(),
-          balanceAfter: z.number().int(),
-          reason: z.string().nullable(),
-          planName: z.string(),
-          createdAt: z.string(),
-        })
-      ),
-    })
-    .optional(),
   feesSummary: z
     .object({
       totalBilled: z.number(),
@@ -405,3 +412,124 @@ export const StudentPortalDashboardSchema = z.object({
 });
 
 export type StudentPortalDashboard = z.infer<typeof StudentPortalDashboardSchema>;
+
+// ----------------------------------------------------------------------------
+// Phase 5B: V2 Enrollment-Based Student Dashboard (no health/guardian leaks)
+// ----------------------------------------------------------------------------
+
+export const StudentV2WeeklySlotSchema = z.object({
+  id: z.string().uuid(),
+  dayOfWeek: z.number().int().min(0).max(6),
+  startTime: z.string(),
+  endTime: z.string(),
+  title: z.string().nullable(),
+  description: z.string().nullable(),
+  instructorName: z.string().nullable(),
+  isActive: z.boolean(),
+});
+
+export const StudentV2EnrollmentSchema = z.object({
+  id: z.string().uuid(),
+  batchId: z.string().uuid(),
+  batchName: z.string(),
+  batchDescription: z.string().nullable(),
+  category: z.string(),
+  customCategoryLabel: z.string().nullable(),
+  deliveryMode: z.enum(['OFFLINE', 'ONLINE', 'HYBRID']),
+  branchName: z.string(),
+  defaultTeacherName: z.string().nullable(),
+  status: z.enum(['ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED']),
+  enrolledAt: z.string(),
+  startDate: z.string().nullable(),
+  endDate: z.string().nullable(),
+  pricingPackageLabel: z.string().nullable(),
+  weeklySlots: z.array(StudentV2WeeklySlotSchema),
+});
+
+export const StudentV2SessionSchema = z.object({
+  id: z.string().uuid(),
+  batchId: z.string().uuid(),
+  batchName: z.string(),
+  branchName: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  instructorName: z.string(),
+  sessionDate: z.string(),
+  startTimestamp: z.string(),
+  endTimestamp: z.string(),
+  deliveryMode: z.enum(['OFFLINE', 'ONLINE', 'HYBRID']),
+  status: z.enum(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']),
+  isMakeup: z.boolean(),
+  cancellationReason: z.string().nullable(),
+  sequenceTitle: z.string().nullable(),
+  canJoinLive: z.boolean(),
+  joinWindowState: z.enum(['NOT_APPLICABLE', 'UPCOMING', 'OPEN', 'ENDED', 'CANCELLED']),
+  canViewLivePresentation: z.boolean().optional(),
+  studentAccess: z.object({ classTimeAccess: z.boolean(), viewSequence: z.boolean(), livePresentation: z.boolean() }),
+});
+
+export const StudentV2AttendanceItemSchema = z.object({
+  id: z.string().uuid(),
+  sessionInstanceId: z.string().uuid(),
+  batchId: z.string().uuid().nullable(),
+  batchName: z.string().nullable(),
+  sessionDate: z.string(),
+  sessionTitle: z.string(),
+  status: z.enum(['PRESENT', 'ABSENT', 'LATE', 'EXCUSED']),
+  recordedAt: z.string(),
+  notes: z.string().nullable(),
+});
+
+export const UpdateStudentSelfProfileSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Full name is required').max(120).optional(),
+    mobilePhone: z.string().trim().min(6, 'Valid mobile number is required').max(25).optional(),
+    email: z.string().trim().email('Valid email address is required').nullable().optional(),
+    dateOfBirth: z.string().nullable().optional(),
+    gender: z.string().trim().max(40).nullable().optional(),
+    billingAddress: z.record(z.string(), z.any()).nullable().optional(),
+    emergencyContactName: z.string().trim().min(2, 'Emergency contact name is required').max(120).optional(),
+    emergencyContactPhone: z.string().trim().min(6, 'Emergency contact phone is required').max(25).optional(),
+    emergencyContactRelation: z.string().trim().min(1, 'Emergency contact relation is required').max(60).optional(),
+  })
+  .strict();
+
+export type UpdateStudentSelfProfileInput = z.infer<typeof UpdateStudentSelfProfileSchema>;
+
+export const StudentV2DashboardSchema = z.object({
+  student: z.object({
+    id: z.string().uuid(),
+    fullName: z.string(),
+    mobilePhone: z.string(),
+    email: z.string().nullable(),
+    homeBranchName: z.string(),
+    dateOfBirth: z.string().nullable().optional(),
+    gender: z.string().nullable().optional(),
+    status: StudentStatusEnum.optional(),
+    joinedAt: z.string().optional(),
+    billingAddress: z.record(z.string(), z.any()).nullable().optional(),
+    billingStateCode: z.string().nullable().optional(),
+    emergencyContactName: z.string().optional(),
+    emergencyContactPhone: z.string().optional(),
+    emergencyContactRelation: z.string().optional(),
+  }),
+  studio: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    slug: z.string(),
+    timezone: z.string(),
+  }),
+  enrollments: z.array(StudentV2EnrollmentSchema),
+  upcomingSessions: z.array(StudentV2SessionSchema),
+  nextClass: StudentV2SessionSchema.nullable(),
+  attendanceHistory: z.array(StudentV2AttendanceItemSchema),
+  attendanceSummary: z.object({
+    present: z.number().int(),
+    absent: z.number().int(),
+    late: z.number().int(),
+    excused: z.number().int(),
+    totalMarked: z.number().int(),
+  }),
+});
+
+export type StudentV2Dashboard = z.infer<typeof StudentV2DashboardSchema>;

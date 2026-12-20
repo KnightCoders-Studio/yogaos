@@ -111,24 +111,6 @@ describe('Multi-Tenancy, Tenant Isolation & Authorization', () => {
         membershipsService.removeMember(tenantAlpha, memberInBeta, 'caller-user-id')
       ).rejects.toThrow(NotFoundException);
     });
-
-    it('should reject inviting a user who is already a member of the tenant', async () => {
-      const tenantId = 'tenant-alpha-uuid';
-      const email = 'existing.teacher@studio.in';
-
-      vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({
-        id: 'user-existing',
-        email,
-        memberships: [{ id: 'mem-1', tenantId }],
-      } as any);
-
-      await expect(
-        membershipsService.inviteMember(tenantId, 'owner-id', {
-          email,
-          role: 'INSTRUCTOR',
-        })
-      ).rejects.toThrow(ConflictException);
-    });
   });
 
   describe('Role-Based Authorization (RolesGuard)', () => {
