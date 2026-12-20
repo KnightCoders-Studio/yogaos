@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import {
@@ -89,6 +90,9 @@ export function BatchStudentsTab({
   } | null>(null);
   const [transitionReason, setTransitionReason] = useState('');
   const [transitioning, setTransitioning] = useState(false);
+
+  // Reload when Leo changes data (a confirmed card), so this screen shows it.
+  useLeoRefresh(() => loadEnrollments());
 
   const loadEnrollments = async () => {
     try {

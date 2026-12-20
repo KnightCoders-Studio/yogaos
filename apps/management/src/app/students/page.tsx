@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
@@ -77,6 +78,9 @@ export default function StudentsListPage() {
   const client = getApiClient();
   if (token) client.setAuthToken(token);
   if (activeTenantId) client.setTenantId(activeTenantId);
+
+  // Reload when Leo changes data (a confirmed card), so this screen shows it.
+  useLeoRefresh(() => loadStudents());
 
   const loadStudents = async () => {
     if (!activeTenantId) return;

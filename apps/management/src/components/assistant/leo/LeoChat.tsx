@@ -76,17 +76,17 @@ type StarterGroup = { title: string; icon: ElementType; items: string[] };
 
 /** Starter questions and requests for the studio team, picked by what the user can do. */
 export function startersFor(can: (p: string) => boolean): StarterGroup[] {
-  const desk = can("booking:create") || can("student:create");
+  const desk = can("student:create");
   const money = can("billing:view_financials") || can("billing:record_payment");
   return [
-    { title: "Today at the studio", icon: CalendarDays, items: ["Aaj ka summary batao", "Which classes are running today and how many seats are left?", "Who is booked in the next class?"] },
+    { title: "Today at the studio", icon: CalendarDays, items: ["Aaj ka summary batao", "Aaj ki classes aur attendance dikhao", "Mark everyone present in today's morning class"] },
+    { title: "Batches", icon: Target, items: ["Kaunse batches chal rahe hain aur fees kitni hai?", "Who is in the morning batch?", ...(desk ? ["Enroll Rahul in the morning batch"] : [])] },
     ...(desk
-      ? [{ title: "Enquiries & trials", icon: Target, items: ["Aaj kisko follow-up call karna hai?", "Add an enquiry: Priya Sharma, 9876543210, interested in morning hatha", "Show this week's trial bookings"] }]
+      ? [{ title: "Enquiries", icon: Target, items: ["Aaj kisko follow-up call karna hai?", "Add an enquiry: Priya Sharma, 9876543210, interested in morning hatha", "Make Priya Sharma a student"] }]
       : []),
     ...(money
-      ? [{ title: "Fees & renewals", icon: ListTodo, items: ["Kiski fees baaki hai?", "Is mahine kitna collection hua?", "Whose plan expires in the next 7 days?"] }]
-      : [{ title: "Students", icon: ListTodo, items: ["Whose plan expires in the next 7 days?", "Find student Rahul", "Book Rahul into tomorrow's morning class"] }]),
-    { title: "Open a page", icon: ArrowUpRight, items: ["Open the class schedule", "Students kholo", money ? "Open invoices" : "Open enquiries"] },
+      ? [{ title: "Fees & renewals", icon: ListTodo, items: ["Kiski fees baaki hai?", "Is mahine kitna collection hua?", "Whose enrollment ends in the next 7 days?"] }]
+      : [{ title: "Open a page", icon: ArrowUpRight, items: ["Open the class schedule", "Students kholo", "Open enquiries"] }]),
   ];
 }
 
@@ -325,7 +325,7 @@ function ChatSession({ status, frameClassName, variant, onNavigate }: { status: 
               </div>
               <h2 className={cn("min-h-8 font-bold tracking-tight text-foreground", compact ? "text-xl" : "text-2xl sm:text-3xl")}>{greeting}</h2>
               <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
-                I&apos;m Leo. Ask me about today&apos;s classes, students, bookings, enquiries, fees or renewals, or tell me what to do. I show a confirmation card before changing anything.
+                I&apos;m Leo. Ask me about today&apos;s classes and attendance, batches and fees, students, enquiries or renewals, or tell me what to do. I show a confirmation card before changing anything.
               </p>
             </div>
             <div className={cn("mt-6 grid gap-4", !compact && "sm:grid-cols-2")}>

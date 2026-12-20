@@ -69,10 +69,18 @@ export class InstituteService {
   async academicsWorkspace(user:AuthenticatedUser,courseId?:string){
     const tenantId=this.context(user,'courses');
     const permissions=user.effectivePermissions??[];
-    const [categories,courses]=await Promise.all([
+    const [categories,courseRows,traineeGroups]=await Promise.all([
       prisma.instituteCourseCategory.findMany({where:{tenantId},orderBy:{name:'asc'}}),
       prisma.instituteCourse.findMany({where:{tenantId},orderBy:{createdAt:'desc'}}),
+      prisma.instituteEnrollment.groupBy({by:['courseId','status'],where:{tenantId},_count:{_all:true}}),
     ]);
+    // Trainee counts per course for the course cards. "Joined" uses the same rule as seat counting: everyone except WITHDRAWN.
+    const courses=courseRows.map(row=>{
+      const groups=traineeGroups.filter(g=>g.courseId===row.id);
+      const count=(status:string)=>groups.filter(g=>g.status===status).reduce((n,g)=>n+g._count._all,0);
+      const total=groups.reduce((n,g)=>n+g._count._all,0);
+      return {...row,traineeCounts:{joined:total-count('WITHDRAWN'),active:count('ACTIVE'),completed:count('COMPLETED'),withdrawn:count('WITHDRAWN')}};
+    });
     const course=courseId?courses.find(item=>item.id===courseId):undefined;
     if(courseId&&!course)throw new NotFoundException('Course not found');
     if(!course)return {categories,courses,course:null,enrollments:[],assignments:[],submissions:[],exams:[],results:[],practice:[],certificates:[],canBill:permissions.includes('institute:admissions_manage')&&permissions.includes('billing:record_payment')};

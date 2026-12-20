@@ -2,13 +2,16 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prisma, UserRole, MemberStatus } from '@yogaos/database';
 import { AuditService } from '../src/common/services/audit.service.js';
 import { LeadsService } from '../src/modules/leads/leads.service.js';
-import { BookingsService } from '../src/modules/bookings/bookings.service.js';
+import { BatchEnrollmentsService } from '../src/modules/classes/batch-enrollments.service.js';
+import { SessionAttendanceService } from '../src/modules/classes/session-attendance.service.js';
+import { SessionsService } from '../src/modules/classes/sessions.service.js';
+import { ConflictValidationService } from '../src/modules/classes/conflict-validation.service.js';
 import type { AuthenticatedUser } from '../src/common/decorators/current-user.decorator.js';
-import { buildAssistantCtx } from '../src/modules/assistant/context.js';
+import { addDays, buildAssistantCtx, todayInTz } from '../src/modules/assistant/context.js';
 import { readToolsFor, runTool } from '../src/modules/assistant/tools.js';
 import { actionToolsFor, cancelAction, executeAction, prepareAction } from '../src/modules/assistant/actions.js';
 import { openPageCommand, pageAllowed } from '../src/modules/assistant/pages.js';
-import { claimsCard, stripAppNotesServer } from '../src/modules/assistant/chat.js';
+import { claimsCard, stripAppNotesServer, toolsForQuestion } from '../src/modules/assistant/chat.js';
 import { envProvider } from '../src/modules/assistant/providers/config.js';
 
 describe('Assistant Leo: tools, actions and access', () => {
@@ -21,7 +24,17 @@ describe('Assistant Leo: tools, actions and access', () => {
   let instructor: AuthenticatedUser;
   let receptionist: AuthenticatedUser;
   let ownerB: AuthenticatedUser;
-  const deps = { leads: new LeadsService(new AuditService()), bookings: new BookingsService(new AuditService()) };
+  const audit = new AuditService();
+  const deps = {
+    leads: new LeadsService(audit),
+    enrollments: new BatchEnrollmentsService(audit),
+    attendance: new SessionAttendanceService(new SessionsService(new ConflictValidationService(), audit), audit),
+  };
+  let branchId: string;
+  let batchId: string;
+  let otherBatchId: string;
+  let sessionId: string;
+  let studentId: string;
 
   const mkUser = async (tenantId: string, role: UserRole, name: string): Promise<AuthenticatedUser> => {
     const u = await prisma.user.create({ data: { fullName: name, email: `leo.${role.toLowerCase()}.${stamp}.${userIds.length}@example.test` } });
@@ -34,7 +47,7 @@ describe('Assistant Leo: tools, actions and access', () => {
       portal: 'MANAGEMENT',
       activeTenantId: tenantId,
       activeRole: role,
-      effectivePermissions: role === 'RECEPTIONIST' ? (['booking:create', 'student:create'] as never) : [],
+      effectivePermissions: role === 'RECEPTIONIST' ? (['student:create'] as never) : [],
       allBranches: true,
       allowedBranchIds: [],
     } as AuthenticatedUser;
@@ -51,12 +64,34 @@ describe('Assistant Leo: tools, actions and access', () => {
     receptionist = await mkUser(tenantA, UserRole.RECEPTIONIST, 'Rhea Desk');
     ownerB = await mkUser(tenantB, UserRole.OWNER, 'Bina Owner');
     await prisma.lead.create({ data: { tenantId: tenantB, fullName: 'Other Studio Lead', phone: '9800000001', status: 'NEW', source: 'WALK_IN' } });
+
+    // V2 studio: a batch taught by the instructor (with a fee package), another batch, a class that started 10 min ago
+    const br = await prisma.branch.create({ data: { tenantId: tenantA, name: 'Leo Branch', slug: `leo-br-${stamp}`, streetAddress: '1 Road', city: 'Pune', state: 'MH', stateCode: '27', postalCode: '411001', phone: '9800000000', email: `br.${stamp}@example.test` } });
+    branchId = br.id;
+    const today = new Date(todayInTz('Asia/Kolkata') + 'T00:00:00.000Z'); // studio calendar date, as V2 stores sessionDate
+    const b1 = await prisma.classBatch.create({ data: { tenantId: tenantA, branchId, instructorId: instructor.id, name: 'Leo Morning Batch', status: 'ACTIVE', startDate: today, capacity: 10, batchModelVersion: 2 } });
+    const b2 = await prisma.classBatch.create({ data: { tenantId: tenantA, branchId, name: 'Leo Evening Batch', status: 'ACTIVE', startDate: today, batchModelVersion: 2 } });
+    batchId = b1.id;
+    otherBatchId = b2.id;
+    await prisma.batchPricingPackage.create({ data: { tenantId: tenantA, batchId, name: 'Monthly', intervalType: 'MONTHLY', durationDays: 30, price: 2500, effectivePrice: 2500 } });
+    const start = new Date(Date.now() - 10 * 60_000);
+    const s1 = await prisma.classSessionInstance.create({ data: { tenantId: tenantA, branchId, batchId, instructorId: instructor.id, sessionDate: today, startTimestamp: start, endTimestamp: new Date(start.getTime() + 3_600_000), status: 'SCHEDULED' } });
+    sessionId = s1.id;
+    const st = await prisma.student.create({ data: { tenantId: tenantA, homeBranchId: branchId, fullName: 'Leo Student Kavya', mobilePhone: '+919811100001', emergencyContactName: 'Ma', emergencyContactPhone: '9811100002', emergencyContactRelation: 'mother', status: 'ACTIVE' } });
+    studentId = st.id;
   });
 
   afterAll(async () => {
     await prisma.assistantAction.deleteMany({ where: { tenantId: { in: orgIds } } });
     await prisma.auditLog.deleteMany({ where: { tenantId: { in: orgIds } } });
+    await prisma.sessionAttendance.deleteMany({ where: { tenantId: { in: orgIds } } });
+    await prisma.batchEnrollment.deleteMany({ where: { tenantId: { in: orgIds } } });
+    await prisma.classSessionInstance.deleteMany({ where: { tenantId: { in: orgIds } } });
+    await prisma.batchPricingPackage.deleteMany({ where: { tenantId: { in: orgIds } } });
+    await prisma.classBatch.deleteMany({ where: { tenantId: { in: orgIds } } });
+    await prisma.student.deleteMany({ where: { tenantId: { in: orgIds } } });
     await prisma.lead.deleteMany({ where: { tenantId: { in: orgIds } } });
+    await prisma.branch.deleteMany({ where: { tenantId: { in: orgIds } } });
     await prisma.organizationMember.deleteMany({ where: { tenantId: { in: orgIds } } });
     await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
@@ -68,14 +103,18 @@ describe('Assistant Leo: tools, actions and access', () => {
       return [...readToolsFor(ctx), ...actionToolsFor(ctx)].map((t) => t.name);
     };
     const own = await names(owner);
-    expect(own).toEqual(expect.arrayContaining(['studio_summary', 'find_students', 'outstanding_fees', 'collections_summary', 'add_enquiry', 'book_class']));
+    expect(own).toEqual(expect.arrayContaining(['studio_summary', 'find_students', 'outstanding_fees', 'collections_summary', 'add_enquiry', 'convert_enquiry', 'enroll_in_batch', 'mark_attendance']));
+    expect(own).not.toContain('book_class');
     const ins = await names(instructor);
-    expect(ins).toEqual(expect.arrayContaining(['list_classes', 'class_roster', 'book_class']));
+    expect(ins).toEqual(expect.arrayContaining(['list_classes', 'class_attendance', 'mark_attendance', 'list_batches']));
+    expect(ins).not.toContain('enroll_in_batch');
     expect(ins).not.toContain('find_students');
     expect(ins).not.toContain('outstanding_fees');
     expect(ins).not.toContain('add_enquiry');
     const desk = await names(receptionist);
     expect(desk).toContain('add_enquiry');
+    expect(desk).not.toContain('enroll_in_batch');
+    expect(desk).not.toContain('mark_attendance');
     expect(desk).not.toContain('collections_summary');
   });
 
@@ -136,6 +175,54 @@ describe('Assistant Leo: tools, actions and access', () => {
     expect(pageAllowed(ins, '/instructor')).toBe(true);
     expect(openPageCommand(await buildAssistantCtx(owner), 'students kholo')?.page.route).toBe('/students');
     expect(openPageCommand(await buildAssistantCtx(owner), 'how many students joined this month?')).toBeNull();
+  });
+
+  it('enrolls in a batch on Confirm (V2) and shows the student in the batch', async () => {
+    const ctx = await buildAssistantCtx(owner);
+    const p = await prepareAction(ctx, 'enroll_in_batch', { student: 'Leo Student Kavya', batch: 'Leo Morning Batch' });
+    expect(p.card?.type).toBe('batch.enroll');
+    expect(p.card?.lines.find((l) => l.label === 'Fee package')?.value).toMatch(/Monthly/);
+    expect(await prisma.batchEnrollment.count({ where: { tenantId: tenantA, studentId } })).toBe(0);
+    expect(await executeAction(ctx, p.card!.id, deps)).toMatchObject({ status: 'completed' });
+    const e = await prisma.batchEnrollment.findFirstOrThrow({ where: { tenantId: tenantA, studentId, batchId } });
+    expect(e.startDate?.toISOString()).toMatch(/T00:00:00\.000Z$/);
+    const again = await prepareAction(ctx, 'enroll_in_batch', { student: 'Kavya', batch: 'Leo Morning Batch' });
+    expect(JSON.parse(again.content)).toMatchObject({ status: 'needs_details', message: expect.stringMatching(/already enrolled/) });
+    const roster = JSON.parse((await runTool(ctx, 'batch_students', { batch: 'Leo Morning Batch' })).content);
+    expect(roster.students.map((x: { name: string }) => x.name)).toEqual(['Leo Student Kavya']);
+  });
+
+  it('marks attendance for a started class and reports it on the sheet', async () => {
+    const ctx = await buildAssistantCtx(instructor);
+    const before = JSON.parse((await runTool(ctx, 'class_attendance', { class_id: sessionId })).content);
+    expect(before.summary).toMatchObject({ expected: 1, notMarked: 1 });
+    const p = await prepareAction(ctx, 'mark_attendance', { class_id: sessionId, status: 'PRESENT', everyone_else: true });
+    expect(p.card?.type).toBe('session.attendance');
+    expect(await executeAction(ctx, p.card!.id, deps)).toMatchObject({ status: 'completed' });
+    const after = JSON.parse((await runTool(ctx, 'class_attendance', { class_id: sessionId })).content);
+    expect(after.summary).toMatchObject({ present: 1, notMarked: 0 });
+    const t = todayInTz('Asia/Kolkata');
+    const classes = JSON.parse((await runTool(ctx, 'list_classes', { from: addDays(t, -1), to: t })).content);
+    expect(classes.classes.find((c: { id: string }) => c.id === sessionId)).toMatchObject({ studentsExpected: 1, present: 1 });
+  });
+
+  it("shows a teacher only their own batches, without fees", async () => {
+    const r = JSON.parse((await runTool(await buildAssistantCtx(instructor), 'list_batches', {})).content);
+    expect(r.batches.map((b: { name: string }) => b.name)).toEqual(['Leo Morning Batch']);
+    expect(r.batches[0].fees).toBeUndefined();
+    const own = JSON.parse((await runTool(await buildAssistantCtx(owner), 'list_batches', {})).content);
+    expect(own.batches.map((b: { name: string }) => b.name)).toEqual(expect.arrayContaining(['Leo Morning Batch', 'Leo Evening Batch']));
+    expect(own.batches.find((b: { id: string }) => b.id === batchId).fees[0]).toMatchObject({ package: 'Monthly', price: 2500 });
+    expect(otherBatchId).toBeTruthy();
+  });
+
+  it('sends only the tools a question needs', async () => {
+    const ctx = await buildAssistantCtx(owner);
+    const names = (q: string) => toolsForQuestion(ctx, [{ role: 'user', content: q }]).map((t) => t.name);
+    expect(names('kiski fees baaki hai?')).toEqual(expect.arrayContaining(['outstanding_fees']));
+    expect(names('kiski fees baaki hai?')).not.toContain('add_enquiry');
+    expect(names('aaj ki class me attendance')).toEqual(expect.arrayContaining(['list_classes', 'mark_attendance']));
+    expect(names('hello')).toContain('studio_summary'); // nothing matched: all tools
   });
 
   it('strips copied app notes and spots fake card claims', () => {

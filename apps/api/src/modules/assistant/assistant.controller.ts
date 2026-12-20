@@ -9,7 +9,8 @@ import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 import { LeadsService } from '../leads/leads.service.js';
-import { BookingsService } from '../bookings/bookings.service.js';
+import { BatchEnrollmentsService } from '../classes/batch-enrollments.service.js';
+import { SessionAttendanceService } from '../classes/session-attendance.service.js';
 import { buildAssistantCtx } from './context.js';
 import { runChat } from './chat.js';
 import { cancelAction, executeAction } from './actions.js';
@@ -36,7 +37,8 @@ function rateLimit(key: string, max: number, windowSec: number) {
 export class AssistantController {
   constructor(
     private readonly leads: LeadsService,
-    private readonly bookings: BookingsService
+    private readonly enrollments: BatchEnrollmentsService,
+    private readonly attendance: SessionAttendanceService
   ) {}
 
   @Get('status')
@@ -87,7 +89,7 @@ export class AssistantController {
       if (!reply.raw.writableEnded && !reply.raw.destroyed) reply.raw.write(JSON.stringify(e) + '\n');
     };
     try {
-      await runChat(ctx, provider, parsed.data.messages, { leads: this.leads, bookings: this.bookings }, emit, ctrl.signal);
+      await runChat(ctx, provider, parsed.data.messages, { leads: this.leads, enrollments: this.enrollments, attendance: this.attendance }, emit, ctrl.signal);
     } catch (e) {
       logger.error({ err: e }, 'Leo chat stream failed');
       emit({ type: 'error', message: 'Something went wrong while generating the answer.' });
@@ -102,7 +104,7 @@ export class AssistantController {
   async execute(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
     const ctx = await buildAssistantCtx(user);
     rateLimit(`exec:m:${user.id}`, 30, 60);
-    return { success: true, data: await executeAction(ctx, id, { leads: this.leads, bookings: this.bookings }) };
+    return { success: true, data: await executeAction(ctx, id, { leads: this.leads, enrollments: this.enrollments, attendance: this.attendance }) };
   }
 
   @Post('actions/:id/cancel')

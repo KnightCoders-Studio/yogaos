@@ -1,17 +1,19 @@
 // Assistant Leo: actions. Leo PREPARES a change (read-only checks, then a confirm card); the staff member COMMITS it
 // with Confirm. The pinned parameters live in the AssistantAction ledger; execute goes through the normal services
-// (LeadsService, BookingsService), so validation, branch scope, audit log and notifications stay in one place.
+// (LeadsService, BatchEnrollmentsService, SessionAttendanceService), so validation, branch scope, audit log and notifications stay in one place.
 import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
 import { prisma, type Prisma } from '@yogaos/database';
-import { CreateLeadSchema, LEO_CARD_TTL_MS, UpdateLeadSchema, type LeoCardAction, type LeoExecuteResult } from '@yogaos/contracts';
+import { BulkMarkSessionAttendanceSchema, ConvertLeadSchema, CreateBatchEnrollmentSchema, CreateLeadSchema, LEO_CARD_TTL_MS, TransitionBatchEnrollmentSchema, UpdateLeadSchema, type LeoCardAction, type LeoExecuteResult } from '@yogaos/contracts';
 import type { LeadsService } from '../leads/leads.service.js';
-import type { BookingsService } from '../bookings/bookings.service.js';
+import type { BatchEnrollmentsService } from '../classes/batch-enrollments.service.js';
+import type { SessionAttendanceService } from '../classes/session-attendance.service.js';
 import { applyBranchFilter } from '../../common/utils/branch-scope.util.js';
 import { FRONT_DESK, dayBounds, fmtTime, todayInTz, type AssistantCtx } from './context.js';
+import { attendanceSheet, findBatches } from './tools.js';
 import type { NeutralTool } from './providers/types.js';
 
-export type ActionDeps = { leads: LeadsService; bookings: BookingsService };
+export type ActionDeps = { leads: LeadsService; enrollments: BatchEnrollmentsService; attendance: SessionAttendanceService };
 
 type Line = { label: string; value: string };
 type Prepared =
@@ -32,7 +34,7 @@ type ActionDef<S extends z.ZodTypeAny> = {
 };
 
 const frontDesk = (ctx: AssistantCtx) => ctx.isRole(...FRONT_DESK);
-const canBook = (ctx: AssistantCtx) => ctx.isRole('OWNER', 'MANAGER', 'RECEPTIONIST', 'INSTRUCTOR');
+const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 const scope = (ctx: AssistantCtx, field: string, includeNull = false) => ({ AND: [applyBranchFilter(field, null, ctx.branchScope, includeNull)] });
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 
@@ -68,7 +70,7 @@ async function resolveLead(ctx: AssistantCtx, ref: string) {
     },
     orderBy: { createdAt: 'desc' },
     take: 5,
-    select: { id: true, fullName: true, phone: true, status: true, followUpDate: true, notes: true },
+    select: { id: true, fullName: true, phone: true, status: true, followUpDate: true, notes: true, branchId: true },
   });
 }
 
@@ -149,7 +151,7 @@ export const ACTIONS: ActionDef<any>[] = [
     type: 'lead.update',
     label: 'Preparing an enquiry update',
     description:
-      'Prepare an update to an existing enquiry: change status (CONTACTED, TRIAL_BOOKED, LOST ...), set the next follow-up, or add a note. Pass the enquiry id from list_enquiries, or a name / phone. Converting to a student is done on the Enquiries page, not here.',
+      'Prepare an update to an existing enquiry: change status (CONTACTED, TRIAL_BOOKED, LOST ...), set the next follow-up, or add a note. Pass the enquiry id from list_enquiries, or a name / phone. To make them a student use convert_enquiry.',
     parameters: {
       type: 'object',
       properties: {
@@ -197,98 +199,247 @@ export const ACTIONS: ActionDef<any>[] = [
     },
   },
   {
-    name: 'book_class',
-    type: 'booking.create',
-    label: 'Preparing a booking',
+    name: 'convert_enquiry',
+    type: 'lead.convert',
+    label: 'Preparing the student conversion',
     description:
-      'Prepare booking a student into a class. Get the class id from list_classes and the student from find_students (id, name or phone). The booking uses the student\'s plan; the server checks plan, seats and timing on Confirm.',
+      'Prepare turning an enquiry into a student (needed before enrolling them in a batch). Needs an emergency contact name, phone and relation; ask for all three together if missing.',
     parameters: {
       type: 'object',
-      properties: { student: { type: 'string', description: 'student id, name or phone' }, class_id: { type: 'string', description: 'class id from list_classes' } },
-      required: ['student', 'class_id'],
+      properties: {
+        enquiry: { type: 'string', description: 'enquiry id, name or phone' },
+        emergency_contact_name: { type: 'string' },
+        emergency_contact_phone: { type: 'string' },
+        emergency_contact_relation: { type: 'string', description: 'e.g. mother, spouse, friend' },
+        branch: { type: 'string', description: 'home branch name, only if the studio has several' },
+      },
+      required: ['enquiry'],
       additionalProperties: false,
     },
-    schema: z.object({ student: z.string().min(2).max(100), class_id: z.string().uuid('pass the class id from list_classes') }),
-    allowed: canBook,
-    denied: "This role can't book classes.",
+    schema: z.object({
+      enquiry: z.string().min(2).max(100),
+      emergency_contact_name: z.string().max(150).optional(),
+      emergency_contact_phone: z.string().max(32).optional(),
+      emergency_contact_relation: z.string().max(64).optional(),
+      branch: z.string().max(100).optional(),
+    }),
+    allowed: frontDesk,
+    denied: "This role can't convert enquiries.",
     prepare: async (ctx, i) => {
-      const students = await resolveStudent(ctx, i.student);
-      if (!students.length) return { status: 'needs_details', message: `No student matches "${i.student}".` };
-      if (students.length > 1) return { status: 'needs_details', message: 'Several students match. Which one?', options: students.map((s) => `${s.fullName} (${s.mobilePhone})`) };
-      const st = students[0];
-      if (st.status !== 'ACTIVE' && st.status !== 'TRIAL') return { status: 'needs_details', message: `${st.fullName} is ${st.status.toLowerCase()}, so they can't be booked.` };
-      const session = await prisma.classSessionInstance.findFirst({
-        where: { id: i.class_id, tenantId: ctx.tenantId, ...scope(ctx, 'branchId'), ...(ctx.branchScope.instructorId ? { instructorId: ctx.branchScope.instructorId } : {}) },
-        select: { id: true, startTimestamp: true, status: true, capacity: true, classType: { select: { name: true } }, branch: { select: { name: true } }, instructor: { select: { fullName: true } }, _count: { select: { bookings: { where: { status: { in: ['BOOKED', 'ATTENDED'] } } } } } },
-      });
-      if (!session) return { status: 'needs_details', message: 'That class was not found. Look it up again with list_classes.' };
-      if (session.status === 'CANCELLED') return { status: 'needs_details', message: 'That class is cancelled.' };
-      if (session.startTimestamp < new Date()) return { status: 'needs_details', message: 'That class has already started.' };
-      const existing = await prisma.booking.findFirst({ where: { tenantId: ctx.tenantId, sessionInstanceId: session.id, studentId: st.id, status: { in: ['BOOKED', 'ATTENDED'] } }, select: { id: true } });
-      if (existing) return { status: 'needs_details', message: `${st.fullName} is already booked in this class.` };
-      const seatsLeft = session.capacity - session._count.bookings;
+      const hits = await resolveLead(ctx, i.enquiry);
+      if (!hits.length) return { status: 'needs_details', message: `No enquiry matches "${i.enquiry}".` };
+      if (hits.length > 1) return { status: 'needs_details', message: 'Several enquiries match. Which one?', options: hits.map((h) => `${h.fullName} (${h.phone})`) };
+      const lead = hits[0];
+      if (lead.status === 'CONVERTED') return { status: 'needs_details', message: `${lead.fullName} is already a student.` };
+      const missing = [!i.emergency_contact_name && 'emergency contact name', !i.emergency_contact_phone && 'emergency contact phone', !i.emergency_contact_relation && 'relation'].filter(Boolean);
+      if (missing.length) return { status: 'needs_details', message: `To make ${lead.fullName} a student I need their ${missing.join(', ')}.` };
+      const branches = await prisma.branch.findMany({ where: { tenantId: ctx.tenantId, deletedAt: null, isActive: true, ...scope(ctx, 'id') }, select: { id: true, name: true } });
+      const wanted = i.branch?.trim().toLowerCase();
+      const branch = wanted
+        ? branches.find((b) => b.name.toLowerCase().includes(wanted))
+        : branches.find((b) => b.id === lead.branchId) ?? (branches.length === 1 ? branches[0] : undefined);
+      if (!branch) return { status: 'needs_details', message: 'Which branch should be their home branch?', options: branches.map((b) => b.name) };
+      const data = { homeBranchId: branch.id, emergencyContactName: i.emergency_contact_name!.trim(), emergencyContactPhone: i.emergency_contact_phone!.trim(), emergencyContactRelation: i.emergency_contact_relation!.trim() };
+      const parsed = ConvertLeadSchema.safeParse(data);
+      if (!parsed.success) return { status: 'needs_details', message: parsed.error.issues.map((x) => x.message).join('; ') };
       const lines: Line[] = [
-        { label: 'Student', value: `${st.fullName} (${st.mobilePhone})` },
-        { label: 'Class', value: (session.classType?.name ?? 'Yoga Class') },
-        { label: 'When', value: fmtTime(session.startTimestamp, ctx.org.timezone) },
-        { label: 'Teacher', value: session.instructor.fullName },
-        { label: 'Branch', value: session.branch.name },
-        { label: 'Seats left', value: seatsLeft > 0 ? String(seatsLeft) : 'Full: the server will refuse unless a seat opens' },
+        { label: 'Enquiry', value: `${lead.fullName} (${lead.phone})` },
+        { label: 'Home branch', value: branch.name },
+        { label: 'Emergency contact', value: `${data.emergencyContactName} (${data.emergencyContactRelation}), ${data.emergencyContactPhone}` },
       ];
-      return {
-        status: 'pending_confirmation',
-        title: 'Book class',
-        summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
-        lines,
-        params: { sessionInstanceId: session.id, studentId: st.id, studentName: st.fullName, className: (session.classType?.name ?? 'Yoga Class') },
-        route: `/bookings`,
-      };
+      return { status: 'pending_confirmation', title: 'Make student', summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '), lines, params: { leadId: lead.id, name: lead.fullName, data }, route: '/students' };
     },
     execute: async (ctx, p, deps) => {
-      await deps.bookings.createBooking(ctx.tenantId, { sessionInstanceId: p.sessionInstanceId, studentId: p.studentId, source: 'FRONT_DESK', notes: 'Booked via Leo' }, ctx.user.id, undefined, ctx.branchScope);
-      return { message: `${p.studentName} is booked into ${p.className}.`, route: '/classes/schedule' };
+      await deps.leads.convertLead(ctx.tenantId, p.leadId, ConvertLeadSchema.parse(p.data), ctx.user.id, ctx.branchScope);
+      return { message: `${p.name} is now a student. You can enroll them in a batch.`, route: '/students' };
     },
   },
   {
-    name: 'cancel_booking',
-    type: 'booking.cancel',
-    label: 'Preparing a cancellation',
-    description: 'Prepare cancelling one booking. Get the booking id from student_details (upcomingBookings) or class_roster. Credits are restored by the normal cancellation rules.',
+    name: 'enroll_in_batch',
+    type: 'batch.enroll',
+    label: 'Preparing the batch enrollment',
+    description:
+      "Prepare enrolling a student in a batch (V2 way to join classes). Student by id / name / phone, batch by id or name. Optional fee package name and start date. If the person is only an enquiry, convert_enquiry first.",
     parameters: {
       type: 'object',
-      properties: { booking_id: { type: 'string' }, reason: { type: 'string' } },
-      required: ['booking_id'],
+      properties: {
+        student: { type: 'string', description: 'student id, name or phone' },
+        batch: { type: 'string', description: 'batch id or name' },
+        package: { type: 'string', description: 'fee package name, e.g. Monthly' },
+        start_date: { type: 'string', description: 'YYYY-MM-DD, default today' },
+      },
+      required: ['student', 'batch'],
       additionalProperties: false,
     },
-    schema: z.object({ booking_id: z.string().uuid('pass the booking id from student_details or class_roster'), reason: z.string().max(255).optional() }),
-    allowed: canBook,
-    denied: "This role can't cancel bookings.",
+    schema: z.object({ student: z.string().min(2).max(100), batch: z.string().min(2).max(100), package: z.string().max(80).optional(), start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD').optional() }),
+    allowed: (ctx) => ctx.isRole('OWNER', 'MANAGER'),
+    denied: 'Only owners and managers can enroll students in batches.',
     prepare: async (ctx, i) => {
-      const b = await prisma.booking.findFirst({
-        where: { id: i.booking_id, tenantId: ctx.tenantId, session: { ...scope(ctx, 'branchId'), ...(ctx.branchScope.instructorId ? { instructorId: ctx.branchScope.instructorId } : {}) } },
-        select: { id: true, status: true, student: { select: { fullName: true } }, session: { select: { startTimestamp: true, classType: { select: { name: true } } } } },
-      });
-      if (!b) return { status: 'needs_details', message: 'Booking not found.' };
-      if (b.status !== 'BOOKED') return { status: 'needs_details', message: `This booking is already ${b.status.toLowerCase()}.` };
+      const students = await resolveStudent(ctx, i.student);
+      if (!students.length) {
+        const lead = (await resolveLead(ctx, i.student)).find((l) => l.status !== 'CONVERTED');
+        return { status: 'needs_details', message: lead ? `${lead.fullName} is still an enquiry. Make them a student first (convert_enquiry), then enroll.` : `No student matches "${i.student}".` };
+      }
+      if (students.length > 1) return { status: 'needs_details', message: 'Several students match. Which one?', options: students.map((s) => `${s.fullName} (${s.mobilePhone})`) };
+      const st = students[0];
+      if (st.status === 'INACTIVE' || st.status === 'SUSPENDED') return { status: 'needs_details', message: `${st.fullName} is ${st.status.toLowerCase()}, so they can't be enrolled.` };
+      const batches = await findBatches(ctx, i.batch);
+      const exact = batches.find((b) => b.name.toLowerCase() === i.batch.trim().toLowerCase());
+      if (!batches.length) return { status: 'needs_details', message: `No batch matches "${i.batch}".` };
+      if (batches.length > 1 && !exact) return { status: 'needs_details', message: 'Which batch?', options: batches.map((b) => b.name) };
+      const b = exact ?? batches[0];
+      if (b.status === 'COMPLETED' || b.status === 'PAUSED') return { status: 'needs_details', message: `${b.name} is ${b.status.toLowerCase()}, so new students can't join it now.` };
+      const already = await prisma.batchEnrollment.findFirst({ where: { tenantId: ctx.tenantId, batchId: b.id, studentId: st.id, status: 'ACTIVE' }, select: { id: true } });
+      if (already) return { status: 'needs_details', message: `${st.fullName} is already enrolled in ${b.name}.` };
+      const packages = await prisma.batchPricingPackage.findMany({ where: { tenantId: ctx.tenantId, batchId: b.id, isActive: true }, orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, effectivePrice: true, durationDays: true } });
+      let pkg = packages.length === 1 ? packages[0] : undefined;
+      if (i.package) {
+        pkg = packages.find((p) => p.name.toLowerCase().includes(i.package!.trim().toLowerCase()));
+        if (!pkg) return { status: 'needs_details', message: `${b.name} has no "${i.package}" package.`, options: packages.map((p) => p.name) };
+      } else if (packages.length > 1) {
+        return { status: 'needs_details', message: `Which fee package for ${b.name}?`, options: packages.map((p) => `${p.name} (${money(p.effectivePrice)})`) };
+      }
+      const startDay = i.start_date ?? todayInTz(ctx.org.timezone);
+      // Same format as the console's enroll form: calendar dates at UTC midnight (V2 compares UTC date keys).
+      const startDate = new Date(`${startDay}T00:00:00.000Z`);
+      const endDate = pkg ? new Date(startDate.getTime() + (pkg.durationDays - 1) * 86_400_000) : null;
+      const [enrolled] = await Promise.all([prisma.batchEnrollment.count({ where: { tenantId: ctx.tenantId, batchId: b.id, status: 'ACTIVE' } })]);
       const lines: Line[] = [
-        { label: 'Student', value: b.student.fullName },
-        { label: 'Class', value: (b.session.classType?.name ?? 'Yoga Class') },
-        { label: 'When', value: fmtTime(b.session.startTimestamp, ctx.org.timezone) },
+        { label: 'Student', value: `${st.fullName} (${st.mobilePhone})` },
+        { label: 'Batch', value: `${b.name}, ${b.branch.name}` },
+        ...(pkg ? [{ label: 'Fee package', value: `${pkg.name}, ${money(pkg.effectivePrice)} ${ctx.org.currency}` }] : [{ label: 'Fee package', value: 'none (no package on this batch)' }]),
+        { label: 'From', value: startDay },
+        ...(endDate ? [{ label: 'Till', value: endDate.toISOString().slice(0, 10) }] : []),
+        ...(b.capacity ? [{ label: 'Seats', value: `${enrolled} of ${b.capacity} taken${enrolled >= b.capacity ? ' (batch is full)' : ''}` }] : []),
+      ];
+      return {
+        status: 'pending_confirmation',
+        title: 'Enroll in batch',
+        summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
+        lines,
+        params: { batchId: b.id, batchName: b.name, studentName: st.fullName, data: { studentId: st.id, pricingPackageId: pkg?.id ?? null, startDate: startDate.toISOString(), endDate: endDate?.toISOString() ?? null, notes: 'Enrolled via Leo' } },
+        route: `/classes/batches/${b.id}`,
+      };
+    },
+    execute: async (ctx, p, deps) => {
+      await deps.enrollments.enrollStudent(ctx.tenantId, p.batchId, CreateBatchEnrollmentSchema.parse(p.data), ctx.user.id, ctx.branchScope);
+      return { message: `${p.studentName} is enrolled in ${p.batchName}.`, route: `/classes/batches/${p.batchId}` };
+    },
+  },
+  {
+    name: 'change_enrollment',
+    type: 'batch.enrollment_status',
+    label: 'Preparing the enrollment change',
+    description: "Prepare pausing, resuming, completing or cancelling a student's batch enrollment. Student and batch by name (or the enrollmentId from batch_students / student_details).",
+    parameters: {
+      type: 'object',
+      properties: {
+        student: { type: 'string', description: 'student name / phone, or enrollment id' },
+        batch: { type: 'string', description: 'batch name (not needed with an enrollment id)' },
+        action: { type: 'string', enum: ['pause', 'resume', 'complete', 'cancel'] },
+        reason: { type: 'string' },
+      },
+      required: ['student', 'action'],
+      additionalProperties: false,
+    },
+    schema: z.object({ student: z.string().min(2).max(100), batch: z.string().max(100).optional(), action: z.enum(['pause', 'resume', 'complete', 'cancel']), reason: z.string().max(500).optional() }),
+    allowed: (ctx) => ctx.isRole('OWNER', 'MANAGER'),
+    denied: 'Only owners and managers can change batch enrollments.',
+    prepare: async (ctx, i) => {
+      const to = ({ pause: 'PAUSED', resume: 'ACTIVE', complete: 'COMPLETED', cancel: 'CANCELLED' } as const)[i.action as 'pause' | 'resume' | 'complete' | 'cancel'];
+      const from = i.action === 'resume' ? ['PAUSED'] : i.action === 'pause' ? ['ACTIVE'] : ['ACTIVE', 'PAUSED'];
+      const sel = { id: true, status: true, batchId: true, batch: { select: { name: true } }, student: { select: { fullName: true } } } as const;
+      let rows;
+      if (isUuid(i.student)) {
+        rows = await prisma.batchEnrollment.findMany({ where: { id: i.student.trim(), tenantId: ctx.tenantId, ...scope(ctx, 'branchId') }, select: sel });
+      } else {
+        const students = await resolveStudent(ctx, i.student);
+        if (!students.length) return { status: 'needs_details', message: `No student matches "${i.student}".` };
+        if (students.length > 1) return { status: 'needs_details', message: 'Several students match. Which one?', options: students.map((s) => `${s.fullName} (${s.mobilePhone})`) };
+        rows = await prisma.batchEnrollment.findMany({
+          where: { tenantId: ctx.tenantId, studentId: students[0].id, status: { in: from as ('ACTIVE' | 'PAUSED')[] }, ...scope(ctx, 'branchId'), ...(i.batch ? { batch: { name: { contains: i.batch.trim(), mode: 'insensitive' } } } : {}) },
+          select: sel,
+        });
+      }
+      if (!rows.length) return { status: 'needs_details', message: `No ${from.join(' or ').toLowerCase()} enrollment found for that.` };
+      if (rows.length > 1) return { status: 'needs_details', message: 'Which batch?', options: rows.map((r) => r.batch.name) };
+      const e = rows[0];
+      if (!from.includes(e.status)) return { status: 'needs_details', message: `This enrollment is ${e.status.toLowerCase()}, so it can't be ${i.action}d.` };
+      const lines: Line[] = [
+        { label: 'Student', value: e.student.fullName },
+        { label: 'Batch', value: e.batch.name },
+        { label: 'Change', value: `${e.status.toLowerCase()} → ${to.toLowerCase()}` },
         ...(i.reason ? [{ label: 'Reason', value: i.reason }] : []),
       ];
       return {
         status: 'pending_confirmation',
-        title: 'Cancel booking',
+        title: `${i.action[0].toUpperCase()}${i.action.slice(1)} enrollment`,
         summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
         lines,
-        params: { bookingId: b.id, reason: i.reason ?? null, studentName: b.student.fullName, className: (b.session.classType?.name ?? 'Yoga Class') },
-        route: '/classes/schedule',
-        danger: true,
+        params: { enrollmentId: e.id, batchId: e.batchId, name: e.student.fullName, batch: e.batch.name, to, reason: i.reason ?? null },
+        route: `/classes/batches/${e.batchId}`,
+        danger: to === 'CANCELLED',
       };
     },
     execute: async (ctx, p, deps) => {
-      await deps.bookings.cancelBooking(ctx.tenantId, p.bookingId, { cancellationReason: p.reason ?? 'Cancelled via Leo' }, ctx.user.id, ctx.branchScope);
-      return { message: `Booking for ${p.studentName} in ${p.className} is cancelled.`, route: '/classes/schedule' };
+      await deps.enrollments.transitionEnrollment(ctx.tenantId, p.enrollmentId, TransitionBatchEnrollmentSchema.parse({ status: p.to, reason: p.reason }), ctx.user.id, ctx.branchScope);
+      return { message: `${p.name}'s enrollment in ${p.batch} is now ${String(p.to).toLowerCase()}.`, route: p.batchId ? `/classes/batches/${p.batchId}` : '/classes' };
+    },
+  },
+  {
+    name: 'mark_attendance',
+    type: 'session.attendance',
+    label: 'Preparing attendance',
+    description:
+      "Prepare marking attendance in one class session (class id from list_classes). Either list students by name with a status, or everyone_else=true to give all not-yet-marked students that status (e.g. 'sab present', 'baaki sab absent').",
+    parameters: {
+      type: 'object',
+      properties: {
+        class_id: { type: 'string' },
+        status: { type: 'string', enum: ['PRESENT', 'ABSENT', 'LATE', 'EXCUSED'] },
+        students: { type: 'array', items: { type: 'string' }, description: 'student names or ids' },
+        everyone_else: { type: 'boolean', description: 'all students not marked yet' },
+      },
+      required: ['class_id', 'status'],
+      additionalProperties: false,
+    },
+    schema: z.object({ class_id: z.string().uuid('pass the class id from list_classes'), status: z.enum(['PRESENT', 'ABSENT', 'LATE', 'EXCUSED']), students: z.array(z.string().min(2).max(100)).max(60).optional(), everyone_else: z.boolean().optional() }),
+    allowed: (ctx) => ctx.isRole('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST'),
+    denied: 'Only owners, managers and teachers can mark attendance.',
+    prepare: async (ctx, i) => {
+      if (!i.students?.length && !i.everyone_else) return { status: 'needs_details', message: 'Whose attendance: which students, or everyone not marked yet?' };
+      const sheet = await attendanceSheet(ctx, i.class_id);
+      if (!sheet) return { status: 'needs_details', message: 'That class was not found. Look it up again with list_classes.' };
+      if (sheet.session.status === 'CANCELLED') return { status: 'needs_details', message: 'That class is cancelled.' };
+      if (sheet.session.startTimestamp.getTime() - Date.now() > 30 * 60_000) return { status: 'needs_details', message: "That class hasn't started yet, so attendance can't be marked." };
+      const picked = new Map<string, string>();
+      for (const ref of i.students ?? []) {
+        const t = ref.trim().toLowerCase();
+        const hits = sheet.students.filter((s) => s.studentId === ref.trim() || s.name.toLowerCase().includes(t));
+        if (!hits.length) return { status: 'needs_details', message: `"${ref}" is not on this class's list.`, options: sheet.students.slice(0, 8).map((s) => s.name) };
+        if (hits.length > 1) return { status: 'needs_details', message: `Which "${ref}"?`, options: hits.map((h) => `${h.name} (${h.phone})`) };
+        picked.set(hits[0].studentId, hits[0].name);
+      }
+      if (i.everyone_else) for (const s of sheet.students) if (!s.status && !picked.has(s.studentId)) picked.set(s.studentId, s.name);
+      if (!picked.size) return { status: 'needs_details', message: sheet.students.length ? 'Everyone in this class is already marked.' : 'No students are enrolled in this class.' };
+      const names = [...picked.values()];
+      const lines: Line[] = [
+        { label: 'Class', value: `${sheet.name}, ${fmtTime(sheet.session.startTimestamp, ctx.org.timezone)}` },
+        { label: 'Mark as', value: i.status.toLowerCase() },
+        { label: `Students (${names.length})`, value: names.length > 12 ? `${names.slice(0, 12).join(', ')} and ${names.length - 12} more` : names.join(', ') },
+      ];
+      return {
+        status: 'pending_confirmation',
+        title: 'Mark attendance',
+        summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
+        lines,
+        params: { sessionId: sheet.session.id, className: sheet.name, count: names.length, status: i.status, records: [...picked.keys()].map((studentId) => ({ studentId, status: i.status })) },
+        route: `/classes/sessions/${sheet.session.id}`,
+      };
+    },
+    execute: async (ctx, p, deps) => {
+      await deps.attendance.bulkMarkAttendance(ctx.tenantId, p.sessionId, BulkMarkSessionAttendanceSchema.parse({ records: p.records }), ctx.user.id, ctx.branchScope);
+      return { message: `Marked ${p.count} ${p.count === 1 ? 'student' : 'students'} ${String(p.status).toLowerCase()} in ${p.className}.`, route: `/classes/sessions/${p.sessionId}` };
     },
   },
 ];

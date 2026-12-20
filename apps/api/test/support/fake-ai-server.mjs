@@ -14,7 +14,8 @@ function pickTool(text, tools) {
     return ['add_enquiry', { full_name: name, phone: phone || '9876500000', interest: 'morning hatha', source: 'WALK_IN' }];
   }
   if (/(summary|aaj kaisa|today)/.test(t) && has('studio_summary')) return ['studio_summary', {}];
-  if (/(class|schedule)/.test(t) && has('list_classes')) return ['list_classes', {}];
+  if (/(batch|fees kitni|pricing|package)/.test(t) && has('list_batches')) return ['list_batches', {}];
+  if (/(class|schedule|attendance)/.test(t) && has('list_classes')) return ['list_classes', {}];
   if (/(enquir|lead|follow)/.test(t) && has('list_enquiries')) return ['list_enquiries', { due_only: /follow|due/.test(t) }];
   if (/(fee|due|baaki)/.test(t) && has('outstanding_fees')) return ['outstanding_fees', {}];
   if (/student/.test(t) && has('find_students')) return ['find_students', {}];
@@ -72,7 +73,7 @@ http
           { ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] },
         ]);
       }
-      const text = 'Namaste! Main Leo hoon. Classes, bookings, enquiries ya fees ke baare mein poochiye.';
+      const text = 'Namaste! Main Leo hoon. Classes, attendance, batches, enquiries ya fees ke baare mein poochiye.';
       return sse(res, [
         { ...base, choices: [{ index: 0, delta: { role: 'assistant', content: text } }] },
         { ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },

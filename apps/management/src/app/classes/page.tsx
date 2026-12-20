@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
@@ -83,6 +84,9 @@ export default function ClassesAndBatchesPage() {
   const hasActiveFilters = Boolean(
     search.trim() || selectedBranch || selectedCategory || selectedMode || selectedStatus
   );
+
+  // Reload when Leo changes data (a confirmed card), so this screen shows it.
+  useLeoRefresh(() => loadBatches());
 
   const loadBatches = async () => {
     if (!activeTenantId) return;

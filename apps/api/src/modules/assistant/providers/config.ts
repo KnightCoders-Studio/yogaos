@@ -22,7 +22,7 @@ type Preset = {
 };
 
 export const AI_PRESETS: Preset[] = [
-  { id: 'groq', label: 'Groq', kind: 'openai', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', authHeader: 'bearer', extraBody: { reasoning_effort: 'low' }, maxTokens: 2048 },
+  { id: 'groq', label: 'Groq', kind: 'openai', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', authHeader: 'bearer', extraBody: { reasoning_effort: 'low' }, maxTokens: 1200 },
   { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', authHeader: 'bearer' },
   { id: 'openrouter', label: 'OpenRouter', kind: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b', authHeader: 'bearer' },
   { id: 'gemini', label: 'Google Gemini', kind: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', authHeader: 'bearer' },

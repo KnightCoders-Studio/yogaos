@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import { Button, Badge } from '@yogaos/ui';
@@ -68,6 +69,9 @@ export function SessionAttendancePanel({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
   const [bulkSaving, setBulkSaving] = useState(false);
+
+  // Reload when Leo changes data (a confirmed card), so this screen shows it.
+  useLeoRefresh(() => loadRoster());
 
   const loadRoster = async () => {
     try {
