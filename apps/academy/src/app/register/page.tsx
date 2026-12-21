@@ -53,10 +53,10 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-[70vh] items-center justify-center">
-      <Card className="w-full max-w-md">
+    <div className="flex min-h-[70vh] items-center justify-center py-6 animate-section-enter">
+      <Card variant="elevated" className="w-full max-w-md rounded-3xl">
         <CardHeader>
-          <div className="mb-3 grid grid-cols-3 gap-2">{([['student','Student'],['training','YTTC training'],['careers','Teacher career']] as const).map(([j,label])=><button key={j} type="button" onClick={()=>setJourney(j)} className={`rounded-xl border p-2 text-xs font-semibold ${j===journey?'bg-emerald-700 text-white':'dark:border-stone-700'}`}>{label}</button>)}</div><CardTitle>{journey==='training'?'Create YTTC trainee account':journey==='careers'?'Create teacher career account':'Create student account'}</CardTitle>
+          <div className="mb-3 grid grid-cols-3 gap-2">{([['student','Student'],['training','YTTC training'],['careers','Teacher career']] as const).map(([j,label])=><button key={j} type="button" onClick={()=>setJourney(j)} className={`rounded-xl border p-2 text-xs font-semibold transition-all cursor-pointer ${j===journey?'border-emerald-700 bg-emerald-700 text-white shadow-xs':'border-stone-200 hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800'}`}>{label}</button>)}</div><CardTitle className="font-serif text-2xl">{journey==='training'?'Create YTTC trainee account':journey==='careers'?'Create teacher career account':'Create student account'}</CardTitle>
           <CardDescription>
             Apply to yoga courses or teaching vacancies and track your applications.
           </CardDescription>

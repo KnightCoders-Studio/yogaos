@@ -19,12 +19,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen bg-white text-stone-900 dark:bg-stone-950 dark:text-stone-100 antialiased transition-colors duration-200">
+      <body className="min-h-screen bg-yoga-bg text-yoga-text dark:bg-stone-950 dark:text-stone-100 antialiased transition-colors duration-200">
         <ThemeProvider>
           <AuthProvider>
             <NavHeader />
             <ManagementBoundary>
-            <main className="w-full px-3 py-4 sm:px-6 lg:px-8 sm:py-6">{children}</main>
+              {children}
             </ManagementBoundary>
             <LeoLauncher />
           </AuthProvider>

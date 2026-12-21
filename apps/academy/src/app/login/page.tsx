@@ -276,13 +276,13 @@ function AcademyUnifiedLoginContent() {
   }
 
   return (
-    <div className="mx-auto max-w-md py-10 px-4">
-      <Card>
+    <div className="mx-auto max-w-md py-10 px-4 animate-section-enter">
+      <Card variant="elevated" className="rounded-3xl">
         <CardHeader className="space-y-1.5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-600">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
             YogaOS Sign In
           </p>
-          <CardTitle className="text-2xl">
+          <CardTitle className="font-serif text-2xl sm:text-3xl">
             {selectionToken
               ? 'Choose your workspace'
               : loginMode === 'mobile'

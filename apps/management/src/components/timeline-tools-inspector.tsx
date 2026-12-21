@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
 import type { TtsVoiceOption } from '@yogaos/contracts';
 import Link from 'next/link';
@@ -15,6 +15,28 @@ const audioProperties:AnimatedProperty[]=['volume'];
 const number=(value:unknown,min:number,max:number)=>Math.min(max,Math.max(min,Number(value)||0));
 const transitionTypes=['NONE','FADE','DISSOLVE','SLIDE','ZOOM'] as const;
 
+function NumberField({label,value,onChange,min=-10000,max=10000,step=1}:{label:string;value:number;onChange:(value:number)=>void;min?:number;max?:number;step?:number}) {
+  const inputRef=useRef<HTMLInputElement>(null);
+  const latest=useRef({value,min,max,step,onChange});
+  latest.current={value,min,max,step,onChange};
+  useEffect(()=>{
+    const el=inputRef.current;
+    if(!el)return;
+    const onWheel=(e:WheelEvent)=>{
+      e.preventDefault();
+      e.stopPropagation();
+      const {value:cur,min:lo,max:hi,step:s,onChange:cb}=latest.current;
+      const baseStep=s===1&&hi>=10000?100:s;
+      const delta=(e.deltaY<0?1:-1)*baseStep*(e.shiftKey?10:1);
+      const next=Math.round((cur+delta)*1000)/1000;
+      cb(number(next,lo,hi));
+    };
+    el.addEventListener('wheel',onWheel,{passive:false});
+    return ()=>el.removeEventListener('wheel',onWheel);
+  },[]);
+  return <label className="block text-xs">{label}<input ref={inputRef} type="number" min={min} max={max} step={step} value={value} onChange={e=>onChange(number(e.target.value,min,max))} className="mt-1 w-full rounded border p-1" /></label>;
+}
+
 function RequiredText({label,value,onCommit}:{label:string;value:string;onCommit:(value:string)=>void}) {
   const [draft,setDraft]=useState(value);
   useEffect(()=>setDraft(value),[value]);
@@ -27,7 +49,10 @@ export function TimelineToolsInspector({item,time,assets,token,tenantId,onChange
 }) {
   const [property,setProperty]=useState<AnimatedProperty>('x');
   const [showStudio,setShowStudio]=useState(false);
+  const [showReplace,setShowReplace]=useState(false);
+  const [replaceQuery,setReplaceQuery]=useState('');
   const [voices,setVoices]=useState<TtsVoiceOption[]>([]);
+  useEffect(()=>{setShowReplace(false);setReplaceQuery('');},[item?.id]);
   useEffect(()=>{if(!token)return;const c=getApiClient();c.setAuthToken(token);if(tenantId)c.setTenantId(tenantId);c.getTtsVoices().then(r=>setVoices(r.voices??[])).catch(()=>setVoices([]));},[token,tenantId]);
   if(!item)return <aside className="rounded-xl border bg-white p-3"><h2 className="font-semibold">Tools Inspector</h2><p className="mt-2 text-sm text-stone-500">Select a timeline item to edit.</p></aside>;
   const config:any=item.config;
@@ -47,7 +72,7 @@ export function TimelineToolsInspector({item,time,assets,token,tenantId,onChange
     }
     update({frame:next});
   };
-  const field=(label:string,value:number,change:(value:number)=>void,min=-10000,max=10000,step=1)=><label className="block text-xs">{label}<input type="number" min={min} max={max} step={step} value={value} onChange={e=>change(number(e.target.value,min,max))} className="mt-1 w-full rounded border p-1" /></label>;
+  const field=(label:string,value:number,change:(value:number)=>void,min=-10000,max=10000,step=1)=><NumberField label={label} value={value} onChange={change} min={min} max={max} step={step} />;
   const text=(label:string,value:string,change:(value:string)=>void)=><label className="block text-xs">{label}<input value={value} onChange={e=>change(e.target.value)} className="mt-1 w-full rounded border p-1" /></label>;
   const keyframeProperty=(visual?visualProperties:audio?audioProperties:[]) as AnimatedProperty[];
   const selectedProperty=keyframeProperty.includes(property)?property:keyframeProperty[0];
@@ -58,13 +83,68 @@ export function TimelineToolsInspector({item,time,assets,token,tenantId,onChange
     onChange(addItemKeyframe(item,{id:crypto.randomUUID(),property:selectedProperty,offsetMs:currentOffset,value:evaluateKeyframedValue(item,selectedProperty,currentOffset,baseValue(selectedProperty)),easing:'LINEAR'}));
   };
   const points=[...item.keyframes].sort((a,b)=>a.offsetMs-b.offsetMs);
+  const replaceableAssets=(item.type==='VISUAL'
+    ?assets.filter(a=>a.mediaType==='IMAGE'||a.mediaType==='VIDEO')
+    :audio
+      ?assets.filter(a=>a.mediaType==='AUDIO'||a.mediaType==='VOICEOVER')
+      :[]
+  ).filter(a=>!replaceQuery.trim()||`${a.title??''} ${a.mediaType??''}`.toLowerCase().includes(replaceQuery.toLowerCase()));
+  const replaceWithAsset=(asset:any)=>{
+    if(item.type==='VISUAL'){
+      update({
+        mediaAssetId:asset.id,
+        mediaType:asset.mediaType==='VIDEO'?'VIDEO':'IMAGE',
+        mediaUrl:asset.url??config.mediaUrl,
+        mimeType:asset.mimeType??config.mimeType,
+        ...(asset.mediaType==='VIDEO'?{sourceStartMs:0,videoBehavior:config.videoBehavior??'PLAY_ONCE'}:{}),
+      });
+    }else if(audio){
+      const nextDur=Number(asset.metadata?.durationMs)||(asset.durationSeconds?Math.round(Number(asset.durationSeconds)*1000):undefined);
+      update({
+        mediaAssetId:asset.id,
+        ...(nextDur?{audioDurationMs:nextDur}:{}),
+      });
+    }
+    setShowReplace(false);
+    setReplaceQuery('');
+  };
   return <aside className="max-h-[85vh] overflow-auto rounded-xl border bg-white p-3 text-stone-900">
     <h2 className="font-semibold">Tools Inspector</h2>
     <div className="mt-2 flex items-center justify-between gap-2"><strong className="truncate text-sm">{config.title}</strong><span className="text-xs text-stone-500">{item.type}</span></div>
-    <div className="mt-3 flex flex-wrap gap-2 text-xs"><button className="rounded border px-2 py-1" onClick={()=>onChange({...item,locked:!item.locked})}>{item.locked?'Unlock':'Lock'}</button><button className="rounded border px-2 py-1" onClick={onDuplicate}>Duplicate</button><button disabled={item.locked} className="rounded border px-2 py-1 text-rose-700 disabled:opacity-40" onClick={onDelete}>Delete</button></div>
+    <div className="mt-3 flex flex-wrap gap-2 text-xs"><button type="button" className="rounded border px-2 py-1" onClick={()=>onChange({...item,locked:!item.locked})}>{item.locked?'Unlock':'Lock'}</button><button type="button" className="rounded border px-2 py-1" onClick={onDuplicate}>Duplicate</button>{(item.type==='VISUAL'||audio)&&<button type="button" disabled={item.locked} className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-40 cursor-pointer" onClick={()=>setShowReplace(v=>!v)}>{showReplace?'Cancel Replace':'Replace'}</button>}<button type="button" disabled={item.locked} className="rounded border px-2 py-1 text-rose-700 disabled:opacity-40" onClick={onDelete}>Delete</button></div>
+    {showReplace&&!item.locked&&(item.type==='VISUAL'||audio)&&(
+      <div className="mt-3 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-2.5 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold text-emerald-950">Replace {item.type==='VISUAL'?'Visual':'Audio'} (keeps all settings)</span>
+        </div>
+        <input
+          type="search"
+          value={replaceQuery}
+          onChange={e=>setReplaceQuery(e.target.value)}
+          placeholder="Search library assets..."
+          className="w-full rounded border border-stone-300 bg-white px-2 py-1 text-xs focus:border-emerald-600 focus:outline-none"
+        />
+        <div className="max-h-40 space-y-1 overflow-y-auto">
+          {replaceableAssets.length===0?(
+            <p className="py-2 text-center text-stone-500">No matching assets found.</p>
+          ):replaceableAssets.map(a=>(
+            <button
+              key={a.id}
+              type="button"
+              onClick={()=>replaceWithAsset(a)}
+              className={`flex w-full items-center justify-between gap-2 rounded border px-2 py-1.5 text-left transition-colors cursor-pointer ${a.id===config.mediaAssetId?'border-emerald-600 bg-emerald-100/70 font-semibold':'border-stone-200 bg-white hover:bg-stone-50'}`}
+            >
+              <span className="truncate">{a.title}</span>
+              <span className="shrink-0 text-[10px] uppercase text-stone-500">{a.mediaType}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
     <fieldset disabled={item.locked} className="mt-4 space-y-3 disabled:opacity-50">
+      <RequiredText key={item.id+'title'} label="Element Name" value={config.title??''} onCommit={v=>update({title:v.trim()})}/>
       <h3 className="border-b pb-1 text-sm font-semibold">Timing</h3>
-      <div className="grid grid-cols-2 gap-2">{field('Start (ms)',item.startMs,v=>onChange({...item,startMs:Math.round(v)}),0,86400000)}{field('End (ms)',item.startMs+item.durationMs,v=>onChange(resizeTimelineItem(item,v-item.startMs)),item.startMs+1000,86400000)}{field('Duration (ms)',item.durationMs,v=>onChange(resizeTimelineItem(item,v)),1000,14400000)}</div>
+      <div className="grid grid-cols-2 gap-2">{field('Start (ms)',item.startMs,v=>onChange({...item,startMs:Math.round(v)}),0,86400000)}{field('End (ms)',item.startMs+item.durationMs,v=>onChange(resizeTimelineItem(item,v-item.startMs)),item.startMs,86400000)}{field('Duration (ms)',item.durationMs,v=>onChange(resizeTimelineItem(item,v)),0,14400000)}</div>
       {visual&&<><h3 className="border-b pb-1 text-sm font-semibold">Transform</h3><div className="grid grid-cols-2 gap-2">{(['x','y','width','height'] as const).map(k=><div key={k}>{field(`${k.toUpperCase()} (%)`,frame[k],v=>updateFrame(k,v),k==='width'||k==='height'?1:0,100,.1)}</div>)}{field('Scale X',config.scaleX,v=>update({scaleX:v,scaleY:config.aspectLocked?v:config.scaleY}),.01,20,.01)}{field('Scale Y',config.scaleY,v=>update({scaleY:v,scaleX:config.aspectLocked?v:config.scaleX}),.01,20,.01)}{field('Rotation (deg)',config.rotation,v=>update({rotation:v}),-3600,3600,.1)}{field('Opacity',config.opacity,v=>update({opacity:v}),0,1,.01)}{field('Z-index',config.zIndex,v=>update({zIndex:Math.round(v)}),-1000,1000)}</div>
         <label className="block text-xs"><input type="checkbox" checked={config.aspectLocked} onChange={e=>update({aspectLocked:e.target.checked})}/> Lock aspect ratio</label>
         <label className="block text-xs"><input type="checkbox" checked={config.hidden} onChange={e=>update({hidden:e.target.checked})}/> Hidden</label>

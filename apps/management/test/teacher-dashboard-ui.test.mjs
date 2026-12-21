@@ -50,8 +50,8 @@ test('instructor dashboard integrates Phase 5B hub API, Conductor V2 launch, and
   assert.ok(src.indexOf('id="assigned-courses"') < src.indexOf('id="my-batches"'));
   // Account view is opened from the drawer Profile Card (not duplicated as a 2nd-position module link)
   assert.match(src, /id="instructor-profile"/);
-  assert.match(src, /showAccount/);
-  assert.match(src, /Back to Dashboard/);
+  assert.match(src, /activeTab === 'account'/);
+  assert.match(src, /Back to Overview/);
   const navSrc = readSrc('src/components/nav-header.tsx');
   assert.match(navSrc, /resolveHref\('\/instructor#account'\)/);
   assert.match(navSrc, /delegatedInstructorQuery/);

@@ -13,7 +13,46 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: [
+          'var(--font-yoga-sans)',
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"Segoe UI"',
+          'Roboto',
+          '"Helvetica Neue"',
+          'Arial',
+          'sans-serif',
+        ],
+        serif: [
+          'var(--font-yoga-serif)',
+          'Georgia',
+          'Cambria',
+          '"Times New Roman"',
+          'Times',
+          'serif',
+        ],
+      },
       colors: {
+        // Unified YogaOS wellness semantic tokens
+        yoga: {
+          bg: 'var(--yoga-bg)',
+          surface: 'var(--yoga-surface)',
+          'surface-2': 'var(--yoga-surface-2)',
+          'surface-hover': 'var(--yoga-surface-hover)',
+          sage: 'var(--yoga-surface-sage)',
+          ivory: 'var(--yoga-surface-ivory)',
+          border: 'var(--yoga-border)',
+          'border-strong': 'var(--yoga-border-strong)',
+          text: 'var(--yoga-text)',
+          'text-secondary': 'var(--yoga-text-secondary)',
+          'text-muted': 'var(--yoga-text-muted)',
+          accent: 'var(--yoga-accent)',
+          'accent-hover': 'var(--yoga-accent-hover)',
+          'accent-soft': 'var(--yoga-accent-soft)',
+          'accent-text': 'var(--yoga-accent-text)',
+          ring: 'var(--yoga-ring)',
+        },
         // Assistant Leo tokens: they only resolve inside `.leo-theme` (src/app/leo.css)
         background: leo('background'),
         foreground: leo('foreground'),

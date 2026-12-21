@@ -127,7 +127,11 @@ export default function ClassesAndBatchesPage() {
   }, [activeTenantId]);
 
   useEffect(() => {
-    loadBatches();
+    const delay = search ? 280 : 0;
+    const timer = window.setTimeout(() => {
+      void loadBatches();
+    }, delay);
+    return () => window.clearTimeout(timer);
   }, [activeTenantId, search, selectedBranch, selectedCategory, selectedMode, selectedStatus]);
 
   const clearFilters = () => {

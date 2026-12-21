@@ -87,7 +87,7 @@ export function removeItemKeyframe(item:TimelineItem,id:string):TimelineItem {
 export function resizeTimelineItem(item:TimelineItem,durationMs:number):TimelineItem {
   if(item.locked)return item;
   const max=item.type==='VOICEOVER'?3600000:item.type==='TIMER'?7200000:item.type==='SUPPORTING_AUDIO'?14400000:86400000;
-  let duration=clamp(Math.round(durationMs),1000,max);
+  let duration=clamp(Math.round(durationMs),0,max);
   if(item.type==='REPETITION_LOOP'){
     const config=item.config;
     const repetitions=clamp(Math.round(duration/(config.phaseADurationMs+config.phaseBDurationMs)),1,500);

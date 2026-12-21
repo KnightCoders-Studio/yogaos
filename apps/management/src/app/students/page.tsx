@@ -121,8 +121,12 @@ export default function StudentsListPage() {
   }, [activeTenantId]);
 
   useEffect(() => {
-    loadStudents();
-  }, [activeTenantId, page, selectedBranch, selectedStatus]);
+    const delay = search ? 280 : 0;
+    const timer = window.setTimeout(() => {
+      void loadStudents();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [activeTenantId, page, selectedBranch, selectedStatus, search]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,7 +364,7 @@ export default function StudentsListPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-4">
+        <div key={viewMode} className="space-y-4 animate-tab-enter">
           {viewMode === 'list' ? (
             /* Table / List View */
             <Card className="overflow-hidden">
@@ -574,7 +578,7 @@ export default function StudentsListPage() {
                 return (
                   <Card
                     key={s.id}
-                    className="transition-colors hover:border-emerald-300 dark:hover:border-emerald-800"
+                    className="transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/90 hover:shadow-md dark:hover:border-emerald-800"
                   >
                     <CardContent className="p-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                       {/* Identity */}

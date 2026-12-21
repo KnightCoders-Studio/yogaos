@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { FinanceDashboardResponse } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonCard, SkeletonTable } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 
 function money(amount: number, currency = 'INR') {
@@ -101,7 +101,14 @@ export default function UnifiedFinancePage() {
   };
 
   if (isLoading || loading) {
-    return <div className="py-16 text-center text-sm text-stone-500">Loading Unified Studio Finance…</div>;
+    return (
+      <div className="space-y-6 py-2">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((k) => <SkeletonCard key={k} lines={2} />)}
+        </div>
+        <SkeletonTable rows={5} cols={6} />
+      </div>
+    );
   }
 
   if (!allowed) {
@@ -227,32 +234,42 @@ export default function UnifiedFinancePage() {
       )}
 
       {/* Breakdowns */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Branch</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {data.byBranch.length === 0 ? <p className="text-stone-500">No collections yet.</p> : data.byBranch.map((b) => (
-              <div key={b.key} className="flex justify-between"><span>{b.label} ({b.count})</span><span className="font-mono font-semibold">{money(b.amount, cur)}</span></div>
-            ))}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Payment Method</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {data.byPaymentMethod.length === 0 ? <p className="text-stone-500">No collections yet.</p> : data.byPaymentMethod.map((m) => (
-              <div key={m.key} className="flex justify-between"><span>{m.label} ({m.count})</span><span className="font-mono font-semibold">{money(m.amount, cur)}</span></div>
-            ))}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Batch</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {data.byBatch.length === 0 ? <p className="text-stone-500">No batch-linked website collections yet.</p> : data.byBatch.map((b) => (
-              <div key={b.key} className="flex justify-between"><span>{b.label} ({b.count})</span><span className="font-mono font-semibold">{money(b.amount, cur)}</span></div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
+      {(() => {
+        const renderBarList = (rows: typeof data.byBranch, emptyText: string) => {
+          if (rows.length === 0) return <p className="text-stone-500">{emptyText}</p>;
+          const maxAmt = Math.max(...rows.map((r) => Math.max(0, Number(r.amount) || 0)), 1);
+          return rows.map((r) => {
+            const pct = Math.min(100, Math.round(((Number(r.amount) || 0) / maxAmt) * 100));
+            return (
+              <div key={r.key} className="space-y-1">
+                <div className="flex justify-between gap-2">
+                  <span className="truncate font-medium text-stone-700 dark:text-stone-200">{r.label} ({r.count})</span>
+                  <span className="shrink-0 font-mono font-semibold">{money(r.amount, cur)}</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+                  <div className="h-full rounded-full bg-emerald-600 transition-all duration-300 dark:bg-emerald-500" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          });
+        };
+        return (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Branch</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-xs">{renderBarList(data.byBranch, 'No collections yet.')}</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Payment Method</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-xs">{renderBarList(data.byPaymentMethod, 'No collections yet.')}</CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Batch</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-xs">{renderBarList(data.byBatch, 'No batch-linked website collections yet.')}</CardContent>
+            </Card>
+          </div>
+        );
+      })()}
 
       {/* Recent Transactions */}
       <Card>

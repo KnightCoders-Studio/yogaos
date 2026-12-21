@@ -521,8 +521,8 @@ function Launcher() {
         style={activePanelXY ? { left: `${activePanelXY.x}px`, top: `${activePanelXY.y}px` } : undefined}
         className={cn(
           // pointer-events-auto: stays clickable even under a modal dialog (Radix sets body pointer-events: none)
-          "leo-theme leo-panel pointer-events-auto fixed z-[60] flex flex-col overflow-hidden overscroll-contain bg-leo-surface outline-none",
-          !panelDrag && "leo-pop",
+          "leo-theme leo-panel pointer-events-auto fixed z-[60] flex flex-col overflow-hidden overscroll-contain bg-leo-surface shadow-2xl ring-1 ring-[#C88A12]/25 outline-none",
+          !panelDrag && "leo-pop animate-popover-enter",
           // phones: full screen; larger screens: floating panel (follows saved custom drop position or launcher corner)
           activePanelXY
             ? "sm:h-[min(620px,calc(100dvh-6rem))] sm:w-[400px] sm:rounded-2xl"

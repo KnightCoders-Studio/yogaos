@@ -489,7 +489,7 @@ export default function StudioSettingsPage() {
       </div>
 
       {/* Simple Section Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900/80">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-stone-200/90 bg-white/95 p-1.5 shadow-xs dark:border-stone-800 dark:bg-stone-900/90">
         {[
           { id: 'all', label: 'All Overview' },
           { id: 'profile', label: 'Studio Profile' },
@@ -503,10 +503,10 @@ export default function StudioSettingsPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] cursor-pointer ${
+              className={`min-h-[34px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all duration-150 active:scale-[0.98] cursor-pointer ${
                 active
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-stone-600 hover:bg-stone-200/70 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100'
+                  ? 'bg-emerald-700 text-white shadow-xs dark:bg-emerald-600'
+                  : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100'
               }`}
             >
               {tab.label}

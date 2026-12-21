@@ -24,3 +24,5 @@ export * from './student-engagement.js';
 export * from './finance.js';
 export * from './reports.js';
 export * from './assistant.js';
+export * from './chat.js';
+export * from './reminder.js';

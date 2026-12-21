@@ -19,6 +19,7 @@ import {
   CardTitle,
   Badge,
   Button,
+  SkeletonTable,
 } from '@yogaos/ui';
 import {
   Calendar,
@@ -226,8 +227,8 @@ export default function DashboardPage() {
               ...(access.academics ? [['YTTC management', '/yttc', 'Publish a batch, collect fees and track trainees']] : []),
               ...(access.recruitment ? [['Teacher hiring', '/admissions?tab=teachers', 'Review candidates and schedule interviews']] : []),
             ].map(([label, href, description]) => <Link key={href} href={href}
-              className="group rounded-xl border border-stone-200 p-4 hover:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-stone-700">
-              <span className="flex items-center justify-between gap-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">{label}<ArrowUpRight size={16} aria-hidden /></span>
+              className="group rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/70 hover:shadow-md focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-stone-800 dark:bg-stone-900 dark:hover:border-emerald-600">
+              <span className="flex items-center justify-between gap-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">{label}<ArrowUpRight size={16} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></span>
               <span className="mt-1 block text-xs leading-5 text-stone-600 dark:text-stone-300">{description}</span>
             </Link>)}
           </nav>
@@ -431,7 +432,7 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="pt-0 px-0 sm:px-6 pb-4">
-              {loadingMetrics ? <p role="status" className="p-4">Loading classes…</p> : data && data.todaySessions.length > 0 ? (
+              {loadingMetrics ? <div className="px-4 sm:px-0 py-2"><SkeletonTable rows={4} cols={5} /></div> : data && data.todaySessions.length > 0 ? (
                 <>
                 <div className="divide-y px-4 md:hidden">
                   {data.todaySessions.map(session => <div key={session.id} className="space-y-2 py-4 text-sm">

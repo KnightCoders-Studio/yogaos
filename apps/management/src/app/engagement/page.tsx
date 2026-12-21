@@ -8,7 +8,7 @@ import type {
   EngagementSettings,
   LocationExceptionView,
 } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 
 type Tab = 'recordings' | 'exceptions' | 'settings';
@@ -145,7 +145,12 @@ export default function EngagementManagementPage() {
   };
 
   if (isLoading || loading) {
-    return <div className="py-16 text-center text-sm text-stone-500">Loading engagement console…</div>;
+    return (
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 py-4">
+        <SkeletonCard lines={4} />
+        <SkeletonCard lines={4} />
+      </div>
+    );
   }
 
   return (

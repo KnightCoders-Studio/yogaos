@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '../context/auth-context';
 import { ThemeProvider } from '../context/theme-context';
-import {AcademyAccess} from '../components/academy-access';
+import { AcademyAccess } from '../components/academy-access';
 import { NavHeader } from '../components/nav-header';
 import { AcademyMain } from '../components/academy-main';
 
@@ -18,7 +18,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen bg-white text-stone-900 dark:bg-stone-950 dark:text-stone-100 antialiased transition-colors duration-200">
+      <body className="min-h-screen bg-yoga-bg text-yoga-text dark:bg-stone-950 dark:text-stone-100 antialiased transition-colors duration-200">
         <ThemeProvider>
           <AuthProvider>
             <NavHeader />

@@ -309,7 +309,7 @@ export default function BillingDashboardPage() {
       )}
 
       {/* Daily Reconciliation Banner */}
-      <Card className="mb-8 border-emerald-100 bg-gradient-to-r from-emerald-50/50 to-white">
+      <Card variant="sage" className="mb-8 shadow-xs">
         <CardHeader className="pb-3 flex flex-row items-center justify-between">
           <div>
             <CardTitle className="text-lg text-emerald-950">Daily Collections Reconciliation</CardTitle>

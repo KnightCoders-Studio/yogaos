@@ -81,7 +81,7 @@ export default function DelegatedStudentDashboardPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl py-2">
+    <div className="w-full py-2">
       <StudentV2DashboardView
         mode="OWNER_DELEGATED"
         dashboard={dashboard}

@@ -68,6 +68,7 @@ export default function InstructorHubPage() {
   const targetInstructorId = isDelegatedMode ? requestedInstructorId! : null;
   const [hub, setHub] = useState<InstructorHubResponse | null>(null);
   const [payroll, setPayroll] = useState<MyInstructorPayrollResponse | null>(null);
+  const [payrollLoading, setPayrollLoading] = useState(false);
   const [timezone, setTimezone] = useState('Asia/Kolkata');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -77,23 +78,44 @@ export default function InstructorHubPage() {
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [launchingSessionId, setLaunchingSessionId] = useState<string | null>(null);
 
-  // Profile form state
+  // Profile form state (draft preserved across tab switches)
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [certificationsText, setCertificationsText] = useState('');
   const [stylesText, setStylesText] = useState('');
-  const [showAccount, setShowAccount] = useState(false);
+  const [profileDirty, setProfileDirty] = useState(false);
+
+  type TeacherTabId = 'overview' | 'schedule' | 'batches' | 'earnings' | 'account';
+  const [activeTab, setActiveTab] = useState<TeacherTabId>('overview');
 
   useEffect(() => {
-    const syncHash = () => {
-      setShowAccount(
-        window.location.hash === '#account' ||
-          window.location.hash === '#instructor-profile'
-      );
+    const resolveHashTab = (raw: string): TeacherTabId => {
+      const h = raw.replace(/^#/, '');
+      if (h === 'account' || h === 'instructor-profile') return 'account';
+      if (h === 'schedule') return 'schedule';
+      if (h === 'batches' || h === 'my-batches' || h === 'assigned-courses') return 'batches';
+      if (h === 'earnings' && !isDelegatedMode) return 'earnings';
+      return 'overview';
     };
+    const syncHash = () => setActiveTab(resolveHashTab(window.location.hash));
     syncHash();
     window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
+    window.addEventListener('popstate', syncHash);
+    return () => {
+      window.removeEventListener('hashchange', syncHash);
+      window.removeEventListener('popstate', syncHash);
+    };
+  }, [isDelegatedMode]);
+
+  const selectTab = useCallback((tab: TeacherTabId) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      const base = `${window.location.pathname}${window.location.search}`;
+      const nextUrl = tab === 'overview' ? base : `${base}#${tab}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
+        window.history.pushState(null, '', nextUrl);
+      }
+    }
   }, []);
 
   const canManageTeaching =
@@ -110,34 +132,56 @@ export default function InstructorHubPage() {
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      const [data, myPay, org] = await Promise.all([
+      const [data, org] = await Promise.all([
         targetInstructorId
           ? client.getDelegatedInstructorHub(targetInstructorId)
           : client.getInstructorHub(),
-        targetInstructorId
-          ? Promise.resolve(null)
-          : client.getMyInstructorPayroll().catch(() => null),
         client.getOrganizationSettings().catch(() => null),
       ]);
       setHub(data);
-      setPayroll(myPay);
       if (org?.timezone) setTimezone(org.timezone);
-      setDisplayName(
-        data.profile?.displayName || (targetInstructorId ? '' : user?.fullName || '')
-      );
-      setBio(data.profile?.bio || '');
-      setCertificationsText((data.profile?.certifications || []).join(', '));
-      setStylesText((data.profile?.teachingStyles || []).join(', '));
+      if (!profileDirty) {
+        setDisplayName(
+          data.profile?.displayName || (targetInstructorId ? '' : user?.fullName || '')
+        );
+        setBio(data.profile?.bio || '');
+        setCertificationsText((data.profile?.certifications || []).join(', '));
+        setStylesText((data.profile?.teachingStyles || []).join(', '));
+      }
     } catch (err: any) {
       setError(err?.message || 'Failed to load instructor hub.');
     } finally {
       setLoading(false);
     }
-  }, [activeTenantId, token, user?.fullName, targetInstructorId]);
+  }, [activeTenantId, token, user?.fullName, targetInstructorId, profileDirty]);
 
   useEffect(() => {
     loadHub();
   }, [loadHub]);
+
+  // Deferred fetch: load payroll only when Earnings tab is opened in SELF mode
+  useEffect(() => {
+    if (activeTab !== 'earnings' || isDelegatedMode || !activeTenantId || !token || payroll || payrollLoading) {
+      return;
+    }
+    let cancelled = false;
+    setPayrollLoading(true);
+    const client = getApiClient();
+    client.setAuthToken(token);
+    client.setTenantId(activeTenantId);
+    client
+      .getMyInstructorPayroll()
+      .then((res) => {
+        if (!cancelled) setPayroll(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPayrollLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, isDelegatedMode, activeTenantId, token, payroll, payrollLoading]);
 
   const handleStatusChange = async (
     session: InstructorHubSession,
@@ -220,6 +264,7 @@ export default function InstructorHubPage() {
       } else {
         await client.updateInstructorProfile(profilePayload);
       }
+      setProfileDirty(false);
       setMessage('Instructor profile updated.');
       await loadHub();
     } catch (err: any) {
@@ -535,6 +580,8 @@ export default function InstructorHubPage() {
         </div>
       )}
 
+      {activeTab === 'overview' && (
+      <div className="space-y-6 animate-tab-enter">
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card>
@@ -593,7 +640,7 @@ export default function InstructorHubPage() {
 
       {/* Next Class Spotlight */}
       {!loading && nextClass && (
-        <Card className="border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/70 dark:bg-emerald-950/20">
+        <Card variant="sage" className="shadow-sm">
           <CardHeader className="pb-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -645,27 +692,112 @@ export default function InstructorHubPage() {
         </Card>
       )}
 
-      <div className={showAccount ? 'max-w-2xl mx-auto' : 'space-y-6'}>
-        {showAccount && (
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
-              Account &amp; Instructor Profile
-            </h2>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                window.location.hash = '';
-                setShowAccount(false);
-              }}
-            >
-              ← Back to Dashboard
-            </Button>
+          {/* Overview: Today's Classes */}
+          <Card>
+            <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-emerald-700" />
+                  Today&apos;s Classes
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Manage live status, launch Studio V3 sequences, and record batch attendance.
+                </CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => selectTab('schedule')}>
+                Full Schedule
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <div className="py-6 text-center text-xs text-stone-500">
+                  Loading today&apos;s schedule...
+                </div>
+              ) : todaySessions.length === 0 ? (
+                <div className="py-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                  No classes scheduled for you today.
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-200 dark:divide-stone-800">
+                  {todaySessions.map(renderSessionRow)}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Overview: Assigned Batches Summary */}
+          <Card>
+            <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-emerald-700" />
+                  Assigned Batches ({myBatches.length})
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Quick summary of batches where you teach or cover classes.
+                </CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => selectTab('batches')}>
+                All Batches
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <p className="text-xs text-stone-500 py-4 text-center">Loading batches...</p>
+              ) : myBatches.length === 0 ? (
+                <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
+                  No batches assigned to you yet.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {myBatches.slice(0, 3).map((b) => (
+                    <div
+                      key={b.id}
+                      className="rounded-xl border border-stone-200 p-3 dark:border-stone-800 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-sm text-stone-900 dark:text-stone-100 truncate">
+                          {b.name}
+                        </span>
+                        <Badge variant="outline">{b.deliveryMode}</Badge>
+                      </div>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        {b.branchName} · {b.category === 'OTHER' && b.customCategoryLabel ? b.customCategoryLabel : CATEGORY_LABELS[b.category] || b.category}
+                      </p>
+                      <Link
+                        href={`/classes/batches/${b.id}`}
+                        className="inline-block text-xs font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        Open Batch →
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+      </div>
+      )}
+
+      {/* Schedule Tab */}
+      {activeTab === 'schedule' && (
+        <div className="space-y-6 animate-tab-enter">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                Teaching Schedule
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Today&apos;s classes, upcoming sessions, and recent completed classes.
+              </p>
+            </div>
+            <Link href="/classes/schedule">
+              <Button variant="outline" size="sm">
+                <Calendar className="h-3.5 w-3.5 mr-1.5" />
+                Open Full Studio Calendar
+              </Button>
+            </Link>
           </div>
-        )}
-        {/* Main Teaching Column */}
-        <div className={showAccount ? 'hidden' : 'space-y-6'}>
           {/* Today's Classes */}
           <Card>
             <CardHeader className="pb-2">
@@ -723,10 +855,14 @@ export default function InstructorHubPage() {
           </Card>
 
           {/* Assigned Courses & My Batches */}
+        </div>
+      )}
+
+      {activeTab === 'batches' && (
           <section
             id="assigned-courses"
             aria-label="Assigned Courses"
-            className="scroll-mt-28 space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20"
+            className="scroll-mt-28 space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20 animate-tab-enter"
           >
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
@@ -844,7 +980,10 @@ export default function InstructorHubPage() {
               </CardContent>
             </Card>
           </section>
+      )}
 
+      {activeTab === 'schedule' && (
+        <div className="space-y-6 animate-tab-enter">
           {/* Recent Completed Sessions */}
           <Card>
             <CardHeader className="pb-2">
@@ -885,8 +1024,12 @@ export default function InstructorHubPage() {
               )}
             </CardContent>
           </Card>
+        </div>
+      )}
 
-          {/* Earnings & Payslips */}
+      {/* Earnings & Payslips Tab */}
+      {activeTab === 'earnings' && !isDelegatedMode && (
+        <div className="space-y-6 animate-tab-enter">
           <Card>
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
@@ -900,7 +1043,12 @@ export default function InstructorHubPage() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {!payroll || payroll.payouts.length === 0 ? (
+              {payrollLoading ? (
+                <div className="space-y-2 py-4">
+                  <div className="h-10 rounded-lg bg-stone-200/70 animate-pulse dark:bg-stone-800" />
+                  <div className="h-10 rounded-lg bg-stone-200/70 animate-pulse dark:bg-stone-800" />
+                </div>
+              ) : !payroll || payroll.payouts.length === 0 ? (
                 <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
                   No payslips generated yet. Your studio manager creates monthly payslips from
                   Payroll &amp; Fees.
@@ -930,9 +1078,27 @@ export default function InstructorHubPage() {
             </CardContent>
           </Card>
         </div>
+      )}
 
-        {/* Instructor Account & Profile (shown in Account view, no duplicate card on dashboard) */}
-        <div id="instructor-profile" className={showAccount ? 'scroll-mt-28' : 'hidden'}>
+      {/* Account & Instructor Profile Tab */}
+      {activeTab === 'account' && (
+        <div id="instructor-profile" className="max-w-2xl mx-auto space-y-4 animate-tab-enter">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                Account &amp; Instructor Profile
+              </h2>
+              {profileDirty && <Badge variant="warning">Unsaved changes</Badge>}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => selectTab('overview')}
+            >
+              ← Back to Overview
+            </Button>
+          </div>
           <Card>
             <CardHeader>
               <div className="flex items-center gap-2">
@@ -953,7 +1119,7 @@ export default function InstructorHubPage() {
                     type="text"
                     required
                     value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
+                    onChange={(e) => { setDisplayName(e.target.value); setProfileDirty(true); }}
                     className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
                 </div>
@@ -964,7 +1130,7 @@ export default function InstructorHubPage() {
                   <input
                     type="text"
                     value={certificationsText}
-                    onChange={(e) => setCertificationsText(e.target.value)}
+                    onChange={(e) => { setCertificationsText(e.target.value); setProfileDirty(true); }}
                     placeholder="RYT-500, Ashtanga Mysore, Yoga Alliance"
                     className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
@@ -976,7 +1142,7 @@ export default function InstructorHubPage() {
                   <input
                     type="text"
                     value={stylesText}
-                    onChange={(e) => setStylesText(e.target.value)}
+                    onChange={(e) => { setStylesText(e.target.value); setProfileDirty(true); }}
                     placeholder="Hatha, Vinyasa, Pranayama, Yin"
                     className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
@@ -988,7 +1154,7 @@ export default function InstructorHubPage() {
                   <textarea
                     rows={4}
                     value={bio}
-                    onChange={(e) => setBio(e.target.value)}
+                    onChange={(e) => { setBio(e.target.value); setProfileDirty(true); }}
                     placeholder="Teaching lineage, focus areas, and experience..."
                     className="mt-1 w-full rounded border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                   />
@@ -1006,7 +1172,7 @@ export default function InstructorHubPage() {
             </CardContent>
           </Card>
         </div>
-      </div>
+      )}
     </div>
   );
 }

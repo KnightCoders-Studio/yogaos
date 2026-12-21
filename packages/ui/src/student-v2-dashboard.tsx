@@ -141,6 +141,12 @@ export interface StudentV2DashboardViewProps {
   /** SELF mode read-only Sequence & Live Presentation viewers */
   onOpenSequence?: (sessionId: string) => void;
   onOpenLivePresentation?: (sessionId: string) => void;
+  /** Optional SELF-mode lazy-mounted tab slots */
+  practiceSlot?: React.ReactNode;
+  paymentsSlot?: React.ReactNode;
+  admissionsSlot?: React.ReactNode;
+  attendanceExtrasSlot?: React.ReactNode;
+  onTabChange?: (tabId: StudentModuleBarId) => void;
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -199,16 +205,15 @@ function joinStateMessage(s: StudentV2SessionData): string {
   return 'Ready to join';
 }
 
-const STUDENT_MODULE_BAR_ITEMS = [
-  { id: 'v2-dashboard', label: 'Dashboard' },
-  { id: 'v2-batches', label: 'My Batches' },
-  { id: 'v2-calendar', label: 'Calendar' },
-  { id: 'v2-attendance', label: 'Attendance' },
-  { id: 'v2-resources', label: 'Practice Resources' },
-  { id: 'v2-account', label: 'Account' },
-] as const;
-
-type StudentModuleBarId = (typeof STUDENT_MODULE_BAR_ITEMS)[number]['id'];
+export type StudentModuleBarId =
+  | 'v2-dashboard'
+  | 'v2-batches'
+  | 'v2-calendar'
+  | 'v2-attendance'
+  | 'v2-resources'
+  | 'v2-payments'
+  | 'v2-admissions'
+  | 'v2-account';
 
 export function StudentV2DashboardView({
   mode,
@@ -229,24 +234,66 @@ export function StudentV2DashboardView({
   onUpdateProfile,
   onOpenSequence,
   onOpenLivePresentation,
+  practiceSlot,
+  paymentsSlot,
+  admissionsSlot,
+  attendanceExtrasSlot,
+  onTabChange,
 }: StudentV2DashboardViewProps) {
   const tz = dashboard?.studio.timezone || 'Asia/Kolkata';
   const [activeSection, setActiveSection] = useState<StudentModuleBarId>('v2-dashboard');
 
+  const navItems = useMemo<{ id: StudentModuleBarId; label: string }[]>(() => {
+    const base: { id: StudentModuleBarId; label: string }[] = [
+      { id: 'v2-dashboard', label: 'Overview' },
+      { id: 'v2-batches', label: 'My Batches' },
+      { id: 'v2-calendar', label: 'Calendar' },
+      { id: 'v2-attendance', label: 'Attendance' },
+      { id: 'v2-resources', label: practiceSlot !== undefined ? 'Practice' : 'Practice Resources' },
+    ];
+    if (paymentsSlot !== undefined) base.push({ id: 'v2-payments', label: 'Payments' });
+    if (admissionsSlot !== undefined) base.push({ id: 'v2-admissions', label: 'Admissions' });
+    base.push({ id: 'v2-account', label: 'Account' });
+    return base;
+  }, [practiceSlot, paymentsSlot, admissionsSlot]);
+
   useEffect(() => {
+    const resolveHash = (raw: string): StudentModuleBarId => {
+      const h = raw.replace(/^#/, '');
+      if (h === 'v2-profile' || h === 'v2-account' || h === 'account') return 'v2-account';
+      if (h === 'v2-batches') return 'v2-batches';
+      if (h === 'v2-calendar' || h === 'booked-week') return 'v2-calendar';
+      if (h === 'v2-attendance') return 'v2-attendance';
+      if (h === 'v2-resources' || h === 'practice' || h === 'rewards' || h === 'learning') return 'v2-resources';
+      if ((h === 'v2-payments' || h === 'payment-history') && paymentsSlot !== undefined) return 'v2-payments';
+      if ((h === 'v2-admissions' || h === 'my-applications' || h === 'opportunities') && admissionsSlot !== undefined) return 'v2-admissions';
+      return 'v2-dashboard';
+    };
     const syncHash = () => {
-      const rawHash = window.location.hash.replace(/^#/, '');
-      const hash = (rawHash === 'v2-profile' ? 'v2-account' : rawHash) as StudentModuleBarId;
-      if (STUDENT_MODULE_BAR_ITEMS.some((item) => item.id === hash)) {
-        setActiveSection(hash);
-      } else if (!hash) {
-        setActiveSection('v2-dashboard');
-      }
+      const next = resolveHash(window.location.hash);
+      setActiveSection(next);
+      onTabChange?.(next);
     };
     syncHash();
     window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
-  }, []);
+    window.addEventListener('popstate', syncHash);
+    return () => {
+      window.removeEventListener('hashchange', syncHash);
+      window.removeEventListener('popstate', syncHash);
+    };
+  }, [paymentsSlot, admissionsSlot, onTabChange]);
+
+  const selectSection = (id: StudentModuleBarId) => {
+    setActiveSection(id);
+    onTabChange?.(id);
+    if (typeof window !== 'undefined') {
+      const base = `${window.location.pathname}${window.location.search}`;
+      const nextUrl = id === 'v2-dashboard' ? base : `${base}#${id}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
+        window.history.pushState(null, '', nextUrl);
+      }
+    }
+  };
 
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -418,24 +465,25 @@ export function StudentV2DashboardView({
       {/* Student Module Bar */}
       <nav
         aria-label="Student dashboard sections"
-        className="sticky top-0 z-20 flex gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white/95 p-1.5 text-xs font-medium shadow-sm backdrop-blur dark:border-stone-800 dark:bg-stone-950/95 md:gap-2 md:px-2 md:text-sm"
+        className={`${mode === 'SELF' ? 'sticky top-[57px]' : 'sticky top-2'} z-20 flex gap-1.5 overflow-x-auto rounded-2xl border border-stone-200/90 bg-white/90 p-1.5 text-xs font-medium shadow-xs backdrop-blur-md dark:border-stone-800 dark:bg-stone-950/90 md:gap-2 md:px-2 md:text-sm`}
       >
-        {STUDENT_MODULE_BAR_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const isActive = activeSection === item.id;
           return (
-            <a
+            <button
               key={item.id}
-              href={`#${item.id}`}
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => setActiveSection(item.id)}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 transition-colors ${
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => selectSection(item.id)}
+              className={`min-h-[34px] inline-flex items-center shrink-0 whitespace-nowrap rounded-xl px-3.5 py-1.5 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 cursor-pointer ${
                 isActive
-                  ? 'bg-emerald-700 text-white shadow-sm'
-                  : 'text-stone-700 hover:bg-stone-100 hover:text-emerald-800 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-emerald-300'
+                  ? 'bg-emerald-700 text-white shadow-xs dark:bg-emerald-600'
+                  : 'text-stone-600 hover:bg-stone-100 hover:text-emerald-800 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-emerald-300'
               }`}
             >
               {item.label}
-            </a>
+            </button>
           );
         })}
       </nav>
@@ -477,6 +525,8 @@ export function StudentV2DashboardView({
         </div>
       ) : dashboard ? (
         <>
+          {activeSection === 'v2-dashboard' && (
+          <div className="space-y-6 animate-tab-enter">
           {/* Summary KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Card>
@@ -523,7 +573,7 @@ export function StudentV2DashboardView({
 
           {/* Next Class Spotlight */}
           {dashboard.nextClass ? (
-            <Card className="border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/70 dark:bg-emerald-950/20">
+            <Card variant="sage" className="shadow-sm">
               <CardHeader className="pb-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="success">
@@ -634,8 +684,84 @@ export function StudentV2DashboardView({
             </Card>
           )}
 
+          {/* Overview: Upcoming Classes Preview */}
+          <Card>
+            <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base">Upcoming Classes Preview</CardTitle>
+                <CardDescription className="text-xs">
+                  Next scheduled sessions across your enrolled batches.
+                </CardDescription>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => selectSection('v2-calendar')}>
+                Open Calendar →
+              </Button>
+            </CardHeader>
+            <CardContent className="divide-y divide-stone-100 dark:divide-stone-800 text-xs">
+              {dashboard.upcomingSessions.filter((s) => s.status !== 'CANCELLED').length === 0 ? (
+                <p className="py-4 text-center text-stone-500 dark:text-stone-400">
+                  No upcoming classes scheduled.
+                </p>
+              ) : (
+                dashboard.upcomingSessions
+                  .filter((s) => s.status !== 'CANCELLED')
+                  .slice(0, 3)
+                  .map((s) => (
+                    <div key={s.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-stone-900 dark:text-stone-100">{s.title}</p>
+                        <p className="text-stone-500 dark:text-stone-400">
+                          {s.batchName} · {formatDate(s.startTimestamp, tz)} · {formatTimeRange(s.startTimestamp, s.endTimestamp, tz)}
+                        </p>
+                      </div>
+                      <Badge variant="outline">{s.deliveryMode}</Badge>
+                    </div>
+                  ))
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Overview: Quick Attendance & Batches Links */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Card>
+              <CardContent className="p-4 flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                    Attendance Rate
+                  </p>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    {dashboard.attendanceSummary.totalMarked > 0
+                      ? `${Math.round(((dashboard.attendanceSummary.present + dashboard.attendanceSummary.late) / dashboard.attendanceSummary.totalMarked) * 100)}% (${dashboard.attendanceSummary.present + dashboard.attendanceSummary.late}/${dashboard.attendanceSummary.totalMarked} marked)`
+                      : 'No sessions marked yet'}
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => selectSection('v2-attendance')}>
+                  Details →
+                </Button>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4 flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                    Enrolled Batches ({dashboard.enrollments.length})
+                  </p>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    View weekly schedules, teachers &amp; routines.
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => selectSection('v2-batches')}>
+                  My Batches →
+                </Button>
+              </CardContent>
+            </Card>
+          </div>
+          </div>
+          )}
+
           {/* My Batches */}
-          <section id="v2-batches" className="scroll-mt-24 space-y-3">
+          {activeSection === 'v2-batches' && (
+          <section id="v2-batches" className="space-y-3 animate-tab-enter">
             <div>
               <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
                 My Batches ({dashboard.enrollments.length})
@@ -664,7 +790,7 @@ export function StudentV2DashboardView({
                       s.status !== 'COMPLETED'
                   );
                   return (
-                    <Card key={enr.id}>
+                    <Card key={enr.id} className="hover:border-emerald-300/90 hover:shadow-md dark:hover:border-emerald-800">
                       <CardHeader className="pb-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <CardTitle className="text-base">
@@ -743,9 +869,11 @@ export function StudentV2DashboardView({
               </div>
             )}
           </section>
+          )}
 
           {/* Student Calendar */}
-          <section id="v2-calendar" className="scroll-mt-24 space-y-3">
+          {activeSection === 'v2-calendar' && (
+          <section id="v2-calendar" className="space-y-3 animate-tab-enter">
             <div>
               <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
                 Class Calendar ({dashboard.upcomingSessions.length})
@@ -874,9 +1002,11 @@ export function StudentV2DashboardView({
               </div>
             )}
           </section>
+          )}
 
           {/* Attendance */}
-          <section id="v2-attendance" className="scroll-mt-24 space-y-3">
+          {activeSection === 'v2-attendance' && (
+          <section id="v2-attendance" className="space-y-4 animate-tab-enter">
             <div>
               <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
                 Attendance Summary &amp; History
@@ -951,10 +1081,13 @@ export function StudentV2DashboardView({
                 )}
               </CardContent>
             </Card>
+            {attendanceExtrasSlot}
           </section>
+          )}
 
-          {/* Practice & Learning Resources (Read-Only) */}
-          <section id="v2-resources" className="scroll-mt-24 space-y-3">
+          {/* Practice & Learning Resources */}
+          {activeSection === 'v2-resources' && (
+          <section id="v2-resources" className="space-y-6 animate-tab-enter">
             <div>
               <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
                 Practice &amp; Learning Resources
@@ -1001,12 +1134,29 @@ export function StudentV2DashboardView({
                 )}
               </CardContent>
             </Card>
+            {practiceSlot}
           </section>
+          )}
+
+          {/* Payments (SELF mode lazy slot) */}
+          {activeSection === 'v2-payments' && paymentsSlot !== undefined && (
+            <section id="v2-payments" className="space-y-4 animate-tab-enter">
+              {paymentsSlot}
+            </section>
+          )}
+
+          {/* Admissions (SELF mode lazy slot) */}
+          {activeSection === 'v2-admissions' && admissionsSlot !== undefined && (
+            <section id="v2-admissions" className="space-y-6 animate-tab-enter">
+              {admissionsSlot}
+            </section>
+          )}
 
           {/* Student Profile */}
+          {activeSection === 'v2-account' && (
           <section
             id="v2-account"
-            className={activeSection === 'v2-account' ? 'scroll-mt-24 space-y-3' : 'hidden'}
+            className="space-y-3 animate-tab-enter"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1254,6 +1404,7 @@ export function StudentV2DashboardView({
               </CardContent>
             </Card>
           </section>
+          )}
         </>
       ) : null}
     </div>

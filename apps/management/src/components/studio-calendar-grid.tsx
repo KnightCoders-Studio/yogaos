@@ -287,7 +287,7 @@ export function StudioCalendarGrid({
                         onClick={() => onAddClassForDate(key)}
                         title={`Add class on ${key}`}
                         aria-label={`Add class on ${key}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-stone-200 bg-white text-stone-600 transition-colors hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-emerald-600 dark:hover:text-emerald-300"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 transition-all hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 cursor-pointer dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300 dark:hover:border-emerald-600 dark:hover:text-emerald-300"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -313,12 +313,12 @@ export function StudioCalendarGrid({
                           key={session.id}
                           type="button"
                           onClick={() => onSelectSession(session)}
-                          className={`group w-full min-w-0 overflow-hidden rounded-lg border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                          className={`group w-full min-w-0 overflow-hidden rounded-xl border p-2.5 text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 ${
                             isCancelled
                               ? 'border-rose-300 bg-rose-50/70 hover:border-rose-400 dark:border-rose-900/60 dark:bg-rose-950/25'
                               : isCompleted
                               ? 'border-stone-200 bg-stone-50/80 hover:border-stone-300 dark:border-stone-800 dark:bg-stone-950/60'
-                              : 'border-stone-200 bg-white hover:border-emerald-400 hover:shadow-sm dark:border-stone-800 dark:bg-stone-950 dark:hover:border-emerald-600'
+                              : 'border-stone-200/90 bg-white hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md dark:border-stone-800 dark:bg-stone-950 dark:hover:border-emerald-600'
                           }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">

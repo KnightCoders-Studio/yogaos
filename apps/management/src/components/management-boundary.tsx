@@ -25,6 +25,8 @@ const teachingRoutes = [
   '/sequences-v2',
   '/asana-library',
   '/media-library',
+  '/chats',
+  '/reminders',
 ];
 export function ManagementBoundary({ children }: { children: React.ReactNode }) {
   const { user, activeTenantId, activeRole, isLoading, memberships, switchTenant } = useAuth();
@@ -36,27 +38,32 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
   const allowedTeaching = teachingRoutes.some((p) => path === p || path.startsWith(p + '/'));
   const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
   const allowedAdmin = admin && canOpenStaffPath(activeRole, access, path);
+  const isSequenceEditor = /^\/sequences-v2\/[^/]+$/.test(path) || /^\/asana-library\/timeline\/[^/]+$/.test(path);
+  const mainClass = isSequenceEditor ? 'w-full p-0' : 'w-full px-3 py-4 sm:px-6 lg:px-8 sm:py-6';
   const redirect = path === '/dashboard' && staffHome(activeRole) !== '/dashboard';
   useEffect(() => {
     if (!isLoading && redirect) router.replace(staffHome(activeRole));
   }, [isLoading, redirect, activeRole, router]);
-  if (publicRoutes.includes(path)) return <>{children}</>;
+  if (publicRoutes.includes(path)) return <main className={mainClass}>{children}</main>;
   if (isLoading) return <p className="p-6">Loading secure workspace…</p>;
   if (!user)
     return (
-      <div className="mx-auto max-w-lg rounded-2xl border p-8">
-        <h1 className="text-2xl font-bold">Staff sign-in required</h1>
-        <p className="my-3 text-sm">This website is only for authorized staff and approved instructors.</p>
-        <Link className="underline" href="/login">
-          Sign in
-        </Link>
-      </div>
+      <main className={mainClass}>
+        <div className="mx-auto max-w-lg rounded-2xl border p-8">
+          <h1 className="text-2xl font-bold">Staff sign-in required</h1>
+          <p className="my-3 text-sm">This website is only for authorized staff and approved instructors.</p>
+          <Link className="underline" href="/login">
+            Sign in
+          </Link>
+        </div>
+      </main>
     );
   if (redirect) return <p>Opening workspace…</p>;
   if (allowedAdmin || (teaching && allowedTeaching) || (onboarding && path === '/dashboard'))
-    return <div key={activeTenantId}>{children}</div>;
+    return <main key={activeTenantId} className={mainClass}>{children}</main>;
   return (
-    <div className="mx-auto max-w-lg space-y-4 rounded-2xl border p-8">
+    <main className={mainClass}>
+      <div className="mx-auto max-w-lg space-y-4 rounded-2xl border p-8">
       <h1 className="text-2xl font-bold">Access restricted</h1>
       <p className="text-sm">Your current role does not have access to this page.</p>
       {teaching && (
@@ -81,6 +88,7 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
             Switch to {m.organizationName}
           </button>
         ))}
-    </div>
+      </div>
+    </main>
   );
 }

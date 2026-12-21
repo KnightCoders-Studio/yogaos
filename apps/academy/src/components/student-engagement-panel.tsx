@@ -136,8 +136,12 @@ export function StudentEngagementPanel({
 
   if (loading && !bundle) {
     return (
-      <section className="rounded-2xl border border-stone-200 bg-white p-5 text-center text-xs text-stone-500 dark:border-stone-800 dark:bg-stone-900">
-        Loading practice tracking, class recordings, and rewards…
+      <section className="rounded-2xl border border-stone-200/90 bg-white p-5 space-y-3 dark:border-stone-800 dark:bg-stone-900">
+        <div className="yoga-skeleton h-5 w-52 rounded-lg" />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="yoga-skeleton h-36 rounded-2xl" />
+          <div className="yoga-skeleton h-36 rounded-2xl" />
+        </div>
       </section>
     );
   }
@@ -219,22 +223,22 @@ export function StudentEngagementPanel({
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-              <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-stone-800">
-                <p className="text-[10px] text-stone-500">This Week</p>
-                <p className="text-base font-bold">{bundle.practice.weeklyMinutes}m</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+              <div className="rounded-xl border border-stone-200/70 bg-stone-50/90 p-3 transition-colors hover:border-emerald-300 dark:border-stone-700/60 dark:bg-stone-800">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">This Week</p>
+                <p className="mt-0.5 text-lg font-bold text-stone-900 dark:text-stone-100">{bundle.practice.weeklyMinutes}m</p>
               </div>
-              <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-stone-800">
-                <p className="text-[10px] text-stone-500">This Month</p>
-                <p className="text-base font-bold">{bundle.practice.monthlyMinutes}m</p>
+              <div className="rounded-xl border border-stone-200/70 bg-stone-50/90 p-3 transition-colors hover:border-emerald-300 dark:border-stone-700/60 dark:bg-stone-800">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">This Month</p>
+                <p className="mt-0.5 text-lg font-bold text-stone-900 dark:text-stone-100">{bundle.practice.monthlyMinutes}m</p>
               </div>
-              <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-stone-800">
-                <p className="text-[10px] text-stone-500">Current Streak</p>
-                <p className="text-base font-bold">{bundle.practice.currentStreakDays}d</p>
+              <div className="rounded-xl border border-orange-200/80 bg-orange-50/60 p-3 transition-colors hover:border-orange-300 dark:border-orange-900/50 dark:bg-orange-950/30">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-orange-700 dark:text-orange-300">Current Streak</p>
+                <p className="mt-0.5 text-lg font-bold text-orange-800 dark:text-orange-200">{bundle.practice.currentStreakDays}d</p>
               </div>
-              <div className="rounded-xl bg-stone-50 p-2.5 dark:bg-stone-800">
-                <p className="text-[10px] text-stone-500">Best Streak</p>
-                <p className="text-base font-bold">{bundle.practice.bestStreakDays}d</p>
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-3 transition-colors hover:border-emerald-300 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Best Streak</p>
+                <p className="mt-0.5 text-lg font-bold text-emerald-800 dark:text-emerald-200">{bundle.practice.bestStreakDays}d</p>
               </div>
             </div>
 
@@ -374,11 +378,11 @@ export function StudentEngagementPanel({
                   Attend classes or log your practice to earn consistency badges!
                 </p>
               ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {bundle.rewards.map((b) => (
-                    <div key={b.id} className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
+                    <div key={b.id} className="rounded-xl border border-amber-200/90 bg-gradient-to-br from-amber-50/80 to-white p-3.5 text-xs shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-sm dark:border-amber-900/60 dark:from-amber-950/40 dark:to-stone-900">
                       <p className="font-semibold text-amber-950 dark:text-amber-100">{b.badgeTitle}</p>
-                      <p className="text-[11px] text-amber-900/80 dark:text-amber-200/80">{b.description}</p>
+                      <p className="mt-0.5 text-[11px] text-amber-900/80 dark:text-amber-200/80">{b.description}</p>
                     </div>
                   ))}
                 </div>

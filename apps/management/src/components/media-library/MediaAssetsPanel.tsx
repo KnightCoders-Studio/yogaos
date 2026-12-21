@@ -83,6 +83,8 @@ export function MediaAssetsPanel({
   // Upload Form
   const [uploadSource, setUploadSource] = useState<'file' | 'url'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [pastePreviewUrl, setPastePreviewUrl] = useState<string | null>(null);
+  const [pasteError, setPasteError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [mediaType, setMediaType] = useState<MediaType>(libraryCategory==='VOICEOVERS'||libraryCategory==='SUPPORTING_AUDIO'?'AUDIO':'IMAGE');
@@ -139,7 +141,18 @@ export function MediaAssetsPanel({
     void fetchMedia();
   }, [fetchMedia, refreshSignal, page]);
 
+  useEffect(() => {
+    if (!selectedFile || !selectedFile.type.startsWith('image/')) {
+      setPastePreviewUrl(null);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(selectedFile);
+    setPastePreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [selectedFile]);
+
   const handleFilePick = (file: File | null) => {
+    setPasteError(null);
     setSelectedFile(file);
     if (!file) return;
     setFileName(file.name);
@@ -152,6 +165,53 @@ export function MediaAssetsPanel({
     else if (file.type.startsWith('video/')) setMediaType('VIDEO');
     else if (file.type.startsWith('audio/')) setMediaType('AUDIO');
     else if (file.type === 'application/pdf') setMediaType('DOCUMENT');
+  };
+
+  const acceptClipboardBlob = (blob: Blob, rawName?: string) => {
+    const mime = blob.type || 'image/png';
+    const ext = mime.split('/')[1]?.replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '') || 'png';
+    const name = rawName && rawName !== 'image.png' ? rawName : `pasted-visual-${Date.now()}.${ext}`;
+    const file = blob instanceof File && blob.name === name ? blob : new File([blob], name, { type: mime });
+    handleFilePick(file);
+  };
+
+  const handlePasteFromEvent = (e: React.ClipboardEvent) => {
+    if (uploadSource !== 'file') return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === 'file' && (item.type.startsWith('image/') || item.type.startsWith('video/') || item.type.startsWith('audio/'))) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          acceptClipboardBlob(file, file.name);
+          return;
+        }
+      }
+    }
+  };
+
+  const handleClipboardReadClick = async () => {
+    setPasteError(null);
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.read) {
+      setPasteError('Direct clipboard button unsupported in this browser. Click the paste box below and press Ctrl+V.');
+      return;
+    }
+    try {
+      const clipItems = await navigator.clipboard.read();
+      for (const clipItem of clipItems) {
+        const mediaMime = clipItem.types.find((t) => t.startsWith('image/') || t.startsWith('video/') || t.startsWith('audio/'));
+        if (mediaMime) {
+          const blob = await clipItem.getType(mediaMime);
+          acceptClipboardBlob(blob);
+          return;
+        }
+      }
+      setPasteError('No image or media found in clipboard. Copy an image first, then paste.');
+    } catch {
+      setPasteError('Clipboard access blocked. Click the paste box below and press Ctrl+V.');
+    }
   };
 
   const handleUpload = async (e: React.FormEvent) => {
@@ -569,7 +629,7 @@ export function MediaAssetsPanel({
 
       {/* Upload Modal */}
       {showUploadModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onPaste={handlePasteFromEvent}>
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
             <div className="flex items-center justify-between border-b pb-4">
               <h2 className="text-lg font-bold text-stone-900">Upload Media Asset</h2>
@@ -620,21 +680,56 @@ export function MediaAssetsPanel({
               </div>
 
               {uploadSource === 'file' ? (
-                <div>
-                  <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">Choose File *</label>
-                  <input
-                    type="file"
-                    required
-                    accept={
-                      mediaType === 'IMAGE'
-                        ? 'image/jpeg,image/png,image/webp,image/gif'
-                        : mediaType === 'VIDEO'
-                          ? 'video/mp4,video/webm,video/quicktime'
-                          : 'audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/webm'
-                    }
-                    onChange={(e) => handleFilePick(e.target.files?.[0] || null)}
-                    className="w-full rounded border border-stone-300 p-2 text-sm"
-                  />
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">Choose File or Paste from Clipboard *</label>
+                    <input
+                      type="file"
+                      required={!selectedFile}
+                      accept={
+                        mediaType === 'IMAGE'
+                          ? 'image/jpeg,image/png,image/webp,image/gif'
+                          : mediaType === 'VIDEO'
+                            ? 'video/mp4,video/webm,video/quicktime'
+                            : 'audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/webm'
+                      }
+                      onChange={(e) => handleFilePick(e.target.files?.[0] || null)}
+                      className="w-full rounded border border-stone-300 p-2 text-sm"
+                    />
+                  </div>
+                  <div
+                    tabIndex={0}
+                    onPaste={handlePasteFromEvent}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/50 p-3 text-xs text-stone-700 focus:border-emerald-600 focus:outline-none"
+                  >
+                    <span>Copy any image &amp; press <kbd className="rounded border bg-white px-1.5 py-0.5 font-mono text-[11px]">Ctrl+V</kbd> here</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleClipboardReadClick()}
+                      className="rounded-md border border-emerald-600 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                    >
+                      Paste from Clipboard
+                    </button>
+                  </div>
+                  {pasteError && <p role="alert" className="text-xs text-rose-600">{pasteError}</p>}
+                  {selectedFile && (
+                    <div className="flex items-center gap-3 rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-xs">
+                      {pastePreviewUrl && (
+                        <img src={pastePreviewUrl} alt={selectedFile.name} className="h-12 w-12 shrink-0 rounded object-cover border border-stone-200 bg-white" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold text-stone-900">{selectedFile.name}</p>
+                        <p className="text-stone-500">{formatFileSize(selectedFile.size)} · {selectedFile.type || 'file'}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleFilePick(null)}
+                        className="rounded border border-stone-300 bg-white px-2 py-1 text-[11px] font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
                   {uploading && (
                     <div className="mt-2 space-y-1">
                       <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200">

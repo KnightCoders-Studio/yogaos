@@ -344,12 +344,12 @@ export function ClassSessionDetailDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="Class Session Details"
-      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-stone-950/45 backdrop-blur-xs animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget && !showCancelDialog) onClose();
       }}
     >
-      <div className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl dark:border-l dark:border-stone-800 dark:bg-stone-950">
+      <div className="animate-drawer-right flex h-full w-full max-w-lg flex-col border-l border-stone-200 bg-white shadow-2xl dark:border-stone-800 dark:bg-stone-950">
         {/* Drawer Header */}
         <div className="flex items-start justify-between gap-3 border-b border-stone-200 px-5 py-4 dark:border-stone-800">
           <div className="min-w-0 space-y-1.5">

@@ -653,7 +653,7 @@ export function StudioWebsiteRenderer({
                         return (
                           <article
                             key={b.id}
-                            className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
+                            className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200/90 bg-white p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-md"
                           >
                             <div className="space-y-2">
                               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
@@ -776,7 +776,7 @@ export function StudioWebsiteRenderer({
                       {teachers.map((t) => (
                         <article
                           key={t.id}
-                          className="space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm min-w-0"
+                          className="space-y-3 rounded-2xl border border-stone-200/90 bg-white p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-md min-w-0"
                         >
                           <div className="flex items-center gap-3">
                             <span
@@ -854,6 +854,8 @@ export function StudioWebsiteRenderer({
                           <img
                             src={safeHref(item.imageUrl)}
                             alt={item.title}
+                            loading="lazy"
+                            decoding="async"
                             className="mb-3 h-36 w-full rounded-xl object-cover"
                           />
                         )}
@@ -892,14 +894,18 @@ export function StudioWebsiteRenderer({
                     {section.items.map((item) => (
                       <figure
                         key={item.id}
-                        className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm"
+                        className="group overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-xs transition-all duration-200 hover:shadow-md"
                       >
                         {item.imageUrl ? (
-                          <img
-                            src={safeHref(item.imageUrl)}
-                            alt={item.title || 'Studio gallery'}
-                            className="h-56 w-full object-cover"
-                          />
+                          <div className="overflow-hidden">
+                            <img
+                              src={safeHref(item.imageUrl)}
+                              alt={item.title || 'Studio gallery'}
+                              loading="lazy"
+                              decoding="async"
+                              className="h-56 w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+                            />
+                          </div>
                         ) : (
                           <div className="flex h-56 items-center justify-center bg-stone-100 text-xs text-stone-400">
                             No image selected

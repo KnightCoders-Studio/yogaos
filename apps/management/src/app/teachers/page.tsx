@@ -13,6 +13,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  SkeletonCard,
 } from '@yogaos/ui';
 import {
   Award,
@@ -341,7 +342,9 @@ export default function TeachersDirectoryPage() {
 
       {/* Teachers Cards */}
       {loading ? (
-        <div className="py-12 text-center text-sm text-stone-500">Loading teachers...</div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {[1, 2, 3].map((k) => <SkeletonCard key={k} lines={3} />)}
+        </div>
       ) : teachers.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-3">
@@ -358,7 +361,7 @@ export default function TeachersDirectoryPage() {
           {teachers.map((t) => {
             const teacherBatches = batches.filter((b) => b.instructorId === t.id);
             return (
-              <Card key={t.id} className="flex flex-col justify-between">
+              <Card key={t.id} className="flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/80 hover:shadow-md dark:hover:border-emerald-800">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3">

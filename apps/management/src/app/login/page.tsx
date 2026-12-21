@@ -189,11 +189,11 @@ function ManagementUnifiedLoginForm() {
   }
 
   return (
-    <form className={`${cardStyle} mx-auto mt-12 max-w-md space-y-4`} onSubmit={submitCredentials}>
-      <p className="text-xs font-semibold uppercase tracking-widest text-emerald-600">
+    <form className={`${cardStyle} mx-auto mt-10 max-w-md space-y-4 rounded-3xl shadow-md animate-section-enter`} onSubmit={submitCredentials}>
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
         YogaOS Sign In
       </p>
-      <h1 className="text-3xl font-semibold">Sign in</h1>
+      <h1 className="font-serif text-3xl font-semibold tracking-tight">Sign in</h1>
       <p className="text-sm text-stone-500">
         Enter your email and password. We&apos;ll automatically open your authorized dashboard.
       </p>

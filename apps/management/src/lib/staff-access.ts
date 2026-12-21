@@ -33,8 +33,8 @@ const isUnder = (path: string, base: string) => path === base || path.startsWith
 
 /** Pages each limited office role may open. Owners and managers may open every staff page. */
 const limitedRolePaths: Record<string, readonly string[]> = {
-  ACCOUNTANT: ['/billing', '/payroll', '/institute'],
-  RECEPTIONIST: ['/dashboard', '/students', '/billing/invoices', '/classes', '/admissions', '/bookings', '/leads', '/kiosk'],
+  ACCOUNTANT: ['/billing', '/payroll', '/institute', '/chats', '/reminders'],
+  RECEPTIONIST: ['/dashboard', '/students', '/billing/invoices', '/classes', '/admissions', '/bookings', '/leads', '/kiosk', '/chats', '/reminders'],
 };
 
 /**

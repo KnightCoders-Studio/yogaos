@@ -41,10 +41,13 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-[70vh] items-center justify-center">
-      <Card className="w-full max-w-md">
+    <div className="flex min-h-[70vh] items-center justify-center py-6 animate-section-enter">
+      <Card variant="elevated" className="w-full max-w-md rounded-3xl">
         <CardHeader>
-          <CardTitle>Create Studio Owner Account</CardTitle>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
+            YogaOS Management
+          </p>
+          <CardTitle className="font-serif text-2xl">Create Studio Owner Account</CardTitle>
           <CardDescription>
             For new institute owners. Existing instructors should sign in using the account approved by their institute.
           </CardDescription>

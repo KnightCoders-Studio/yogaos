@@ -627,6 +627,66 @@ export const TOOLS: ToolDef<any>[] = [
       };
     },
   },
+  {
+    name: 'list_reminders',
+    label: 'Checking reminders',
+    description: 'List upcoming, due, or overdue in-app reminders for the current staff member or team.',
+    parameters: {
+      type: 'object',
+      properties: {
+        filter: { type: 'string', enum: ['all', 'upcoming', 'due', 'completed', 'team'], description: 'Reminder status filter' },
+      },
+      additionalProperties: false,
+    },
+    schema: z.object({ filter: z.enum(['all', 'upcoming', 'due', 'completed', 'team']).default('upcoming') }),
+    allowed: () => true,
+    denied: 'Reminders require studio access.',
+    run: async (ctx, input) => {
+      const now = new Date();
+      const where: any = {
+        tenantId: ctx.tenantId,
+        ...(ctx.role === 'OWNER'
+          ? {}
+          : {
+              OR: [
+                { recipientActorType: 'STAFF', recipientActorId: ctx.user.id },
+                { createdByActorType: 'STAFF', createdByActorId: ctx.user.id },
+                { visibility: 'TEAM' },
+              ],
+            }),
+      };
+      if (input.filter === 'upcoming') {
+        where.status = { in: ['SCHEDULED', 'DUE', 'SNOOZED', 'ACKNOWLEDGED'] };
+      } else if (input.filter === 'due') {
+        where.status = { in: ['SCHEDULED', 'DUE', 'SNOOZED'] };
+        where.dueAt = { lte: new Date(now.getTime() + 60 * 60 * 1000) };
+      } else if (input.filter === 'completed') {
+        where.status = { in: ['COMPLETED', 'CANCELLED'] };
+      } else if (input.filter === 'team') {
+        where.visibility = 'TEAM';
+      }
+      const rows = await prisma.reminder.findMany({
+        where,
+        orderBy: { dueAt: 'asc' },
+        take: 25,
+        select: { id: true, title: true, category: true, priority: true, status: true, dueAt: true, visibility: true, recipientName: true },
+      });
+      return {
+        count: rows.length,
+        reminders: rows.map((r) => ({
+          id: r.id,
+          title: r.title,
+          category: r.category,
+          priority: r.priority,
+          status: r.status,
+          visibility: r.visibility,
+          recipient: r.recipientName,
+          dueAt: r.dueAt.toISOString(),
+          overdue: ['SCHEDULED', 'DUE', 'SNOOZED'].includes(r.status) && r.dueAt.getTime() < now.getTime(),
+        })),
+      };
+    },
+  },
 ];
 
 /** Everyone expected in a class session (active V2 enrollments covering the day) plus anyone already marked. */

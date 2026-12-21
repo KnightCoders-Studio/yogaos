@@ -23,6 +23,8 @@ import { WebsiteModule } from './modules/website/website.module.js';
 import { EngagementModule } from './modules/engagement/engagement.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
+import { ChatsModule } from './modules/chats/chats.module.js';
+import { RemindersModule } from './modules/reminders/reminders.module.js';
 
 @Module({
   imports: [
@@ -49,6 +51,8 @@ import { ReportsModule } from './modules/reports/reports.module.js';
     EngagementModule,
     FinanceModule,
     ReportsModule,
+    ChatsModule,
+    RemindersModule,
   ],
 })
 export class AppModule {}

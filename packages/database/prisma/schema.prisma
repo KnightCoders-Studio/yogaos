@@ -2806,3 +2806,214 @@ model AssistantAction {
 
   @@index([tenantId, userId, createdAt])
 }
+
+/// In-app WhatsApp-style chat room shared across Owner, Teacher, Staff & Student dashboards.
+model ChatRoom {
+  id                 String    @id @default(uuid())
+  tenantId           String
+  kind               String    @default("DIRECT") // DIRECT | GROUP
+  name               String?
+  description        String?
+  dmKey              String?   @unique
+  batchId            String?   @unique
+  createdByActorType String    @default("STAFF") // STAFF | STUDENT
+  createdByActorId   String
+  lastMessageAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  participants ChatParticipant[]
+  messages     ChatMessage[]
+  attachments  ChatAttachment[]
+  scheduled    ScheduledChatMessage[]
+
+  @@index([tenantId, lastMessageAt])
+}
+
+model ChatParticipant {
+  id          String    @id @default(uuid())
+  tenantId    String
+  roomId      String
+  actorType   String    // STAFF | STUDENT
+  actorId     String
+  displayName String
+  roleLabel   String
+  isAdmin     Boolean   @default(false)
+  lastReadAt  DateTime  @default(now())
+  lastSeenAt  DateTime?
+  joinedAt    DateTime  @default(now())
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, actorType, actorId])
+  @@index([tenantId, actorType, actorId])
+}
+
+model ChatMessage {
+  id          String    @id @default(uuid())
+  tenantId    String
+  roomId      String
+  senderType  String    // STAFF | STUDENT
+  senderId    String
+  senderName  String
+  kind        String    @default("TEXT") // TEXT | VOICE | POLL | STICKER
+  body        String
+  attachments Json      @default("[]")
+  mentions    Json      @default("[]")
+  stickerId   String?
+  replyToId   String?
+  reactions   Json      @default("{}")
+  editedAt    DateTime?
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  room    ChatRoom      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  replyTo ChatMessage?  @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies ChatMessage[] @relation("ChatMessageReply")
+  poll    ChatPoll?
+
+  @@index([tenantId, roomId, createdAt])
+}
+
+model ChatAttachment {
+  id           String   @id @default(uuid())
+  tenantId     String
+  roomId       String
+  uploaderType String
+  uploaderId   String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storagePath  String
+  createdAt    DateTime @default(now())
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, roomId, createdAt])
+}
+
+model ChatPoll {
+  id            String   @id @default(uuid())
+  tenantId      String
+  roomId        String
+  messageId     String   @unique
+  question      String
+  options       Json     // [{ id, text }]
+  allowMultiple Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  message ChatMessage    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  votes   ChatPollVote[]
+
+  @@index([tenantId, roomId])
+}
+
+model ChatPollVote {
+  id        String   @id @default(uuid())
+  pollId    String
+  optionId  String
+  actorKey  String   // STAFF:<id> | STUDENT:<id>
+  actorName String
+  createdAt DateTime @default(now())
+
+  poll ChatPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, actorKey, optionId])
+}
+
+model ScheduledChatMessage {
+  id            String    @id @default(uuid())
+  tenantId      String
+  roomId        String
+  senderType    String
+  senderId      String
+  senderName    String
+  body          String
+  scheduledFor  DateTime
+  status        String    @default("PENDING") // PENDING | SENT | CANCELLED | FAILED
+  errorNote     String?
+  sentMessageId String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, roomId, status, scheduledFor])
+}
+
+model ChatSticker {
+  id               String   @id @default(uuid())
+  tenantId         String
+  name             String
+  emoji            String
+  attachmentUrl    String?
+  createdByActorId String?
+  createdAt        DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+/// Stage 1 In-App Reminders (tenant-scoped, ready for Leo AI, Classes, Leads, Finance & future channels).
+model Reminder {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  title               String
+  description         String?
+  category            String    @default("GENERAL") // GENERAL | CLASS | FEE | LEAD | REGISTRATION | FOLLOW_UP | TASK | PERSONAL
+  priority            String    @default("MEDIUM")  // LOW | MEDIUM | HIGH | URGENT
+  status              String    @default("SCHEDULED") // SCHEDULED | DUE | ACKNOWLEDGED | SNOOZED | COMPLETED | CANCELLED
+  visibility          String    @default("PRIVATE") // PRIVATE | TEAM
+  createdByActorType  String    @default("STAFF")   // STAFF | STUDENT
+  createdByActorId    String
+  recipientActorType  String    @default("STAFF")   // STAFF | STUDENT
+  recipientActorId    String
+  recipientName       String?
+  dueAt               DateTime
+  snoozedUntil        DateTime?
+  advanceMinutes      Int[]     @default([15])
+  recurrenceRule      String?   // NONE | DAILY | WEEKLY | MONTHLY
+  sourceModule        String?   // CLASS_SESSION | BATCH | STUDENT | LEAD | FINANCE | REGISTRATION | LEO_AI
+  sourceEntityId      String?
+  acknowledgedAt      DateTime?
+  completedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  logs ReminderDeliveryLog[]
+
+  @@index([tenantId, recipientActorType, recipientActorId, status, dueAt])
+  @@index([tenantId, dueAt])
+}
+
+model ReminderDeliveryLog {
+  id          String   @id @default(uuid())
+  tenantId    String
+  reminderId  String
+  eventType   String   // CREATED | DUE | ACKNOWLEDGED | SNOOZED | COMPLETED | CANCELLED | UPDATED
+  channel     String   @default("IN_APP") // IN_APP | EMAIL | WHATSAPP | TELEGRAM | VOICE
+  status      String   @default("RECORDED") // RECORDED | DELIVERED | FAILED
+  note        String?
+  actorId     String?
+  createdAt   DateTime @default(now())
+
+  reminder Reminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, reminderId, createdAt])
+}
+
+model ReminderTemplate {
+  id             String   @id @default(uuid())
+  tenantId       String
+  name           String
+  title          String
+  description    String?
+  category       String   @default("GENERAL")
+  priority       String   @default("MEDIUM")
+  advanceMinutes Int[]    @default([15])
+  recurrenceRule String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([tenantId, category])
+}

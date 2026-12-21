@@ -27,7 +27,7 @@ export default function Home(){
    .finally(()=>setPublishedChecked(true));
   load();loadPreviews();setHasStudent(!!localStorage.getItem('yogaos_student_token'));
  },[]);
- if(!publishedChecked){return <div className="py-20 text-center text-sm text-stone-500">Loading studio website…</div>;}
+ if(!publishedChecked){return <div className="mx-auto max-w-6xl px-4 py-12 space-y-6"><div className="yoga-skeleton h-64 w-full rounded-3xl"/><div className="grid grid-cols-1 gap-5 md:grid-cols-3"><div className="yoga-skeleton h-44 rounded-2xl"/><div className="yoga-skeleton h-44 rounded-2xl"/><div className="yoga-skeleton h-44 rounded-2xl"/></div></div>;}
  if(publishedSite){
   const homePage=publishedSite.config.pages.find((p)=>p.slug==='home')??publishedSite.config.pages[0];
   if(homePage){

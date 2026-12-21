@@ -174,22 +174,25 @@ export function LiveClassroom({ access, host = false, presentation, onConnected,
   void revision;
 
   return (
-    <section aria-label="Online classroom" className="overflow-hidden rounded-2xl border border-stone-700 bg-stone-950 text-stone-100">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 p-3">
+    <section aria-label="Online classroom" className="overflow-hidden rounded-2xl border border-stone-700/90 bg-stone-950 text-stone-100 shadow-xl">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/90 bg-stone-900/50 p-3.5">
         <div>
-          <p aria-live="polite" className="text-sm font-medium">{status === 'connected' ? 'In the classroom' : status === 'reconnecting' ? 'Reconnecting…' : 'Connecting to class…'}</p>
-          {status === 'connected' && <p className="text-xs text-stone-400">{participants.length} {participants.length === 1 ? 'participant' : 'participants'} · Camera and mic start off</p>}
+          <p aria-live="polite" className="inline-flex items-center gap-2 text-sm font-medium">
+            <span className={`h-2 w-2 rounded-full ${status === 'connected' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400 animate-pulse'}`} />
+            {status === 'connected' ? 'In the classroom' : status === 'reconnecting' ? 'Reconnecting…' : 'Connecting to class…'}
+          </p>
+          {status === 'connected' && <p className="text-xs text-stone-400 mt-0.5">{participants.length} {participants.length === 1 ? 'participant' : 'participants'} · Camera and mic start off</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" disabled={busy || status !== 'connected'} aria-pressed={camera} onClick={() => void setMedia('camera')}>Camera {camera ? 'on' : 'off'}</Button>
           <Button size="sm" variant="secondary" disabled={busy || status !== 'connected'} aria-pressed={microphone} onClick={() => void setMedia('microphone')}>Mic {microphone ? 'on' : 'off'}</Button>
           {host && <Button size="sm" variant="secondary" disabled={busy || status !== 'connected'} aria-pressed={Boolean(connection?.localParticipant.isScreenShareEnabled)} onClick={() => void setMedia('screen')}>{connection?.localParticipant.isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}</Button>}
           {enableSound && <Button size="sm" variant="secondary" onClick={() => void room.current?.startAudio()}>Enable sound</Button>}
-          <Button size="sm" disabled={busy || status === 'connecting'} onClick={() => void leave()}>Leave class</Button>
+          <Button size="sm" variant="danger" disabled={busy || status === 'connecting'} onClick={() => void leave()}>Leave class</Button>
         </div>
       </div>
       <div className="relative min-h-52 space-y-3 p-3 sm:min-h-72">
-        {presentation && <div className="overflow-hidden rounded-xl border border-emerald-600/50 bg-stone-900">
+        {presentation && <div className="animate-section-enter overflow-hidden rounded-2xl border border-emerald-600/45 bg-stone-900/95 shadow-md">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-700 px-4 py-2 text-xs">
             <span className="font-semibold text-emerald-300">Guided pose · {presentation.progress}</span>
             <span className="text-stone-300">{presentation.status.replaceAll('_', ' ')} · {presentation.phase.replaceAll('_', ' ')}</span>

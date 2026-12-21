@@ -3,14 +3,48 @@
 @tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #1c1917;
+  --font-yoga-sans: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-yoga-serif: "Instrument Serif", "Lora", Georgia, Cambria, "Times New Roman", serif;
+  --yoga-bg: #faf9f5;
+  --yoga-surface: #ffffff;
+  --yoga-surface-2: #f4f2eb;
+  --yoga-surface-hover: #ece9df;
+  --yoga-surface-sage: #eff6f2;
+  --yoga-surface-ivory: #fcfaf4;
+  --yoga-border: #e6e2d8;
+  --yoga-border-strong: #d4cec0;
+  --yoga-text: #1c1917;
+  --yoga-text-secondary: #57534e;
+  --yoga-text-muted: #78716c;
+  --yoga-accent: #047857;
+  --yoga-accent-hover: #065f46;
+  --yoga-accent-soft: #ecfdf5;
+  --yoga-accent-text: #065f46;
+  --yoga-ring: rgba(5, 150, 105, 0.35);
+  --background: var(--yoga-bg);
+  --foreground: var(--yoga-text);
   color-scheme: light;
 }
 
 html.dark {
-  --background: #0c0a09;
-  --foreground: #f5f5f4;
+  --yoga-bg: #0c0a09;
+  --yoga-surface: #171412;
+  --yoga-surface-2: #221e1b;
+  --yoga-surface-hover: #2c2723;
+  --yoga-surface-sage: rgba(6, 78, 59, 0.24);
+  --yoga-surface-ivory: #1c1814;
+  --yoga-border: #2f2a26;
+  --yoga-border-strong: #443d37;
+  --yoga-text: #f5f5f4;
+  --yoga-text-secondary: #d6d3d1;
+  --yoga-text-muted: #a8a29e;
+  --yoga-accent: #10b981;
+  --yoga-accent-hover: #34d399;
+  --yoga-accent-soft: rgba(6, 78, 59, 0.38);
+  --yoga-accent-text: #a7f3d0;
+  --yoga-ring: rgba(52, 211, 153, 0.38);
+  --background: var(--yoga-bg);
+  --foreground: var(--yoga-text);
   color-scheme: dark;
 }
 
@@ -19,9 +53,9 @@ html {
 }
 
 body {
-  color: var(--foreground);
-  background-color: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--yoga-text);
+  background-color: var(--yoga-bg);
+  font-family: var(--font-yoga-sans);
   margin: 0;
   padding: 0;
   transition: background-color 200ms ease, color 200ms ease;
@@ -34,7 +68,7 @@ select,
 input,
 textarea,
 [role="button"] {
-  transition-property: color, background-color, border-color, box-shadow, opacity;
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -74,6 +108,17 @@ tbody tr {
   }
 }
 
+@keyframes tabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes backdropFadeIn {
   from {
     opacity: 0;
@@ -94,6 +139,59 @@ tbody tr {
   }
 }
 
+@keyframes drawerSlideRight {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes drawerSlideLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes popoverEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes yogaShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 .animate-fade-in {
   animation: fadeIn 180ms ease-out both;
 }
@@ -106,7 +204,62 @@ tbody tr {
   animation: sectionEnter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Smooth modal entrance across all centered modal dialogs */
+.animate-tab-enter {
+  animation: tabEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-drawer-right {
+  animation: drawerSlideRight 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-drawer-left {
+  animation: drawerSlideLeft 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-popover-enter {
+  animation: popoverEnter 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-toast-enter {
+  animation: toastEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.yoga-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(214, 211, 209, 0.38) 25%,
+    rgba(231, 229, 228, 0.65) 50%,
+    rgba(214, 211, 209, 0.38) 75%
+  );
+  background-size: 200% 100%;
+  animation: yogaShimmer 1.6s ease-in-out infinite;
+}
+
+html.dark .yoga-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(41, 37, 36, 0.65) 25%,
+    rgba(68, 64, 60, 0.72) 50%,
+    rgba(41, 37, 36, 0.65) 75%
+  );
+  background-size: 200% 100%;
+}
+
+.yoga-accordion-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yoga-accordion-content[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.yoga-accordion-inner {
+  overflow: hidden;
+}
+
+/* Smooth modal entrance across centered & native dialog overlays */
 .fixed.inset-0.z-50.flex.items-center.justify-center {
   animation: backdropFadeIn 160ms ease-out;
 }
@@ -114,6 +267,14 @@ tbody tr {
 .fixed.inset-0.z-50.flex.items-center.justify-center > div,
 .fixed.inset-0.z-50.flex.items-center.justify-center > form {
   animation: modalPopIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+dialog[open] {
+  animation: modalPopIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+dialog[open]::backdrop {
+  animation: backdropFadeIn 160ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {

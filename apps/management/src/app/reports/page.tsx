@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { BarChart3, Bell, Download, RefreshCw, ShieldAlert } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { ReportsOverviewResponse } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 
 function money(amount: number, currency = 'INR') {
@@ -88,7 +88,11 @@ export default function ReportsAndOperationsPage() {
   };
 
   if (isLoading || loading) {
-    return <div className="py-16 text-center text-sm text-stone-500">Loading Reports &amp; Operations…</div>;
+    return (
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 py-4">
+        {[1, 2, 3, 4, 5, 6].map((k) => <SkeletonCard key={k} lines={4} />)}
+      </div>
+    );
   }
 
   if (!allowed) {
@@ -184,7 +188,7 @@ export default function ReportsAndOperationsPage() {
               <Link
                 key={n.id}
                 href={n.href}
-                className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 p-3 hover:border-emerald-500 dark:border-stone-800"
+                className="flex items-center justify-between gap-3 rounded-xl border border-stone-200/90 p-3 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-500 hover:shadow-sm dark:border-stone-800"
               >
                 <div>
                   <div className="flex items-center gap-2">
@@ -219,7 +223,9 @@ export default function ReportsAndOperationsPage() {
             <div className="flex justify-between"><span>Upcoming Sessions</span><strong>{data.classes.upcomingSessions}</strong></div>
             <div className="flex justify-between"><span>Completed / Cancelled</span><strong>{data.classes.completedSessions} / {data.classes.cancelledSessions}</strong></div>
             <div className="flex justify-between"><span>Batch Occupancy</span><strong>{data.classes.occupancyPercent}%</strong></div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800"><div className="h-full rounded-full bg-emerald-600 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, data.classes.occupancyPercent))}%` }} /></div>
             <div className="flex justify-between"><span>Teacher Coverage</span><strong>{data.classes.teacherCoveragePercent}%</strong></div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800"><div className="h-full rounded-full bg-teal-600 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, data.classes.teacherCoveragePercent))}%` }} /></div>
           </CardContent>
         </Card>
 

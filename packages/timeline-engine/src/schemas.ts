@@ -134,7 +134,7 @@ export const VoiceoverElementConfigSchema = AudioMixSchema.extend({
   text: z.string().trim().min(1).max(5000),
   mediaAssetId: z.string().uuid().nullable().optional(),
   audioDurationMs: z.number().int().min(0).max(3600000).nullable().optional(),
-  assignedDurationMs: z.number().int().min(1000).max(3600000),
+  assignedDurationMs: z.number().int().min(0).max(3600000),
   volume: z.number().min(0).max(1).default(1),
   visualInstructionText: z.string().trim().max(2000).optional().nullable(),
   language: z.string().max(32).optional(),
@@ -144,7 +144,7 @@ export type VoiceoverElementConfig = z.infer<typeof VoiceoverElementConfigSchema
 
 export const TimerElementConfigSchema = SpokenOptionsSchema.extend({
   title: z.string().trim().min(1).max(200),
-  durationMs: z.number().int().min(1000).max(7200000),
+  durationMs: z.number().int().min(0).max(7200000),
   mode: TimerModeEnum.default('COUNTDOWN'),
   displayText: z.string().trim().max(200).optional().nullable(),
   participantScreenVisible: z.boolean().default(true),
@@ -175,7 +175,7 @@ export const SupportingAudioElementConfigSchema = AudioMixSchema.extend({
   title: z.string().trim().min(1).max(200),
   mediaAssetId: z.string().uuid(),
   audioDurationMs: z.number().int().min(0).max(7200000).nullable().optional(),
-  assignedDurationMs: z.number().int().min(1000).max(14400000),
+  assignedDurationMs: z.number().int().min(0).max(14400000),
   loop: z.boolean().default(false),
   volume: z.number().min(0).max(1).default(0.35),
   duckDuringVoiceover: z.boolean().default(true),
@@ -193,7 +193,7 @@ const TimelineItemBaseSchema = z.object({
   /** Optional sub-lane within a track so simultaneous elements (e.g. Timer + Loop) never clash */
   laneIndex: z.number().int().min(0).max(16).default(0),
   startMs: z.number().int().min(0),
-  durationMs: z.number().int().min(1000),
+  durationMs: z.number().int().min(0),
   label: z.string().trim().max(200).optional(),
   locked: z.boolean().default(false),
   keyframes: z.array(KeyframeSchema).max(500).default([]),

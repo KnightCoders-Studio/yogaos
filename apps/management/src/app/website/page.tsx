@@ -1401,7 +1401,7 @@ export default function WebsiteManagerPage() {
           </div>
 
           <div
-            className={`mx-auto overflow-hidden rounded-2xl border border-stone-300 shadow-xl transition-all ${
+            className={`mx-auto overflow-hidden rounded-2xl border border-stone-300/90 shadow-xl transition-all duration-300 ease-out dark:border-stone-700 ${
               previewDevice === 'mobile' ? 'max-w-[390px]' : 'w-full'
             }`}
           >

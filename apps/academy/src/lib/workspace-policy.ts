@@ -18,12 +18,14 @@ export function workspaceNavigation(role:Journey|null,hasAccount:boolean,hasLear
  if(role==='careers')return [['Dashboard','/careers'],['Teaching jobs','/careers#opportunities'],...(hasAccount?[['My applications','/applications']]:[])];
  if(role==='student')return [
   ['Dashboard','/student'],
+  ['Chats','/chats'],
   ...(hasLearning?[['My classes','/student#booked-week'],['Learning & courses','/student#learning'],['Progress & rewards','/student#rewards']]:[]),
   ['Yoga courses','/student#opportunities'],
   ...(hasAccount?[['Payment history','/student#payment-history'],['My applications','/applications']]:[]),
  ];
  return [
   ['Dashboard','/training'],
+  ['Chats','/chats'],
   ...(hasLearning?[['My learning','/training#learning'],['My classes','/training#booked-week'],['Progress & rewards','/training#rewards']]:[]),
   ['YTTC programs','/training#opportunities'],
   ...(hasAccount?[['My applications','/applications'],['Payments & receipts','/training#payment-history']]:[]),

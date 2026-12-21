@@ -56,8 +56,13 @@ export function PublishedStudioPage({
 
   if (loading) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-20 text-center text-sm text-stone-500">
-        Loading studio website…
+      <main className="mx-auto max-w-6xl px-4 py-12 space-y-6">
+        <div className="yoga-skeleton h-56 w-full rounded-3xl" />
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+          <div className="yoga-skeleton h-40 rounded-2xl" />
+          <div className="yoga-skeleton h-40 rounded-2xl" />
+          <div className="yoga-skeleton h-40 rounded-2xl" />
+        </div>
       </main>
     );
   }
