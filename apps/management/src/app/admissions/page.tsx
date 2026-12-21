@@ -135,6 +135,12 @@ function AdmissionsView() {
             Teacher recruitment
           </Link>
         )}
+        <Link
+          className={secondaryStyle}
+          href="/website/registrations"
+        >
+          Public Batch Registrations →
+        </Link>
         <button className={secondaryStyle} disabled={busy} onClick={() => void load()}>
           Refresh
         </button>

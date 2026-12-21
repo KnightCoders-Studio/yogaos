@@ -88,15 +88,21 @@ export default function StudioSettingsPage() {
   if (activeTenantId) client.setTenantId(activeTenantId);
 
   const loadData = async (silent = false) => {
-    if (!activeTenantId) return;
+    if (!activeTenantId || !token) return;
     try {
       if (!silent) setLoading(true);
       const [studioData, branchList, memberList, roleList, permCatalog] = await Promise.all([
         client.getOrganizationSettings(),
         client.getBranches(),
         client.getMembers().catch(() => []),
-        client.listTenantRoles().catch(() => []),
-        client.getPermissionCatalog().catch(() => null),
+        client.listTenantRoles().catch((err: any) => {
+          setError((prev) => prev || err?.message || 'Failed to load custom roles');
+          return [];
+        }),
+        client.getPermissionCatalog().catch((err: any) => {
+          setError((prev) => prev || err?.message || 'Failed to load permission catalog');
+          return null;
+        }),
       ]);
 
       setStudio(studioData);
@@ -123,8 +129,8 @@ export default function StudioSettingsPage() {
   };
 
   useEffect(() => {
-    loadData();
-  }, [activeTenantId]);
+    void loadData();
+  }, [activeTenantId, token]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -826,7 +832,7 @@ export default function StudioSettingsPage() {
                   Tailor staff roles with explicit permissions. Built-in OWNER privileges remain locked.
                 </CardDescription>
               </div>
-              {callerPermissions.includes('roles:manage') && (
+              {(activeRole === 'OWNER' || callerPermissions.includes('roles:manage')) && (
                 <Button variant="primary" size="sm" onClick={openCreateRoleModal}>
                   + Create Custom Role
                 </Button>
@@ -867,7 +873,7 @@ export default function StudioSettingsPage() {
                           </p>
                         )}
                       </div>
-                      {callerPermissions.includes('roles:manage') && (
+                      {(activeRole === 'OWNER' || callerPermissions.includes('roles:manage')) && (
                         <div className="flex flex-wrap items-center gap-2">
                           <Button
                             variant="outline"

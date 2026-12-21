@@ -36,6 +36,7 @@ const operations = [
   ['YTTC management', '/yttc', GraduationCap],
   ['Schedule', '/classes/schedule', Calendar],
   ['Admissions & recruitment', '/admissions', GraduationCap],
+  ['Public Batch Registrations', '/website/registrations', ClipboardCheck],
   ['Classes & batches', '/classes', BookOpen],
   ['Institute Management', '/institute', Building2],
   ['Teachers', '/teachers', UserCheck],
@@ -60,7 +61,7 @@ const teaching = [
 ] as const;
 const operationSections = [
   { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes'] },
-  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/teachers', '/leads'] },
+  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/website/registrations', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/finance', '/billing/invoices', '/billing', '/payroll'] },
   { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/engagement', '/reports', '/settings'] },
 ] as const;
