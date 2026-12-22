@@ -56,6 +56,8 @@ export interface StudentV2SessionData {
   joinWindowState: 'NOT_APPLICABLE' | 'UPCOMING' | 'OPEN' | 'ENDED' | 'CANCELLED';
   canViewLivePresentation?: boolean;
   studentAccess: { classTimeAccess: boolean; viewSequence: boolean; livePresentation: boolean };
+  /** The student's attendance once the class is over; null for future or cancelled classes. */
+  attendanceStatus?: 'ATTENDED' | 'MISSED' | 'EXCUSED' | 'NOT_MARKED' | null;
 }
 
 export interface StudentV2AttendanceItemData {
@@ -107,6 +109,8 @@ export interface StudentV2DashboardData {
   };
   enrollments: StudentV2EnrollmentData[];
   upcomingSessions: StudentV2SessionData[];
+  /** Classes from the last month that are over, newest first. */
+  pastSessions?: StudentV2SessionData[];
   nextClass: StudentV2SessionData | null;
   attendanceHistory: StudentV2AttendanceItemData[];
   attendanceSummary: {
@@ -145,6 +149,8 @@ export interface StudentV2DashboardViewProps {
   practiceSlot?: React.ReactNode;
   paymentsSlot?: React.ReactNode;
   admissionsSlot?: React.ReactNode;
+  /** Studio classes (regular & fixed-duration) with fee plans and the student's own fees. */
+  classesSlot?: React.ReactNode;
   attendanceExtrasSlot?: React.ReactNode;
   onTabChange?: (tabId: StudentModuleBarId) => void;
 }
@@ -213,6 +219,7 @@ export type StudentModuleBarId =
   | 'v2-resources'
   | 'v2-payments'
   | 'v2-admissions'
+  | 'v2-classes'
   | 'v2-account';
 
 export function StudentV2DashboardView({
@@ -237,6 +244,7 @@ export function StudentV2DashboardView({
   practiceSlot,
   paymentsSlot,
   admissionsSlot,
+  classesSlot,
   attendanceExtrasSlot,
   onTabChange,
 }: StudentV2DashboardViewProps) {
@@ -247,6 +255,7 @@ export function StudentV2DashboardView({
     const base: { id: StudentModuleBarId; label: string }[] = [
       { id: 'v2-dashboard', label: 'Overview' },
       { id: 'v2-batches', label: 'My Batches' },
+      ...(classesSlot !== undefined ? [{ id: 'v2-classes' as StudentModuleBarId, label: 'Classes & fees' }] : []),
       { id: 'v2-calendar', label: 'Calendar' },
       { id: 'v2-attendance', label: 'Attendance' },
       { id: 'v2-resources', label: practiceSlot !== undefined ? 'Practice' : 'Practice Resources' },
@@ -255,13 +264,14 @@ export function StudentV2DashboardView({
     if (admissionsSlot !== undefined) base.push({ id: 'v2-admissions', label: 'Admissions' });
     base.push({ id: 'v2-account', label: 'Account' });
     return base;
-  }, [practiceSlot, paymentsSlot, admissionsSlot]);
+  }, [practiceSlot, paymentsSlot, admissionsSlot, classesSlot]);
 
   useEffect(() => {
     const resolveHash = (raw: string): StudentModuleBarId => {
       const h = raw.replace(/^#/, '');
       if (h === 'v2-profile' || h === 'v2-account' || h === 'account') return 'v2-account';
       if (h === 'v2-batches') return 'v2-batches';
+      if ((h === 'v2-classes' || h === 'classes' || h === 'fees') && classesSlot !== undefined) return 'v2-classes';
       if (h === 'v2-calendar' || h === 'booked-week') return 'v2-calendar';
       if (h === 'v2-attendance') return 'v2-attendance';
       if (h === 'v2-resources' || h === 'practice' || h === 'rewards' || h === 'learning') return 'v2-resources';
@@ -281,7 +291,7 @@ export function StudentV2DashboardView({
       window.removeEventListener('hashchange', syncHash);
       window.removeEventListener('popstate', syncHash);
     };
-  }, [paymentsSlot, admissionsSlot, onTabChange]);
+  }, [paymentsSlot, admissionsSlot, classesSlot, onTabChange]);
 
   const selectSection = (id: StudentModuleBarId) => {
     setActiveSection(id);
@@ -387,14 +397,67 @@ export function StudentV2DashboardView({
   );
 
   const groupedSessions = useMemo(() => {
+    const byId = new Map<string, StudentV2SessionData>();
+    for (const s of [...(dashboard?.pastSessions ?? []), ...(dashboard?.upcomingSessions ?? [])]) byId.set(s.id, s);
     const groups = new Map<string, StudentV2SessionData[]>();
-    for (const s of dashboard?.upcomingSessions ?? []) {
+    for (const s of byId.values()) {
       const list = groups.get(s.sessionDate) ?? [];
       list.push(s);
       groups.set(s.sessionDate, list);
     }
+    for (const list of groups.values()) list.sort((a, b) => a.startTimestamp.localeCompare(b.startTimestamp));
     return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [dashboard?.upcomingSessions]);
+  }, [dashboard?.upcomingSessions, dashboard?.pastSessions]);
+
+  // Calendar layout the student picked: 'box' (cards) or 'list' (by date). Remembered on this device.
+  const [calendarView, setCalendarView] = useState<'box' | 'list'>('list');
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('yogaos_calendar_view');
+      if (saved === 'box' || saved === 'list') setCalendarView(saved);
+    } catch { /* ignore */ }
+  }, []);
+  const chooseCalendarView = (v: 'box' | 'list') => {
+    setCalendarView(v);
+    try { window.localStorage.setItem('yogaos_calendar_view', v); } catch { /* ignore */ }
+  };
+
+  // Which dates the calendar shows: everything, this month, next month, or up to a chosen date.
+  const [calendarRange, setCalendarRange] = useState<'all' | 'past' | 'this-month' | 'next-month' | 'until'>('all');
+  const [calendarUntil, setCalendarUntil] = useState('');
+  const calendarToday = useMemo(() => {
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+    catch { return new Date().toISOString().slice(0, 10); }
+  }, [tz]);
+  const monthKeys = useMemo(() => {
+    const [y, m] = calendarToday.split('-').map(Number) as [number, number];
+    const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+    const label = (key: string) => {
+      try { return new Date(`${key}-01T12:00:00Z`).toLocaleDateString('en-IN', { month: 'long', timeZone: 'UTC' }); } catch { return key; }
+    };
+    return { thisMonth: calendarToday.slice(0, 7), nextMonth: next, thisLabel: label(calendarToday.slice(0, 7)), nextLabel: label(next) };
+  }, [calendarToday]);
+  const visibleSessionGroups = useMemo(() => {
+    if (calendarRange === 'past') {
+      // Newest first: what the student attended or missed.
+      return groupedSessions
+        .map(([dateKey, items]) => [dateKey, items.filter((x) => x.attendanceStatus)] as [string, StudentV2SessionData[]])
+        .filter(([, items]) => items.length > 0)
+        .reverse();
+    }
+    return groupedSessions.filter(([dateKey]) => {
+    if (calendarRange === 'this-month') return dateKey.startsWith(monthKeys.thisMonth);
+    if (calendarRange === 'next-month') return dateKey.startsWith(monthKeys.nextMonth);
+    if (calendarRange === 'until' && calendarUntil) return dateKey >= calendarToday && dateKey <= calendarUntil;
+    return dateKey >= calendarToday;
+  });
+  }, [groupedSessions, calendarRange, calendarUntil, monthKeys, calendarToday]);
+  const pastSummary = useMemo(() => {
+    const c = { ATTENDED: 0, MISSED: 0, EXCUSED: 0, NOT_MARKED: 0 };
+    for (const [, items] of groupedSessions) for (const x of items) if (x.attendanceStatus) c[x.attendanceStatus]++;
+    return c;
+  }, [groupedSessions]);
+  const visibleSessionCount = visibleSessionGroups.reduce((n, [, items]) => n + items.length, 0);
 
   const sequenceResources = useMemo(() => {
     const seen = new Set<string>();
@@ -414,6 +477,124 @@ export function StudentV2DashboardView({
     }
     return items;
   }, [dashboard?.upcomingSessions]);
+
+
+  const renderSessionActions = (s: StudentV2SessionData) => (
+    mode === 'SELF' ? (
+                              <>
+                                {s.studentAccess.classTimeAccess && s.canJoinLive && onJoinLiveClass ? (
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={joiningSessionId === s.id}
+                                    onClick={() => onJoinLiveClass(s.id)}
+                                  >
+                                    {joiningSessionId === s.id ? 'Joining…' : 'Join Class'}
+                                  </Button>
+                                ) : s.studentAccess.classTimeAccess ? (
+                                  <span className="text-[11px] text-stone-500">
+                                    {joinStateMessage(s)}
+                                  </span>
+                                ) : null}
+                                {s.studentAccess.viewSequence && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenSequence && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onOpenSequence(s.id)}
+                                  >
+                                    Sequence
+                                  </Button>
+                                )}
+                                {s.canViewLivePresentation && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenLivePresentation && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onOpenLivePresentation(s.id)}
+                                  >
+                                    Live View
+                                  </Button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                {ownerAttendanceHref && (
+                                  <a href={ownerAttendanceHref(s.id)}>
+                                    <Button size="sm" variant="outline">
+                                      Attendance
+                                    </Button>
+                                  </a>
+                                )}
+                                {s.deliveryMode !== 'OFFLINE' &&
+                                  s.status !== 'CANCELLED' &&
+                                  ownerLiveClassroomHref && (
+                                    <a href={ownerLiveClassroomHref(s.id)}>
+                                      <Button size="sm" variant="outline">
+                                        Host Room
+                                      </Button>
+                                    </a>
+                                  )}
+                              </>
+                            )
+  );
+  const attendanceBadge = (s: StudentV2SessionData, big = false) => {
+    if (!s.attendanceStatus) return null;
+    const look = {
+      ATTENDED: ['✓ Attended', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200'],
+      MISSED: ['✗ Missed', 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200'],
+      EXCUSED: ['Excused', 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'],
+      NOT_MARKED: ['Attendance not marked yet', 'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300'],
+    }[s.attendanceStatus];
+    return <span className={`inline-flex items-center rounded-full font-bold ${big ? 'px-2.5 py-1 text-[11px]' : 'px-2 py-0.5 text-[10px]'} ${look[1]}`}>{look[0]}</span>;
+  };
+  const renderSessionDetails = (s: StudentV2SessionData, withAttendance = true) => (
+    <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {withAttendance && attendanceBadge(s)}
+                              <span className="font-semibold text-stone-900 dark:text-stone-100">
+                                {s.title}
+                              </span>
+                              <Badge variant="outline" className="text-[10px]">
+                                {s.batchName}
+                              </Badge>
+                              <Badge variant="outline" className="text-[10px]">
+                                {s.deliveryMode}
+                              </Badge>
+                              <Badge variant={sessionStatusVariant(s.status)} className="text-[10px]">
+                                {s.status.replace('_', ' ')}
+                              </Badge>
+                              {s.isMakeup && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] border-sky-400 text-sky-800"
+                                >
+                                  Makeup
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-stone-500 dark:text-stone-400">
+                              {formatTimeRange(s.startTimestamp, s.endTimestamp, tz)} ·{' '}
+                              {s.instructorName} · {s.branchName}
+                              {s.sequenceTitle ? ` · ${s.sequenceTitle}` : ''}
+                            </p>
+                            {s.status === 'CANCELLED' && s.cancellationReason && (
+                              <p className="text-rose-600 dark:text-rose-400">
+                                Cancelled: {s.cancellationReason}
+                              </p>
+                            )}
+                          </div>
+  );
+  const calendarTile = (iso: string, size: 'sm' | 'lg' = 'sm') => {
+    const part = (o: Intl.DateTimeFormatOptions) => {
+      try { return new Date(iso).toLocaleDateString('en-IN', { ...o, timeZone: tz }); } catch { return ''; }
+    };
+    return (
+      <div className={`shrink-0 overflow-hidden rounded-xl border border-stone-200 bg-white text-center shadow-sm dark:border-stone-700 dark:bg-stone-900 ${size === 'lg' ? 'w-14 sm:w-16' : 'w-11 sm:w-12'}`}>
+        <div className="bg-emerald-700 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">{part({ month: 'short' })}</div>
+        <div className={`font-bold leading-none text-stone-900 dark:text-stone-100 ${size === 'lg' ? 'pt-1.5 text-2xl' : 'pt-1 text-lg'}`}>{part({ day: 'numeric' })}</div>
+        <div className="pb-1 text-[10px] font-semibold uppercase text-stone-500">{part({ weekday: 'short' })}</div>
+      </div>
+    );
+  };
 
   return (
     <div id="v2-dashboard" className="scroll-mt-28 space-y-6">
@@ -871,133 +1052,128 @@ export function StudentV2DashboardView({
           </section>
           )}
 
-          {/* Student Calendar */}
+          {/* Student Calendar: Box (cards) or List (by date, like a calendar page) */}
           {activeSection === 'v2-calendar' && (
           <section id="v2-calendar" className="space-y-3 animate-tab-enter">
-            <div>
-              <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
-                Class Calendar ({dashboard.upcomingSessions.length})
-              </h3>
-              <p className="text-xs text-stone-500 dark:text-stone-400">
-                Eligible upcoming, cancelled, and makeup classes ({tz}).
-              </p>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-semibold text-stone-900 dark:text-stone-100">
+                  Class Calendar ({visibleSessionCount})
+                </h3>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Eligible upcoming, cancelled, and makeup classes ({tz}).
+                </p>
+              </div>
+              <div role="radiogroup" aria-label="Calendar view" className="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-xs font-semibold dark:border-stone-700 dark:bg-stone-900">
+                {([['box', 'Box'], ['list', 'List']] as const).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={calendarView === v}
+                    onClick={() => chooseCalendarView(v)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${calendarView === v ? 'bg-emerald-700 text-white' : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800'}`}
+                  >
+                    {v === 'box' ? (
+                      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/></svg>
+                    ) : (
+                      <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="2" width="14" height="2.5" rx="1.2"/><rect x="1" y="6.75" width="14" height="2.5" rx="1.2"/><rect x="1" y="11.5" width="14" height="2.5" rx="1.2"/></svg>
+                    )}
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-            {groupedSessions.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-white p-2 text-xs dark:border-stone-800 dark:bg-stone-900">
+              {([
+                ['all', 'Upcoming'],
+                ['past', 'Past classes'],
+                ['this-month', monthKeys.thisLabel],
+                ['next-month', `Next month · ${monthKeys.nextLabel}`],
+              ] as const).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={calendarRange === v}
+                  onClick={() => setCalendarRange(v)}
+                  className={`rounded-lg px-3 py-1.5 font-semibold transition ${calendarRange === v ? 'bg-emerald-700 text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300 dark:hover:bg-stone-700'}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <label className={`ml-auto flex items-center gap-2 rounded-lg px-2 py-1 font-semibold ${calendarRange === 'until' ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300' : 'text-stone-600 dark:text-stone-300'}`}>
+                Till date
+                <input
+                  type="date"
+                  value={calendarUntil}
+                  min={calendarToday}
+                  onChange={(e) => {
+                    setCalendarUntil(e.target.value);
+                    setCalendarRange(e.target.value ? 'until' : 'all');
+                  }}
+                  className="rounded-md border border-stone-300 bg-white px-2 py-1 text-xs text-stone-900 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100 dark:[color-scheme:dark]"
+                />
+              </label>
+            </div>
+            {calendarRange === 'past' && (
+              <div className="flex flex-wrap gap-2 text-xs font-semibold">
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200">✓ {pastSummary.ATTENDED} attended</span>
+                <span className="rounded-full bg-rose-100 px-3 py-1 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200">✗ {pastSummary.MISSED} missed</span>
+                {pastSummary.EXCUSED > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">{pastSummary.EXCUSED} excused</span>}
+                {pastSummary.NOT_MARKED > 0 && <span className="rounded-full bg-stone-100 px-3 py-1 text-stone-600 dark:bg-stone-800 dark:text-stone-300">{pastSummary.NOT_MARKED} not marked yet</span>}
+                <span className="self-center font-normal text-stone-500">Last 30 days</span>
+              </div>
+            )}
+            {visibleSessionGroups.length === 0 ? (
               <Card>
                 <CardContent className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
-                  No upcoming classes on your calendar yet.
+                  {calendarRange === 'past'
+                    ? 'No finished classes in the last 30 days.'
+                    : groupedSessions.length === 0
+                    ? 'No upcoming classes on your calendar yet.'
+                    : calendarRange === 'next-month'
+                    ? `No classes scheduled in ${monthKeys.nextLabel} yet. The studio may not have published that month's schedule.`
+                    : 'No classes in the dates you picked.'}
                 </CardContent>
               </Card>
-            ) : (
-              <div className="space-y-3">
-                {groupedSessions.map(([dateKey, items]) => (
-                  <Card key={dateKey}>
-                    <CardHeader className="py-2.5 px-4 bg-stone-50/70 border-b border-stone-100 dark:bg-stone-900/70 dark:border-stone-800">
-                      <CardTitle className="text-xs font-semibold uppercase tracking-wide text-stone-600 dark:text-stone-300">
-                        {formatDate(items[0].startTimestamp, tz)} ({dateKey})
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="p-0 divide-y divide-stone-100 dark:divide-stone-800">
-                      {items.map((s) => (
-                        <div
-                          key={s.id}
-                          className="p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
-                        >
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-stone-900 dark:text-stone-100">
-                                {s.title}
-                              </span>
-                              <Badge variant="outline" className="text-[10px]">
-                                {s.batchName}
-                              </Badge>
-                              <Badge variant="outline" className="text-[10px]">
-                                {s.deliveryMode}
-                              </Badge>
-                              <Badge variant={sessionStatusVariant(s.status)} className="text-[10px]">
-                                {s.status.replace('_', ' ')}
-                              </Badge>
-                              {s.isMakeup && (
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] border-sky-400 text-sky-800"
-                                >
-                                  Makeup
-                                </Badge>
-                              )}
-                            </div>
-                            <p className="text-stone-500 dark:text-stone-400">
-                              {formatTimeRange(s.startTimestamp, s.endTimestamp, tz)} ·{' '}
-                              {s.instructorName} · {s.branchName}
-                              {s.sequenceTitle ? ` · ${s.sequenceTitle}` : ''}
-                            </p>
-                            {s.status === 'CANCELLED' && s.cancellationReason && (
-                              <p className="text-rose-600 dark:text-rose-400">
-                                Cancelled: {s.cancellationReason}
-                              </p>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {mode === 'SELF' ? (
-                              <>
-                                {s.studentAccess.classTimeAccess && s.canJoinLive && onJoinLiveClass ? (
-                                  <Button
-                                    size="sm"
-                                    variant="primary"
-                                    disabled={joiningSessionId === s.id}
-                                    onClick={() => onJoinLiveClass(s.id)}
-                                  >
-                                    {joiningSessionId === s.id ? 'Joining…' : 'Join Class'}
-                                  </Button>
-                                ) : s.studentAccess.classTimeAccess ? (
-                                  <span className="text-[11px] text-stone-500">
-                                    {joinStateMessage(s)}
-                                  </span>
-                                ) : null}
-                                {s.studentAccess.viewSequence && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenSequence && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => onOpenSequence(s.id)}
-                                  >
-                                    Sequence
-                                  </Button>
-                                )}
-                                {s.canViewLivePresentation && s.sequenceTitle && s.status !== 'CANCELLED' && onOpenLivePresentation && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => onOpenLivePresentation(s.id)}
-                                  >
-                                    Live View
-                                  </Button>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                {ownerAttendanceHref && (
-                                  <a href={ownerAttendanceHref(s.id)}>
-                                    <Button size="sm" variant="outline">
-                                      Attendance
-                                    </Button>
-                                  </a>
-                                )}
-                                {s.deliveryMode !== 'OFFLINE' &&
-                                  s.status !== 'CANCELLED' &&
-                                  ownerLiveClassroomHref && (
-                                    <a href={ownerLiveClassroomHref(s.id)}>
-                                      <Button size="sm" variant="outline">
-                                        Host Room
-                                      </Button>
-                                    </a>
-                                  )}
-                              </>
-                            )}
-                          </div>
+            ) : calendarView === 'box' ? (
+              <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
+                {visibleSessionGroups.flatMap(([, items]) => items).map((s) => (
+                  <Card key={s.id} className={`flex flex-col ${s.status === 'CANCELLED' ? 'opacity-70' : ''}`}>
+                    <CardContent className="flex flex-1 flex-col gap-2.5 p-2.5 text-[11px] sm:gap-3 sm:p-4 sm:text-xs">
+                      <div className="flex items-start gap-2 sm:gap-3">
+                        {calendarTile(s.startTimestamp)}
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 sm:text-sm">{formatTimeRange(s.startTimestamp, s.endTimestamp, tz)}</p>
+                          <p className="truncate text-stone-500 dark:text-stone-400">{s.batchName}</p>
+                          {s.attendanceStatus && <div className="mt-1">{attendanceBadge(s, true)}</div>}
                         </div>
-                      ))}
+                      </div>
+                      <div className="flex-1">{renderSessionDetails(s, false)}</div>
+                      <div className="flex flex-wrap items-center gap-2">{renderSessionActions(s)}</div>
                     </CardContent>
                   </Card>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {visibleSessionGroups.map(([dateKey, items]) => (
+                  <div key={dateKey} className="flex gap-3 sm:gap-4">
+                    {calendarTile(items[0].startTimestamp, 'lg')}
+                    <Card className="min-w-0 flex-1">
+                      <CardContent className="p-0 divide-y divide-stone-100 dark:divide-stone-800">
+                        {items.map((s) => (
+                          <div
+                            key={s.id}
+                            className="p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs"
+                          >
+                            {renderSessionDetails(s)}
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">{renderSessionActions(s)}</div>
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
+                  </div>
                 ))}
               </div>
             )}
@@ -1142,6 +1318,13 @@ export function StudentV2DashboardView({
           {activeSection === 'v2-payments' && paymentsSlot !== undefined && (
             <section id="v2-payments" className="space-y-4 animate-tab-enter">
               {paymentsSlot}
+            </section>
+          )}
+
+          {/* Classes & fees (SELF mode lazy slot) */}
+          {activeSection === 'v2-classes' && classesSlot !== undefined && (
+            <section id="v2-classes" className="space-y-6 animate-tab-enter">
+              {classesSlot}
             </section>
           )}
 

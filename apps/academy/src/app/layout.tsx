@@ -8,7 +8,7 @@ import { AcademyMain } from '../components/academy-main';
 
 export const metadata: Metadata = {
   title: 'YogaOS Academy',
-  description: 'Discover yoga classes, teacher training and career opportunities. Manage your learning in your personal academy.',
+  description: 'Discover yoga classes, teacher training and teaching opportunities. Send an enquiry, or sign in if you are already a student.',
 };
 
 export default function RootLayout({

@@ -39,6 +39,7 @@ export default function SessionAttendancePage({
   const [launchingSequence, setLaunchingSequence] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [rosterKey, setRosterKey] = useState(0);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -74,10 +75,36 @@ export default function SessionAttendancePage({
     setError(null);
     setMessage(null);
     try {
+      let markedAbsent = 0;
+      if (nextStatus === 'COMPLETED' && canMark) {
+        // Students see "Attended" or "Missed" on their calendar, so settle the roster before finishing.
+        const roster = await client.getSessionAttendanceRoster(session.id);
+        const unmarked = roster.eligibleStudents.filter((r) => !r.attendance);
+        if (unmarked.length > 0) {
+          const ok = window.confirm(
+            `${unmarked.length} student${unmarked.length === 1 ? ' is' : 's are'} not marked yet:\n` +
+              unmarked.slice(0, 8).map((r) => `• ${r.studentName}`).join('\n') +
+              (unmarked.length > 8 ? `\n…and ${unmarked.length - 8} more` : '') +
+              '\n\nOK = mark them Absent (they will see "Missed") and complete the class.\nCancel = go back and mark who attended first.'
+          );
+          if (!ok) {
+            setMessage('Mark who attended below (Present / Absent), then click Complete Class.');
+            document.getElementById('attendance-roster')?.scrollIntoView({ behavior: 'smooth' });
+            return;
+          }
+          await client.bulkMarkSessionAttendance(session.id, {
+            records: unmarked.map((r) => ({ studentId: r.studentId, status: 'ABSENT' as const, notes: 'Not marked when the class was completed' })),
+          });
+          markedAbsent = unmarked.length;
+        }
+      }
       const updated = await client.updateSession(session.id, { status: nextStatus });
       setSession(updated);
+      setRosterKey((k) => k + 1);
       setMessage(
-        nextStatus === 'IN_PROGRESS' ? 'Class started.' : 'Class marked completed.'
+        nextStatus === 'IN_PROGRESS'
+          ? 'Class started.'
+          : `Class marked completed.${markedAbsent ? ` ${markedAbsent} unmarked student${markedAbsent === 1 ? '' : 's'} marked Absent.` : ''} Students now see Attended / Missed on their calendar.`
       );
     } catch (err: any) {
       setError(err?.message || 'Failed to update class status.');
@@ -225,9 +252,10 @@ export default function SessionAttendancePage({
         </div>
       )}
 
-      <Card>
+      <Card id="attendance-roster" className="scroll-mt-24">
         <CardContent className="p-5">
           <SessionAttendancePanel
+            key={rosterKey}
             sessionId={sessionId}
             timezone={timezone}
             canMark={canMark}

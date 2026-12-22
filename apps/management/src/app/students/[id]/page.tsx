@@ -1,5 +1,6 @@
 'use client';
 
+import { YttcEnrollCard } from '../../../components/yttc-enroll-card';
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -334,6 +335,8 @@ export default function StudentDetailPage() {
           </div>
         )}
       </div>
+
+      <YttcEnrollCard studentId={studentId} />
 
       {/* Attendance Streak & Attempted vs Missed Tracking Summary */}
       {trackingData && (

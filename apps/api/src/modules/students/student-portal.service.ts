@@ -670,7 +670,10 @@ export class StudentPortalService {
           where: {
             tenantId,
             batchId: { in: activeBatchIds },
-            endTimestamp: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+            // The last month of past classes (to show attended / missed) and the next ~70 days.
+            endTimestamp: { gte: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1000) },
+            // Enough to cover the rest of this month and all of next month on the student's calendar.
+            startTimestamp: { lte: new Date(now.getTime() + 70 * 24 * 60 * 60 * 1000) },
           },
           include: {
             batch: { select: { name: true } },
@@ -682,11 +685,25 @@ export class StudentPortalService {
             conductorV2Session: { select: { status: true, sequenceVersionId: true } },
           },
           orderBy: { startTimestamp: 'asc' },
-          take: 60,
+          take: 400,
         })
       : [];
 
-    const upcomingSessions = candidateSessions
+    // The student's own attendance for each class: attended, missed, excused, or not marked yet.
+    const attendanceBySession = new Map(attendanceRows.map((row) => [row.sessionInstanceId, row.status]));
+    const attendanceFor = (s: { id: string; status: string; deliveryMode: string; endTimestamp: Date }) => {
+      const marked = attendanceBySession.get(s.id);
+      if (marked === 'PRESENT' || marked === 'LATE') return 'ATTENDED' as const;
+      if (marked === 'ABSENT') return 'MISSED' as const;
+      if (marked === 'EXCUSED') return 'EXCUSED' as const;
+      if (s.status === 'CANCELLED') return null;
+      const over = s.status === 'COMPLETED' || s.endTimestamp <= now;
+      if (!over) return null;
+      // Online joins are recorded automatically, so no record means the student did not join.
+      return s.deliveryMode === 'OFFLINE' ? ('NOT_MARKED' as const) : ('MISSED' as const);
+    };
+
+    const allSessions = candidateSessions
       .filter((s) => {
         if (!s.batchId) return false;
         const sessionDay = s.sessionDate.toISOString().slice(0, 10);
@@ -729,8 +746,15 @@ export class StudentPortalService {
           canViewLivePresentation: Boolean(this.studentAccess(s).livePresentation && s.attachedSequenceVersion?.status === 'PUBLISHED' && !s.attachedSequenceVersion.sequence.deletedAt && s.conductorV2Session && ['RUNNING','PAUSED'].includes(s.conductorV2Session.status) && s.conductorV2Session.sequenceVersionId === s.attachedSequenceVersion.id && !['CANCELLED','COMPLETED'].includes(s.status)),
           joinWindowState,
           studentAccess: this.studentAccess(s),
+          attendanceStatus: attendanceFor(s),
         };
       });
+    const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const nowIso = now.toISOString();
+    const upcomingSessions = allSessions.filter((s) => s.endTimestamp >= dayAgo);
+    const pastSessions = allSessions
+      .filter((s) => s.status !== 'CANCELLED' && (s.status === 'COMPLETED' || s.endTimestamp < nowIso))
+      .reverse();
 
     const nextClass =
       upcomingSessions.find(
@@ -812,6 +836,7 @@ export class StudentPortalService {
         })),
       })),
       upcomingSessions,
+      pastSessions,
       nextClass,
       attendanceHistory,
       attendanceSummary,

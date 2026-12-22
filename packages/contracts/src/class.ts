@@ -612,6 +612,79 @@ export const TransitionBatchEnrollmentSchema = z.object({
 
 export type TransitionBatchEnrollmentRequest = z.input<typeof TransitionBatchEnrollmentSchema>;
 
+// ---------------------------------------------------------------------------
+// Batch fees: regular (monthly) classes and fixed-duration batches.
+// An enrollment's endDate is "paid until". Recording a fee payment extends it
+// by the plan's duration and creates a PaymentTransaction (shows in Finance).
+// ---------------------------------------------------------------------------
+
+export const EnrollmentFeeStatusEnum = z.enum(['PAID', 'DUE_SOON', 'OVERDUE', 'NOT_SET', 'COMPLETE']);
+export type EnrollmentFeeStatus = z.infer<typeof EnrollmentFeeStatusEnum>;
+
+export const RecordEnrollmentPaymentSchema = z.object({
+  /** Plan being paid for. Defaults to the enrollment's current plan. */
+  pricingPackageId: z.string().uuid().optional().nullable(),
+  /** Defaults to the plan's price. */
+  amount: z.number().positive().max(10_000_000).optional(),
+  paymentMode: z.enum(['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'ONLINE']),
+  utrReference: z.string().trim().max(120).optional().nullable(),
+  /** First day this payment covers (YYYY-MM-DD). Defaults to the day after "paid until". */
+  periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  notes: z.string().trim().max(500).optional().nullable(),
+  idempotencyKey: z.string().min(8).max(100),
+});
+export type RecordEnrollmentPaymentRequest = z.input<typeof RecordEnrollmentPaymentSchema>;
+
+export interface EnrollmentFeeRow {
+  enrollmentId: string;
+  enrollmentStatus: string;
+  studentId: string;
+  studentName: string;
+  studentPhone: string;
+  batchId: string;
+  batchName: string;
+  branchName: string;
+  /** True when the batch runs for a fixed period (has an end date). */
+  fixedDuration: boolean;
+  batchEndDate: string | null;
+  pricingPackageId: string | null;
+  packageName: string | null;
+  packagePrice: number | null;
+  packageDurationDays: number | null;
+  currency: string;
+  /** Last day covered by payments (YYYY-MM-DD), or null when nothing is recorded. */
+  paidUntil: string | null;
+  /** Days from today to paidUntil; negative when overdue. */
+  daysLeft: number | null;
+  feeStatus: EnrollmentFeeStatus;
+  lastPayment: { amount: number; paidAt: string; paymentMode: string; receiptNumber: string | null } | null;
+  totalPaid: number;
+}
+
+export interface EnrollmentPaymentRow {
+  id: string;
+  receiptNumber: string | null;
+  amount: number;
+  currency: string;
+  paymentMode: string;
+  utrReference: string | null;
+  paidAt: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  notes: string | null;
+}
+
+export interface BatchFeesSummary {
+  today: string;
+  dueSoonDays: number;
+  counts: Record<EnrollmentFeeStatus, number>;
+  overdueAmount: number;
+  dueSoonAmount: number;
+  collectedThisMonth: number;
+  currency: string;
+  rows: EnrollmentFeeRow[];
+}
+
 export const BatchEnrollmentListQuerySchema = z.object({
   status: BatchEnrollmentStatusEnum.optional(),
   search: z.string().trim().max(120).optional(),

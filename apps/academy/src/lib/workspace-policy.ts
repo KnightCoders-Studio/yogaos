@@ -3,12 +3,14 @@ const staffPaths=['/instructor','/teaching','/live','/asana-library','/bookings'
 const isUnder=(path:string,base:string)=>path===base||path.startsWith(base+'/');
 export function workspaceRedirect(role:Journey|null,path:string,hasAccount:boolean,hasLearning:boolean,next?:string|null):string|null{
  if(staffPaths.some(p=>isUnder(path,p)))return role?`/${role}`:'/';
- if(!role)return null;
+ // Dashboards are for students the studio has enrolled: signed-out visitors go to the login page.
+ if(!role)return ['/student','/training','/careers','/applications','/chats'].some(p=>isUnder(path,p))?'/login':null;
  const home=`/${role}`;
- // After sign-in or registration from an application link, return to that application instead of the dashboard.
- const application=(path==='/login'||path==='/register')?safeApplication(next??null):null;
+ // After sign-in from an application link, return to that application instead of the dashboard.
+ const application=path==='/login'?safeApplication(next??null):null;
  if(application)return workspaceRedirect(role,application,hasAccount,hasLearning)??application;
- if(['/','/student','/training','/careers','/register'].includes(path)&&path!==home)return home;
+ // The public website (/) stays open to signed-in students; only the other dashboards redirect home.
+ if(['/student','/training','/careers'].includes(path)&&path!==home)return home;
  if(role==='careers'&&(isUnder(path,'/join')||/^\/site\/[^/]+\/apply\/course(?:\/|$)/.test(path)))return home;
  if(role!=='careers'&&/^\/site\/[^/]+\/apply\/teacher(?:\/|$)/.test(path))return home;
  return null;

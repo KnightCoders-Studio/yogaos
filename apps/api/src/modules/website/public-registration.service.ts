@@ -26,6 +26,14 @@ import type {
   SandboxPaymentActionRequest,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import { localDay, nextPeriod, storedDay } from '../classes/batch-fees.service.js';
+
+type PaymentChoice = 'ONLINE' | 'OFFLINE' | 'FREE';
+/** A registration's payment row says whether the student chose to pay at the studio. */
+function paymentChoiceOf(paymentRequired: boolean, gatewayResponse: unknown): PaymentChoice {
+  if (!paymentRequired) return 'FREE';
+  return (gatewayResponse as Record<string, unknown> | null)?.offline ? 'OFFLINE' : 'ONLINE';
+}
 
 const EPHEMERAL_DEV_SANDBOX_SECRET = crypto.randomBytes(32).toString('hex');
 
@@ -109,7 +117,7 @@ export class PublicRegistrationService {
       reg.paymentTransactionId
         ? prisma.paymentTransaction.findUnique({
             where: { id: reg.paymentTransactionId },
-            select: { status: true, gatewayOrderId: true, receiptNumber: true },
+            select: { status: true, gatewayOrderId: true, receiptNumber: true, gatewayResponse: true },
           })
         : Promise.resolve(null),
     ]);
@@ -134,6 +142,7 @@ export class PublicRegistrationService {
       packageName: pkg?.name ?? null,
       branchName: branch?.name ?? 'Studio',
       paymentMode,
+      paymentChoice: paymentChoiceOf(reg.paymentRequired, payment?.gatewayResponse ?? null),
       gatewayOrderId: payment?.gatewayOrderId ?? null,
       paymentStatus: payment?.status ?? null,
       receiptNumber: payment?.receiptNumber ?? null,
@@ -195,9 +204,12 @@ export class PublicRegistrationService {
       : 0;
     const currency = selectedPkg?.currency || org.currency || 'INR';
     const paymentRequired = amount > 0;
-    const requiresApproval = Boolean(batch.requiresApproval);
+    const choice: PaymentChoice = !paymentRequired ? 'FREE' : dto.paymentChoice === 'OFFLINE' ? 'OFFLINE' : 'ONLINE';
+    // Website registrations always wait in "Pending" until the owner confirms them
+    // (and, for pay-at-studio, confirms the payment was received).
+    const requiresApproval = true;
 
-    if (paymentRequired && !isSandboxPaymentEnabled()) {
+    if (choice === 'ONLINE' && !isSandboxPaymentEnabled()) {
       throw new BadRequestException(
         'Online payments are not configured for this studio right now. Please contact the studio team.'
       );
@@ -275,7 +287,32 @@ export class PublicRegistrationService {
       let status: PublicRegistrationStatus = PublicRegistrationStatus.PENDING_PAYMENT;
       let enrolledAt: Date | null = null;
 
-      if (paymentRequired) {
+      if (choice === 'OFFLINE') {
+        // Pay at the studio: the payment stays PENDING until the owner confirms they received it.
+        const payment = await tx.paymentTransaction.create({
+          data: {
+            tenantId: org.id,
+            branchId: batch.branchId,
+            studentId,
+            amount,
+            currency,
+            paymentMode: PaymentMode.CASH,
+            status: PaymentStatus.PENDING,
+            idempotencyKey: `pubreg:${dto.idempotencyKey}`,
+            reconciliationStatus: ReconciliationStatus.UNMATCHED,
+            gatewayResponse: {
+              offline: true,
+              registrationReference,
+              batchId: batch.id,
+              pricingPackageId: selectedPkg?.id ?? null,
+            },
+            notes: `Pay at studio · registration ${registrationReference} for ${batch.name}`,
+          },
+          select: { id: true },
+        });
+        paymentTransactionId = payment.id;
+        status = PublicRegistrationStatus.PENDING_APPROVAL;
+      } else if (paymentRequired) {
         const payment = await tx.paymentTransaction.create({
           data: {
             tenantId: org.id,
@@ -365,9 +402,11 @@ export class PublicRegistrationService {
     const message =
       result.registrationStatus === PublicRegistrationStatus.APPROVED_ENROLLED
         ? 'You are enrolled! Your spot in this batch is confirmed.'
+        : choice === 'OFFLINE'
+        ? 'Registration received! Pay at the studio; your seat is confirmed once the studio records your payment.'
         : result.registrationStatus === PublicRegistrationStatus.PENDING_APPROVAL
-        ? 'Registration received! Awaiting studio Owner approval.'
-        : 'Registration created. Complete sandbox payment below to confirm your seat.';
+        ? 'Registration received! The studio will confirm it shortly.'
+        : 'Registration created. Complete the online payment below to send it to the studio for confirmation.';
 
     return this.buildPublicResponse(result, message);
   }
@@ -753,6 +792,7 @@ export class PublicRegistrationService {
         registrationStatus: r.registrationStatus as OwnerRegistrationSummary['registrationStatus'],
         paymentRequired: r.paymentRequired,
         requiresApproval: r.requiresApproval,
+        paymentChoice: paymentChoiceOf(r.paymentRequired, p?.gatewayResponse ?? null),
         expectedAmount: Number(r.expectedAmount),
         currency: r.currency,
         notes: r.notes,
@@ -800,7 +840,8 @@ export class PublicRegistrationService {
     registrationId: string,
     actorUserId: string,
     decision: 'APPROVE' | 'REJECT',
-    reviewNote?: string
+    reviewNote?: string,
+    offlinePayment?: { paymentMode?: 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER'; utrReference?: string }
   ) {
     const reg = await prisma.publicBatchRegistration.findFirst({
       where: { id: registrationId, tenantId },
@@ -813,8 +854,18 @@ export class PublicRegistrationService {
       );
     }
 
+    const org = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true } });
+    const today = localDay(new Date(), org?.timezone || 'Asia/Kolkata');
+
     const updated = await prisma.$transaction(async (tx) => {
       if (decision === 'REJECT') {
+        // A pay-at-studio payment that never happened is closed; a paid online one stays for refund.
+        if (reg.paymentTransactionId) {
+          await tx.paymentTransaction.updateMany({
+            where: { id: reg.paymentTransactionId, status: PaymentStatus.PENDING },
+            data: { status: PaymentStatus.FAILED, notes: `Registration ${reg.registrationReference} rejected by studio` },
+          });
+        }
         return tx.publicBatchRegistration.update({
           where: { id: reg.id },
           data: {
@@ -831,8 +882,26 @@ export class PublicRegistrationService {
         const pay = reg.paymentTransactionId
           ? await tx.paymentTransaction.findUnique({ where: { id: reg.paymentTransactionId } })
           : null;
-        if (!pay || pay.status !== PaymentStatus.COMPLETED) {
-          throw new BadRequestException('Cannot approve a paid registration before payment is verified.');
+        if (!pay) throw new BadRequestException('Payment record not found for this registration.');
+        if (pay.status === PaymentStatus.PENDING && paymentChoiceOf(true, pay.gatewayResponse) === 'OFFLINE') {
+          // Owner confirms the student paid at the studio.
+          if (!offlinePayment?.paymentMode) {
+            throw new BadRequestException('Choose how the student paid (cash, UPI, card or bank transfer) to confirm.');
+          }
+          await tx.paymentTransaction.update({
+            where: { id: pay.id },
+            data: {
+              status: PaymentStatus.COMPLETED,
+              paymentMode: offlinePayment.paymentMode as PaymentMode,
+              utrReference: offlinePayment.utrReference?.trim() || null,
+              receiptNumber: pay.receiptNumber ?? generateReference('RCPT'),
+              paidAt: new Date(),
+              recordedByUserId: actorUserId,
+              reconciliationStatus: ReconciliationStatus.MANUALLY_RECONCILED,
+            },
+          });
+        } else if (pay.status !== PaymentStatus.COMPLETED) {
+          throw new BadRequestException('The online payment for this registration is not complete yet.');
         }
       }
 
@@ -867,12 +936,34 @@ export class PublicRegistrationService {
             studentId: reg.studentId,
             pricingPackageId: reg.pricingPackageId,
             status: BatchEnrollmentStatus.ACTIVE,
-            startDate: new Date(),
+            startDate: new Date(`${today}T00:00:00.000Z`),
             createdByUserId: actorUserId,
             notes: `Approved by Owner (${reg.registrationReference})`,
           },
           select: { id: true },
         }));
+
+      // Count the payment as the student's first fee period, so the batch's Fees tab shows it as paid.
+      if (reg.paymentTransactionId) {
+        const [pkg, batchInfo] = await Promise.all([
+          reg.pricingPackageId
+            ? tx.batchPricingPackage.findUnique({ where: { id: reg.pricingPackageId }, select: { durationDays: true } })
+            : Promise.resolve(null),
+          tx.classBatch.findUnique({ where: { id: reg.batchId }, select: { endDate: true } }),
+        ]);
+        const period = pkg
+          ? nextPeriod({ paidUntil: null, enrollmentStart: today, today, durationDays: pkg.durationDays, batchEndDate: storedDay(batchInfo?.endDate) })
+          : null;
+        await tx.paymentTransaction.updateMany({
+          where: { id: reg.paymentTransactionId, status: PaymentStatus.COMPLETED },
+          data: {
+            batchEnrollmentId: enrollment.id,
+            ...(period
+              ? { periodStart: new Date(`${period.periodStart}T00:00:00Z`), periodEnd: new Date(`${period.periodEnd}T00:00:00Z`) }
+              : {}),
+          },
+        });
+      }
 
       return tx.publicBatchRegistration.update({
         where: { id: reg.id },

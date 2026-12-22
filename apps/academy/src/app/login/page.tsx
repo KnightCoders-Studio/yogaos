@@ -294,7 +294,7 @@ function AcademyUnifiedLoginContent() {
               ? 'Your credentials match multiple authorized workspaces. Pick one to continue.'
               : loginMode === 'mobile'
               ? 'Sign in with your registered mobile number and PIN or OTP.'
-              : 'Enter your email or registered mobile number and password. Students can use the 8-digit password provided by their studio.'}
+              : 'For students of our studio. Use the email or mobile number and password your studio gave you when you joined.'}
           </CardDescription>
         </CardHeader>
 
@@ -418,8 +418,8 @@ function AcademyUnifiedLoginContent() {
                 <Link href="/forgot-password" className="hover:underline">
                   Forgot password?
                 </Link>
-                <Link href="/register" className="hover:underline">
-                  Create account
+                <Link href="/#enquire" className="hover:underline">
+                  New here? Send an enquiry
                 </Link>
               </div>
 

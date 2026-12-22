@@ -86,7 +86,7 @@ export default function ClassPassPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 py-6">
-      <Link href="/student" className="text-sm font-semibold text-emerald-700 hover:underline">Back to student dashboard</Link>
+      <Link href="/" className="text-sm font-semibold text-emerald-700 hover:underline">Back to home</Link>
       <Card className="overflow-hidden">
         <CardContent className="space-y-4 p-5 sm:p-7">
           <div className="flex flex-wrap items-center gap-2">
@@ -107,7 +107,7 @@ export default function ClassPassPage() {
               {!access && (info.onlineClassOpen ? studentToken ? (
                 <Button onClick={() => void join()} disabled={busy}>{busy ? 'Opening classroom…' : 'Join online class'}</Button>
               ) : (
-                <p className="text-sm"><Link href="/student" className="font-semibold text-emerald-700 underline">Sign in to your student dashboard</Link> to join this class.</p>
+                <p className="text-sm">To join this online class, please contact the studio. They will share the class access with you.</p>
               ) : (
                 <p role="status" className="text-sm text-stone-600 dark:text-stone-300">
                   {ended ? 'The classroom has closed.' : `The classroom opens on the scheduled day at ${time(session.startTimestamp)}.`}

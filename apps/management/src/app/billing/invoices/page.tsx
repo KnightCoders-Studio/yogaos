@@ -5,6 +5,7 @@ import { staffAccess } from '../../../lib/staff-access';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
+import { JoinRequestsCard } from '../../../components/join-requests-card';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
@@ -26,7 +27,7 @@ function InvoiceList() {
   const [studentSearch, setStudentSearch] = useState('');
   const [studentError, setStudentError] = useState('');
   const limit = 25;
-  const { activeTenantId, memberships, token } = useAuth();
+  const { activeTenantId, memberships, token, activeRole } = useAuth();
   const [invoices, setInvoices] = useState<TaxInvoiceDetails[]>([]);
   const [students, setStudents] = useState<StudentSummary[]>([]);
   const [statusFilter, setStatusFilter] = useState<InvoiceStatus | 'ALL' | 'DUE'>(due ? 'DUE' : 'ALL');
@@ -181,6 +182,9 @@ function InvoiceList() {
           )}
         </div>
       </div>
+
+      {/* Class join requests (website) waiting for the owner to confirm payment */}
+      {activeRole === 'OWNER' && <div className="mb-6"><JoinRequestsCard /></div>}
 
       {/* Notifications */}
       {error && (

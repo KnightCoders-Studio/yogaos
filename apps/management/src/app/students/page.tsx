@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { StudentSummary, BranchDetails } from '@yogaos/contracts';
 import { StudentLoginAccessModal } from '../../components/student-login-access-modal';
+import { instituteRequest } from '../../lib/institute-api';
 
 type StudentViewMode = 'list' | 'grid' | 'horizontal';
 
@@ -74,6 +75,21 @@ export default function StudentsListPage() {
   const [injurySummary, setInjurySummary] = useState('');
   const [healthNotes, setHealthNotes] = useState('');
   const [pregnancyAlert, setPregnancyAlert] = useState(false);
+  // Regular class student, or YTTC (teacher training) trainee.
+  const [studentType, setStudentType] = useState<'REGULAR' | 'YTTC'>('REGULAR');
+  const [yttcCourses, setYttcCourses] = useState<{ id: string; name: string; feeMinor: number }[]>([]);
+  const [yttcCourseId, setYttcCourseId] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showRegisterModal || !token || !activeTenantId || !['OWNER', 'MANAGER'].includes(activeRole || '')) return;
+    instituteRequest<{ id: string; name: string; kind: string; status: string; feeMinor: number }[]>('/institute/courses?page=1', token, activeTenantId)
+      .then((rows) => {
+        const open = rows.filter((c) => c.kind === 'YTTC' && c.status === 'OPEN');
+        setYttcCourses(open);
+        setYttcCourseId((cur) => cur || open[0]?.id || '');
+      })
+      .catch(() => setYttcCourses([]));
+  }, [showRegisterModal, token, activeTenantId, activeRole]);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -138,7 +154,9 @@ export default function StudentsListPage() {
     e.preventDefault();
     try {
       setError(null);
-      await client.createStudent({
+      setNotice(null);
+      if (studentType === 'YTTC' && !yttcCourseId) { setError('Choose a YTTC course.'); return; }
+      const created = await client.createStudent({
         homeBranchId,
         fullName,
         mobilePhone,
@@ -165,6 +183,15 @@ export default function StudentsListPage() {
           : undefined,
       });
 
+      if (studentType === 'YTTC') {
+        try {
+          const r = await instituteRequest<{ invoiceId: string | null; feeMinor: number }>(`/institute/academics/courses/${yttcCourseId}/trainees`, token, activeTenantId, 'POST', { studentId: created.id });
+          setNotice(`${fullName} added as a YTTC trainee.${r.invoiceId ? ' The course fee invoice is created — collect it in Billing.' : ''} Set a login PIN so they can open the YTTC dashboard.`);
+        } catch (enrollErr: any) {
+          setError(`Student created, but YTTC enrollment failed: ${enrollErr.message}. Open the student and use the YTTC card.`);
+        }
+      }
+      setStudentType('REGULAR');
       setShowRegisterModal(false);
       // Reset form
       setFullName('');
@@ -198,6 +225,9 @@ export default function StudentsListPage() {
         </Button>
       </div>
 
+      {notice && (
+        <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>
+      )}
       {error && (
         <div className="mb-6 rounded-md bg-rose-50 p-4 text-sm text-rose-800 border border-rose-200">
           {error}
@@ -1012,6 +1042,31 @@ export default function StudentsListPage() {
           <div className="w-full max-w-xl rounded-lg bg-white p-6 shadow-xl my-8">
             <h2 className="text-lg font-bold text-stone-900 mb-4">Register New Student</h2>
             <form onSubmit={handleRegisterStudent} className="space-y-4">
+              {['OWNER', 'MANAGER'].includes(activeRole || '') && (
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Student type</label>
+                  <div className="mt-1 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Student type">
+                    {([['REGULAR', 'Student'], ['YTTC', 'YTTC trainee']] as const).map(([v, label]) => (
+                      <button key={v} type="button" role="radio" aria-checked={studentType === v} onClick={() => setStudentType(v)}
+                        className={`rounded-lg border px-3 py-2 text-sm font-semibold ${studentType === v ? 'border-violet-600 bg-violet-50 text-violet-800' : 'border-stone-300 text-stone-600'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {studentType === 'YTTC' && (
+                    yttcCourses.length ? (
+                      <div className="mt-2">
+                        <select value={yttcCourseId} onChange={(e) => setYttcCourseId(e.target.value)} className="block w-full rounded border border-stone-300 px-3 py-1.5 text-sm" aria-label="YTTC course">
+                          {yttcCourses.map((c) => <option key={c.id} value={c.id}>{c.name}{c.feeMinor ? ` · ₹${(c.feeMinor / 100).toLocaleString('en-IN')}` : ' · Free'}</option>)}
+                        </select>
+                        <p className="mt-1 text-[11px] text-stone-500">They see only this YTTC course (no regular batches) when they sign in. The fee invoice is created as due.</p>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-amber-700">No YTTC course is open for admissions. Create one in Institute Management first.</p>
+                    )
+                  )}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-stone-700">Home Branch Location</label>
                 <select

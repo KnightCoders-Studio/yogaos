@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -25,6 +26,20 @@ import { SessionAttendanceService } from './session-attendance.service.js';
 @UseGuards(AuthGuard, RolesGuard, BranchScopeGuard)
 export class SessionAttendanceController {
   constructor(private readonly attendanceService: SessionAttendanceService) {}
+
+  /** Today's and recent classes to take attendance for (a teacher's own batches; all for owners/managers). */
+  @Get('attendance/my-classes')
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST')
+  async myAttendanceClasses(@CurrentUser() user: AuthenticatedUser, @Query('days') days?: string) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    return {
+      success: true,
+      data: await this.attendanceService.myAttendanceClasses(user.activeTenantId, extractUserBranchScope(user), Number(days) || 7),
+      timestamp: new Date().toISOString(),
+    };
+  }
 
   @Get('sessions/:id/roster')
   @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST', 'RECEPTIONIST')

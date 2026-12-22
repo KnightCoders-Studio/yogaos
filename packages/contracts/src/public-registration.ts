@@ -16,6 +16,8 @@ export const CreatePublicRegistrationSchema = z.object({
   email: z.string().trim().email('Please enter a valid email').max(160).optional().or(z.literal('')),
   pricingPackageId: z.string().uuid().optional().or(z.literal('')),
   notes: z.string().trim().max(1000).optional().or(z.literal('')),
+  /** ONLINE: pay now through the checkout. OFFLINE: pay at the studio (cash/UPI). Default ONLINE. */
+  paymentChoice: z.enum(['ONLINE', 'OFFLINE']).optional(),
   idempotencyKey: z.string().trim().min(8).max(120),
 });
 export type CreatePublicRegistrationRequest = z.infer<typeof CreatePublicRegistrationSchema>;
@@ -32,6 +34,9 @@ export type SandboxPaymentActionRequest = z.infer<typeof SandboxPaymentActionSch
 export const OwnerReviewRegistrationSchema = z.object({
   decision: z.enum(['APPROVE', 'REJECT']),
   reviewNote: z.string().trim().max(600).optional().or(z.literal('')),
+  /** For a pay-at-studio registration: how the student paid. Required to approve one. */
+  paymentMode: z.enum(['CASH', 'UPI', 'CARD', 'BANK_TRANSFER']).optional(),
+  utrReference: z.string().trim().max(120).optional().or(z.literal('')),
 });
 export type OwnerReviewRegistrationRequest = z.infer<typeof OwnerReviewRegistrationSchema>;
 
@@ -53,6 +58,8 @@ export interface PublicRegistrationResponse {
   packageName: string | null;
   branchName: string;
   paymentMode: 'FREE' | 'SANDBOX' | 'GATEWAY_UNCONFIGURED';
+  /** How the student chose to pay. */
+  paymentChoice: 'ONLINE' | 'OFFLINE' | 'FREE';
   gatewayOrderId: string | null;
   paymentStatus: string | null;
   receiptNumber: string | null;
@@ -83,6 +90,8 @@ export interface OwnerRegistrationSummary {
   registrationStatus: PublicBatchRegistrationStatus;
   paymentRequired: boolean;
   requiresApproval: boolean;
+  /** How the student chose to pay. */
+  paymentChoice: 'ONLINE' | 'OFFLINE' | 'FREE';
   expectedAmount: number;
   currency: string;
   notes: string | null;

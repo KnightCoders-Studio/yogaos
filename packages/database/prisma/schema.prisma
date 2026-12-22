@@ -102,52 +102,52 @@ enum SessionStatus {
 }
 
 model User {
-  academyJourney String?
-  academyStudents Student[] @relation("AcademyStudentAccount")
-  canCreateStudio Boolean @default(false)
-  courseApplications CourseApplication[]
+  academyJourney      String?
+  academyStudents     Student[]            @relation("AcademyStudentAccount")
+  canCreateStudio     Boolean              @default(false)
+  courseApplications  CourseApplication[]
   teacherApplications TeacherApplication[]
-  id              String    @id @default(uuid())
-  email           String    @unique
-  phone           String?
-  fullName        String
-  isEmailVerified Boolean   @default(false)
-  isPhoneVerified Boolean   @default(false)
-  isSuperAdmin    Boolean   @default(false)
-  avatarUrl       String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  deletedAt       DateTime?
+  id                  String               @id @default(uuid())
+  email               String               @unique
+  phone               String?
+  fullName            String
+  isEmailVerified     Boolean              @default(false)
+  isPhoneVerified     Boolean              @default(false)
+  isSuperAdmin        Boolean              @default(false)
+  avatarUrl           String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  deletedAt           DateTime?
 
-  credentials              UserCredential[]
-  sessions                 Session[]
-  assistantActions         AssistantAction[]
-  resetTokens              PasswordResetToken[]
-  emailLoginChallenges     EmailLoginChallenge[]
-  memberships              OrganizationMember[]
-  sentInvitations          Invitation[]              @relation("InvitedByUser")
-  auditLogs                AuditLog[]
-  healthDisclaimersUpdated StudentHealthDisclaimer[]
-  studentActivities        StudentActivity[]
-  instructorBatches        ClassBatch[]              @relation("InstructorBatches")
-  weeklySlotInstructors    BatchWeeklySlot[]         @relation("WeeklySlotInstructor")
-  instructorSessions       ClassSessionInstance[]    @relation("InstructorSessions")
-  instructorProfiles       InstructorProfile[]
-  attendanceMarked         AttendanceRecord[]        @relation("AttendanceMarkedByUser")
-  batchEnrollmentsCreated  BatchEnrollment[]         @relation("BatchEnrollmentCreatedByUser")
-  sessionAttendanceMarked  SessionAttendance[]       @relation("SessionAttendanceRecordedByUser")
-  creditLedgerActions      MembershipCreditLedger[]  @relation("CreditActionByUser")
-  paymentsRecorded         PaymentTransaction[]      @relation("PaymentsRecordedByUser")
-  refundsProcessed         RefundRecord[]            @relation("RefundsProcessedByUser")
-  creditNotesIssued        CreditNote[]              @relation("CreditNotesIssuedByUser")
-  uploadedMedia            MediaAsset[]              @relation("MediaUploadedByUser")
-  createdAsanas            Asana[]                   @relation("AsanasCreatedByUser")
-  createdSequences         Sequence[]                @relation("SequencesCreatedByUser")
-  createdElementTemplates  ElementTemplate[]         @relation("ElementTemplatesCreatedByUser")
-  createdPracticeActivities PracticeActivity[]
-  conductorV2Sessions ConductorV2Session[] @relation("ConductorV2Instructor")
-  conductorSessionsConducted ConductorSession[]      @relation("ConductorSessionsConducted")
-  teacherPayouts           TeacherPayout[]           @relation("InstructorPayouts")
+  credentials                UserCredential[]
+  sessions                   Session[]
+  assistantActions           AssistantAction[]
+  resetTokens                PasswordResetToken[]
+  emailLoginChallenges       EmailLoginChallenge[]
+  memberships                OrganizationMember[]
+  sentInvitations            Invitation[]              @relation("InvitedByUser")
+  auditLogs                  AuditLog[]
+  healthDisclaimersUpdated   StudentHealthDisclaimer[]
+  studentActivities          StudentActivity[]
+  instructorBatches          ClassBatch[]              @relation("InstructorBatches")
+  weeklySlotInstructors      BatchWeeklySlot[]         @relation("WeeklySlotInstructor")
+  instructorSessions         ClassSessionInstance[]    @relation("InstructorSessions")
+  instructorProfiles         InstructorProfile[]
+  attendanceMarked           AttendanceRecord[]        @relation("AttendanceMarkedByUser")
+  batchEnrollmentsCreated    BatchEnrollment[]         @relation("BatchEnrollmentCreatedByUser")
+  sessionAttendanceMarked    SessionAttendance[]       @relation("SessionAttendanceRecordedByUser")
+  creditLedgerActions        MembershipCreditLedger[]  @relation("CreditActionByUser")
+  paymentsRecorded           PaymentTransaction[]      @relation("PaymentsRecordedByUser")
+  refundsProcessed           RefundRecord[]            @relation("RefundsProcessedByUser")
+  creditNotesIssued          CreditNote[]              @relation("CreditNotesIssuedByUser")
+  uploadedMedia              MediaAsset[]              @relation("MediaUploadedByUser")
+  createdAsanas              Asana[]                   @relation("AsanasCreatedByUser")
+  createdSequences           Sequence[]                @relation("SequencesCreatedByUser")
+  createdElementTemplates    ElementTemplate[]         @relation("ElementTemplatesCreatedByUser")
+  createdPracticeActivities  PracticeActivity[]
+  conductorV2Sessions        ConductorV2Session[]      @relation("ConductorV2Instructor")
+  conductorSessionsConducted ConductorSession[]        @relation("ConductorSessionsConducted")
+  teacherPayouts             TeacherPayout[]           @relation("InstructorPayouts")
 
   @@index([email])
   @@index([phone])
@@ -197,17 +197,17 @@ model EmailLoginChallenge {
 
 model Session {
   studentPortalSessions StudentPortalSession[]
-  portal String @default("LEGACY")
-  id             String    @id @default(uuid())
-  userId         String
-  tokenHash      String    @unique
-  activeTenantId String?
-  userAgent      String?
-  ipAddress      String?
-  expiresAt      DateTime
-  revokedAt      DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  portal                String                 @default("LEGACY")
+  id                    String                 @id @default(uuid())
+  userId                String
+  tokenHash             String                 @unique
+  activeTenantId        String?
+  userAgent             String?
+  ipAddress             String?
+  expiresAt             DateTime
+  revokedAt             DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -217,92 +217,91 @@ model Session {
 }
 
 model Organization {
-  courseOfferings CourseOffering[]
+  courseOfferings  CourseOffering[]
   teacherVacancies TeacherVacancy[]
-  id              String    @id @default(uuid())
-  name            String
-  slug            String    @unique
-  legalEntityName String?
-  currency        String    @default("INR")
-  timezone        String    @default("Asia/Kolkata")
-  isGstRegistered Boolean   @default(false)
-  gstin           String?
-  panNumber       String?
-  billingAddress  Json?
-  settings        Json?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  deletedAt       DateTime?
+  id               String           @id @default(uuid())
+  name             String
+  slug             String           @unique
+  legalEntityName  String?
+  currency         String           @default("INR")
+  timezone         String           @default("Asia/Kolkata")
+  isGstRegistered  Boolean          @default(false)
+  gstin            String?
+  panNumber        String?
+  billingAddress   Json?
+  settings         Json?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  deletedAt        DateTime?
 
-  members                 OrganizationMember[]
-  tenantRoles             TenantRole[]
-  invitations             Invitation[]
-  auditLogs               AuditLog[]
-  assistantActions        AssistantAction[]
-  branches                Branch[]
-  rooms                   Room[]
-  students                Student[]
-  leads                   Lead[]
-  classTypes              ClassType[]
-  batches                 ClassBatch[]
-  batchPricingPackages    BatchPricingPackage[]
-  batchWeeklySlots        BatchWeeklySlot[]
-  batchEnrollments        BatchEnrollment[]
-  sessionAttendances      SessionAttendance[]
-  sessions                ClassSessionInstance[]
-  instructorProfiles      InstructorProfile[]
-  bookings                Booking[]
-  waitlistEntries         WaitlistEntry[]
-  attendanceRecords       AttendanceRecord[]
-  membershipPlans         MembershipPlan[]
-  studentMemberships      StudentMembership[]
-  membershipCreditLedgers MembershipCreditLedger[]
-  invoices                TaxInvoice[]
-  payments                PaymentTransaction[]
-  refunds                 RefundRecord[]
-  creditNotes             CreditNote[]
-  gatewayConfigs          PaymentGatewayConfig[]
-  billingReminders        BillingReminder[]
-  webhookEvents           WebhookEvent[]
-  asanas                  Asana[]
-  mediaAssets             MediaAsset[]
-  mediaFolders            MediaFolder[]
-  elementTemplates        ElementTemplate[]
-  practiceActivities      PracticeActivity[]
-  sequences               Sequence[]
-  studioFolders           StudioFolder[]
-  sequenceVersions        SequenceVersion[]
-  sequenceSteps           SequenceStep[]
-  conductorSessions       ConductorSession[]
-  conductorV2Sessions     ConductorV2Session[]
-  conductorV2Events       ConductorV2Event[]
-  conductorExecutionEvents ConductorExecutionEvent[]
-  studentPortalSessions   StudentPortalSession[]
-  studentActivationTokens StudentActivationToken[]
-  teacherPayouts          TeacherPayout[]
-  studioWebsite           StudioWebsite?
+  members                     OrganizationMember[]
+  tenantRoles                 TenantRole[]
+  invitations                 Invitation[]
+  auditLogs                   AuditLog[]
+  assistantActions            AssistantAction[]
+  branches                    Branch[]
+  rooms                       Room[]
+  students                    Student[]
+  leads                       Lead[]
+  classTypes                  ClassType[]
+  batches                     ClassBatch[]
+  batchPricingPackages        BatchPricingPackage[]
+  batchWeeklySlots            BatchWeeklySlot[]
+  batchEnrollments            BatchEnrollment[]
+  sessionAttendances          SessionAttendance[]
+  sessions                    ClassSessionInstance[]
+  instructorProfiles          InstructorProfile[]
+  bookings                    Booking[]
+  waitlistEntries             WaitlistEntry[]
+  attendanceRecords           AttendanceRecord[]
+  membershipPlans             MembershipPlan[]
+  studentMemberships          StudentMembership[]
+  membershipCreditLedgers     MembershipCreditLedger[]
+  invoices                    TaxInvoice[]
+  payments                    PaymentTransaction[]
+  refunds                     RefundRecord[]
+  creditNotes                 CreditNote[]
+  gatewayConfigs              PaymentGatewayConfig[]
+  billingReminders            BillingReminder[]
+  webhookEvents               WebhookEvent[]
+  asanas                      Asana[]
+  mediaAssets                 MediaAsset[]
+  mediaFolders                MediaFolder[]
+  elementTemplates            ElementTemplate[]
+  practiceActivities          PracticeActivity[]
+  sequences                   Sequence[]
+  studioFolders               StudioFolder[]
+  sequenceVersions            SequenceVersion[]
+  sequenceSteps               SequenceStep[]
+  conductorSessions           ConductorSession[]
+  conductorV2Sessions         ConductorV2Session[]
+  conductorV2Events           ConductorV2Event[]
+  conductorExecutionEvents    ConductorExecutionEvent[]
+  studentPortalSessions       StudentPortalSession[]
+  studentActivationTokens     StudentActivationToken[]
+  teacherPayouts              TeacherPayout[]
+  studioWebsite               StudioWebsite?
+  institute_categories        InstituteCourseCategory[]
+  institute_courses           InstituteCourse[]
+  institute_enrollments       InstituteEnrollment[]
+  institute_assignments       InstituteAssignment[]
+  institute_submissions       InstituteSubmission[]
+  institute_exams             InstituteExam[]
+  institute_results           InstituteResult[]
+  institute_practice          InstitutePractice[]
+  institute_certificates      InstituteCertificate[]
+  institute_programs          InstituteProgram[]
+  institute_programBookings   InstituteProgramBooking[]
+  institute_products          InstituteProduct[]
+  institute_productCategories InstituteProductCategory[]
+  institute_stock             InstituteStockMovement[]
+  institute_orders            InstituteStoreOrder[]
+  institute_expenses          InstituteExpense[]
+  institute_staffSalaries     InstituteStaffSalary[]
+  institute_feedback          InstituteFeedback[]
+  institute_pages             InstitutePage[]
 
   @@index([slug])
-  institute_categories InstituteCourseCategory[]
-  institute_courses InstituteCourse[]
-  institute_enrollments InstituteEnrollment[]
-  institute_assignments InstituteAssignment[]
-  institute_submissions InstituteSubmission[]
-  institute_exams InstituteExam[]
-  institute_results InstituteResult[]
-  institute_practice InstitutePractice[]
-  institute_certificates InstituteCertificate[]
-  institute_programs InstituteProgram[]
-  institute_programBookings InstituteProgramBooking[]
-  institute_products InstituteProduct[]
-  institute_productCategories InstituteProductCategory[]
-  institute_stock InstituteStockMovement[]
-  institute_orders InstituteStoreOrder[]
-  institute_expenses InstituteExpense[]
-  institute_staffSalaries InstituteStaffSalary[]
-  institute_feedback InstituteFeedback[]
-  institute_pages InstitutePage[]
-
 }
 
 model TenantRole {
@@ -326,18 +325,18 @@ model TenantRole {
 }
 
 model OrganizationMember {
-  id           String       @id @default(uuid())
-  tenantId     String
-  userId       String
+  id             String       @id @default(uuid())
+  tenantId       String
+  userId         String
   role           UserRole     @default(INSTRUCTOR)
   customRoleId   String?
   professionTags String[]     @default([])
   status         MemberStatus @default(ACTIVE)
-  allBranches  Boolean      @default(true)
+  allBranches    Boolean      @default(true)
   /// @deprecated Use allBranches + branchAccesses
-  branchScope  Json?
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  branchScope    Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   organization   Organization               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user           User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -419,30 +418,30 @@ model SystemHealthCheck {
 }
 
 model Branch {
-  teacherVacancies TeacherVacancy[]
-  id             String    @id @default(uuid())
-  tenantId       String
-  name           String
-  slug           String
-  streetAddress  String
-  city           String
-  state          String
-  stateCode      String // Indian 2-digit GST state code, e.g. '29'
-  postalCode     String
-  phone          String
-  email          String
+  teacherVacancies          TeacherVacancy[]
+  id                        String           @id @default(uuid())
+  tenantId                  String
+  name                      String
+  slug                      String
+  streetAddress             String
+  city                      String
+  state                     String
+  stateCode                 String // Indian 2-digit GST state code, e.g. '29'
+  postalCode                String
+  phone                     String
+  email                     String
   operatingHours            Json?
-  isActive                  Boolean   @default(true)
-  locationAttendanceEnabled Boolean   @default(false)
+  isActive                  Boolean          @default(true)
+  locationAttendanceEnabled Boolean          @default(false)
   latitude                  Float?
   longitude                 Float?
-  attendanceRadiusMeters    Int       @default(150)
-  maxAccuracyMeters         Int       @default(100)
-  createdAt                 DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  deletedAt      DateTime?
+  attendanceRadiusMeters    Int              @default(150)
+  maxAccuracyMeters         Int              @default(100)
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+  deletedAt                 DateTime?
 
-  organization       Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  organization       Organization               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   rooms              Room[]
   students           Student[]
   leads              Lead[]
@@ -483,11 +482,10 @@ model Room {
 }
 
 model Student {
-  academyUserId String?
-  academyUser User? @relation("AcademyStudentAccount", fields:[academyUserId], references:[id], onDelete:SetNull)
-  @@unique([tenantId, academyUserId])
-  courseApplications CourseApplication[]
-  id                       String        @id @default(uuid())
+  academyUserId            String?
+  academyUser              User?               @relation("AcademyStudentAccount", fields: [academyUserId], references: [id], onDelete: SetNull)
+  courseApplications       CourseApplication[]
+  id                       String              @id @default(uuid())
   tenantId                 String
   homeBranchId             String
   fullName                 String
@@ -498,13 +496,13 @@ model Student {
   emergencyContactName     String
   emergencyContactPhone    String
   emergencyContactRelation String
-  status                   StudentStatus @default(ACTIVE)
+  status                   StudentStatus       @default(ACTIVE)
   billingAddress           Json?
   billingStateCode         String?
-  hasHealthAlert           Boolean       @default(false)
+  hasHealthAlert           Boolean             @default(false)
   portalPinHash            String?
-  createdAt                DateTime      @default(now())
-  updatedAt                DateTime      @updatedAt
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
   deletedAt                DateTime?
 
   organization        Organization             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -526,18 +524,18 @@ model Student {
   portalSessions      StudentPortalSession[]
   activationTokens    StudentActivationToken[]
 
+  InstituteEnrollment_studentId_back     InstituteEnrollment[]     @relation("InstituteEnrollment_studentId")
+  InstituteProgramBooking_studentId_back InstituteProgramBooking[] @relation("InstituteProgramBooking_studentId")
+  InstituteStoreOrder_studentId_back     InstituteStoreOrder[]     @relation("InstituteStoreOrder_studentId")
+  InstituteFeedback_studentId_back       InstituteFeedback[]       @relation("InstituteFeedback_studentId")
+
+  @@unique([tenantId, academyUserId])
+  @@unique([tenantId, id])
   @@index([tenantId, mobilePhone])
   @@index([tenantId, email])
   @@index([tenantId, fullName])
   @@index([tenantId, status])
   @@index([tenantId, homeBranchId])
-  @@unique([tenantId, id])
-
-  InstituteEnrollment_studentId_back InstituteEnrollment[] @relation("InstituteEnrollment_studentId")
-  InstituteProgramBooking_studentId_back InstituteProgramBooking[] @relation("InstituteProgramBooking_studentId")
-  InstituteStoreOrder_studentId_back InstituteStoreOrder[] @relation("InstituteStoreOrder_studentId")
-  InstituteFeedback_studentId_back InstituteFeedback[] @relation("InstituteFeedback_studentId")
-
 }
 
 model StudentOtpChallenge {
@@ -554,20 +552,20 @@ model StudentOtpChallenge {
 
 model StudentPortalSession {
   parentSessionId String?
-  parentSession Session? @relation(fields:[parentSessionId],references:[id],onDelete:Cascade)
-  @@index([parentSessionId])
-  academyJourney String @default("student")
-  id          String    @id @default(uuid())
-  studentId   String
-  tenantId    String
-  tokenHash   String    @unique
-  expiresAt   DateTime
-  revokedAt   DateTime?
-  createdAt   DateTime  @default(now())
+  parentSession   Session?  @relation(fields: [parentSessionId], references: [id], onDelete: Cascade)
+  academyJourney  String    @default("student")
+  id              String    @id @default(uuid())
+  studentId       String
+  tenantId        String
+  tokenHash       String    @unique
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
 
   student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  @@index([parentSessionId])
   @@index([studentId])
   @@index([expiresAt])
 }
@@ -699,8 +697,8 @@ model ClassType {
   dropInPrice         Decimal?     @db.Decimal(10, 2)
   intensity           String?
   isActive            Boolean      @default(true)
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
   deletedAt           DateTime?
 
   organization Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -745,13 +743,12 @@ model InstructorProfile {
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, userId])
-  @@index([tenantId, userId])
-  @@unique([tenantId, id])
-
-  InstituteCourse_instructorId_back InstituteCourse[] @relation("InstituteCourse_instructorId")
+  InstituteCourse_instructorId_back  InstituteCourse[]  @relation("InstituteCourse_instructorId")
   InstituteProgram_instructorId_back InstituteProgram[] @relation("InstituteProgram_instructorId")
 
+  @@unique([tenantId, userId])
+  @@unique([tenantId, id])
+  @@index([tenantId, userId])
 }
 
 model TeacherPayout {
@@ -786,7 +783,7 @@ model TeacherPayout {
 }
 
 model ClassBatch {
-  courseOfferings CourseOffering[]
+  courseOfferings          CourseOffering[]
   id                       String            @id @default(uuid())
   tenantId                 String
   classTypeId              String?
@@ -829,16 +826,15 @@ model ClassBatch {
   membershipPlans        MembershipPlan[]
   studentMemberships     StudentMembership[]
 
+  InstituteEnrollment_batchId_back InstituteEnrollment[] @relation("InstituteEnrollment_batchId")
+
+  @@unique([tenantId, id])
   @@index([tenantId, status])
   @@index([tenantId, category])
   @@index([tenantId, branchId])
   @@index([tenantId, roomId])
   @@index([tenantId, instructorId])
   @@index([defaultSequenceVersionId])
-  @@unique([tenantId, id])
-
-  InstituteEnrollment_batchId_back InstituteEnrollment[] @relation("InstituteEnrollment_batchId")
-
 }
 
 model BatchPricingPackage {
@@ -914,7 +910,7 @@ model ClassSessionInstance {
   deliveryMode              DeliveryMode  @default(OFFLINE)
   dropInPrice               Decimal?      @db.Decimal(10, 2)
   attachedSequenceVersionId String?
-  studentAccessConfig      Json?
+  studentAccessConfig       Json?
   meetingUrl                String?
   cancellationReason        String?
   notes                     String?
@@ -941,6 +937,7 @@ model ClassSessionInstance {
   conductorSession        ConductorSession?
   conductorV2Session      ConductorV2Session?    @relation("ClassSessionConductorV2")
 
+  @@unique([sourceWeeklySlotId, recurrenceDate])
   @@index([tenantId, sessionDate])
   @@index([tenantId, startTimestamp])
   @@index([tenantId, status])
@@ -949,7 +946,6 @@ model ClassSessionInstance {
   @@index([batchId])
   @@index([sourceWeeklySlotId])
   @@index([originalSessionId])
-  @@unique([sourceWeeklySlotId, recurrenceDate])
 }
 
 // ----------------------------------------------------------------------------
@@ -1041,7 +1037,7 @@ model WaitlistEntry {
 }
 
 model AttendanceRecord {
-  heartbeatSeconds Int @default(0)
+  heartbeatSeconds  Int                        @default(0)
   id                String                     @id @default(uuid())
   tenantId          String
   bookingId         String                     @unique
@@ -1116,6 +1112,7 @@ model BatchEnrollment {
   batch             ClassBatch           @relation(fields: [batchId], references: [id], onDelete: Cascade)
   student           Student              @relation(fields: [studentId], references: [id], onDelete: Cascade)
   pricingPackage    BatchPricingPackage? @relation(fields: [pricingPackageId], references: [id], onDelete: SetNull)
+  payments          PaymentTransaction[]
   createdByUser     User?                @relation("BatchEnrollmentCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
   attendanceRecords SessionAttendance[]
 
@@ -1186,29 +1183,29 @@ enum CreditLedgerEntryType {
 }
 
 model MembershipPlan {
-  id                 String    @id @default(uuid())
+  id                 String              @id @default(uuid())
   tenantId           String
   name               String
   description        String?
   planType           PlanType
   attendanceMode     PlanAttendanceMode?
-  price              Decimal   @db.Decimal(10, 2)
-  taxRatePercent     Decimal   @default(18.00) @db.Decimal(5, 2)
-  sacCode            String    @default("9992")
+  price              Decimal             @db.Decimal(10, 2)
+  taxRatePercent     Decimal             @default(18.00) @db.Decimal(5, 2)
+  sacCode            String              @default("9992")
   validityDays       Int
   creditCount        Int?
-  maxFreezesAllowed  Int       @default(0)
-  maxFreezeDays      Int       @default(0)
-  isMultiBranchValid Boolean   @default(true)
+  maxFreezesAllowed  Int                 @default(0)
+  maxFreezeDays      Int                 @default(0)
+  isMultiBranchValid Boolean             @default(true)
   homeBranchId       String?
   batchId            String?
-  autoEnrollClasses  Boolean   @default(false)
+  autoEnrollClasses  Boolean             @default(false)
   yogaStyle          String?
   imageUrl           String?
-  includedYogaTopics String[]  @default([])
-  isActive           Boolean   @default(true)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  includedYogaTopics String[]            @default([])
+  isActive           Boolean             @default(true)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
   deletedAt          DateTime?
 
   organization Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -1337,68 +1334,67 @@ enum CreditNoteStatus {
 }
 
 model TaxInvoice {
-  membershipTermsSnapshot   Json?
-  razorpayOrderId String? @unique
-  razorpayAmountMinor Int?
-  razorpayKeyId String?
-  academyCourseApplicationId String? @unique
-  academyCourseApplication CourseApplication? @relation("AcademyCourseCheckout", fields:[academyCourseApplicationId], references:[id], onDelete:Restrict)
-  id                  String        @id @default(uuid())
-  tenantId            String
-  branchId            String?
-  studentId           String
-  studentMembershipId String?
-  membershipPlanId    String?
-  invoiceNumber       String
-  fiscalYear          String
-  sequenceNumber      Int
-  status              InvoiceStatus @default(ISSUED)
-  issueDate           DateTime      @default(now())
-  dueDate             DateTime?
-  currency            String        @default("INR")
-  subtotal            Decimal       @db.Decimal(10, 2)
-  discountAmount      Decimal       @default(0.00) @db.Decimal(10, 2)
-  taxableAmount       Decimal       @db.Decimal(10, 2)
-  cgstAmount          Decimal       @default(0.00) @db.Decimal(10, 2)
-  sgstAmount          Decimal       @default(0.00) @db.Decimal(10, 2)
-  igstAmount          Decimal       @default(0.00) @db.Decimal(10, 2)
-  totalTax            Decimal       @default(0.00) @db.Decimal(10, 2)
-  totalAmount         Decimal       @db.Decimal(10, 2)
-  amountPaid          Decimal       @default(0.00) @db.Decimal(10, 2)
-  balanceDue          Decimal       @db.Decimal(10, 2)
-  supplierGstin       String?
-  supplierLegalName   String
-  supplierStateCode   String
-  supplierAddress     Json?
-  customerName        String
-  customerPhone       String?
-  customerEmail       String?
-  customerGstin       String?
-  customerStateCode   String
-  customerAddress     Json?
-  notes               String?
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  membershipTermsSnapshot    Json?
+  razorpayOrderId            String?            @unique
+  razorpayAmountMinor        Int?
+  razorpayKeyId              String?
+  academyCourseApplicationId String?            @unique
+  academyCourseApplication   CourseApplication? @relation("AcademyCourseCheckout", fields: [academyCourseApplicationId], references: [id], onDelete: Restrict)
+  id                         String             @id @default(uuid())
+  tenantId                   String
+  branchId                   String?
+  studentId                  String
+  studentMembershipId        String?
+  membershipPlanId           String?
+  invoiceNumber              String
+  fiscalYear                 String
+  sequenceNumber             Int
+  status                     InvoiceStatus      @default(ISSUED)
+  issueDate                  DateTime           @default(now())
+  dueDate                    DateTime?
+  currency                   String             @default("INR")
+  subtotal                   Decimal            @db.Decimal(10, 2)
+  discountAmount             Decimal            @default(0.00) @db.Decimal(10, 2)
+  taxableAmount              Decimal            @db.Decimal(10, 2)
+  cgstAmount                 Decimal            @default(0.00) @db.Decimal(10, 2)
+  sgstAmount                 Decimal            @default(0.00) @db.Decimal(10, 2)
+  igstAmount                 Decimal            @default(0.00) @db.Decimal(10, 2)
+  totalTax                   Decimal            @default(0.00) @db.Decimal(10, 2)
+  totalAmount                Decimal            @db.Decimal(10, 2)
+  amountPaid                 Decimal            @default(0.00) @db.Decimal(10, 2)
+  balanceDue                 Decimal            @db.Decimal(10, 2)
+  supplierGstin              String?
+  supplierLegalName          String
+  supplierStateCode          String
+  supplierAddress            Json?
+  customerName               String
+  customerPhone              String?
+  customerEmail              String?
+  customerGstin              String?
+  customerStateCode          String
+  customerAddress            Json?
+  notes                      String?
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
 
-  organization      Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch            Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  student           Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
-  studentMembership StudentMembership?   @relation(fields: [studentMembershipId], references: [id], onDelete: SetNull)
-  membershipPlan    MembershipPlan?      @relation(fields: [membershipPlanId], references: [id], onDelete: SetNull)
-  lineItems         InvoiceLineItem[]
-  payments          PaymentTransaction[]
-  creditNotes       CreditNote[]
-  refunds           RefundRecord[]
-  reminders         BillingReminder[]
+  organization            Organization             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch                  Branch?                  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  student                 Student                  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  studentMembership       StudentMembership?       @relation(fields: [studentMembershipId], references: [id], onDelete: SetNull)
+  membershipPlan          MembershipPlan?          @relation(fields: [membershipPlanId], references: [id], onDelete: SetNull)
+  lineItems               InvoiceLineItem[]
+  payments                PaymentTransaction[]
+  creditNotes             CreditNote[]
+  refunds                 RefundRecord[]
+  reminders               BillingReminder[]
+  instituteEnrollment     InstituteEnrollment?     @relation("InstituteEnrollment_invoiceId")
+  instituteProgramBooking InstituteProgramBooking? @relation("InstituteProgramBooking_invoiceId")
 
   @@unique([tenantId, invoiceNumber])
+  @@unique([tenantId, id])
   @@index([tenantId, studentId, status])
   @@index([tenantId, issueDate])
   @@index([tenantId, membershipPlanId])
-  @@unique([tenantId, id])
-  instituteEnrollment InstituteEnrollment? @relation("InstituteEnrollment_invoiceId")
-  instituteProgramBooking InstituteProgramBooking? @relation("InstituteProgramBooking_invoiceId")
-
 }
 
 model InvoiceLineItem {
@@ -1430,6 +1426,11 @@ model PaymentTransaction {
   invoiceId            String?
   studentId            String
   studentMembershipId  String?
+  /// Fee paid for a class batch enrollment (regular monthly classes / fixed courses).
+  batchEnrollmentId    String?
+  /// Period this payment covers (e.g. one month of a regular class).
+  periodStart          DateTime?
+  periodEnd            DateTime?
   receiptNumber        String?
   amount               Decimal                 @db.Decimal(10, 2)
   currency             String                  @default("INR")
@@ -1455,6 +1456,7 @@ model PaymentTransaction {
   invoice           TaxInvoice?        @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   student           Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
   studentMembership StudentMembership? @relation(fields: [studentMembershipId], references: [id], onDelete: SetNull)
+  batchEnrollment   BatchEnrollment?   @relation(fields: [batchEnrollmentId], references: [id], onDelete: SetNull)
   recordedByUser    User?              @relation("PaymentsRecordedByUser", fields: [recordedByUserId], references: [id], onDelete: SetNull)
   refunds           RefundRecord[]
   billingReminders  BillingReminder[]
@@ -1463,6 +1465,7 @@ model PaymentTransaction {
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, paidAt])
   @@index([tenantId, studentId])
+  @@index([tenantId, batchEnrollmentId])
   @@index([tenantId, invoiceId])
   @@index([tenantId, gatewayOrderId])
   @@index([tenantId, gatewayPaymentId])
@@ -1734,11 +1737,11 @@ model Asana {
   updatedAt         DateTime        @updatedAt
   deletedAt         DateTime?
 
-  organization  Organization?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdByUser User?          @relation("AsanasCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  primaryMedia  MediaAsset?    @relation("AsanaPrimaryMedia", fields: [primaryMediaId], references: [id], onDelete: SetNull)
-  mediaList     AsanaMedia[]
-  sequenceSteps SequenceStep[]
+  organization       Organization?      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdByUser      User?              @relation("AsanasCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  primaryMedia       MediaAsset?        @relation("AsanaPrimaryMedia", fields: [primaryMediaId], references: [id], onDelete: SetNull)
+  mediaList          AsanaMedia[]
+  sequenceSteps      SequenceStep[]
   practiceActivities PracticeActivity[]
 
   @@index([tenantId, category, difficulty])
@@ -1747,14 +1750,14 @@ model Asana {
 }
 
 model MediaAsset {
-  id               String      @id @default(uuid())
+  id               String          @id @default(uuid())
   tenantId         String?
   folderId         String?
   uploadedByUserId String?
   title            String
   description      String?
   mediaType        MediaType
-  mediaStatus      MediaStatus @default(READY)
+  mediaStatus      MediaStatus     @default(READY)
   fileName         String
   fileSize         Int
   mimeType         String
@@ -1766,19 +1769,19 @@ model MediaAsset {
   metadata         Json?
   sourceKind       MediaSourceKind @default(UPLOAD)
   ttsConfig        Json?
-  isArchived       Boolean     @default(false)
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
+  isArchived       Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
   deletedAt        DateTime?
 
-  organization        Organization?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  folder              MediaFolder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  uploadedByUser      User?          @relation("MediaUploadedByUser", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
-  primaryAsanas       Asana[]        @relation("AsanaPrimaryMedia")
+  organization        Organization?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  folder              MediaFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  uploadedByUser      User?             @relation("MediaUploadedByUser", fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+  primaryAsanas       Asana[]           @relation("AsanaPrimaryMedia")
   asanaMediaItems     AsanaMedia[]
-  stepVoiceAudios     SequenceStep[] @relation("StepVoiceAudio")
-  stepDemoVideos      SequenceStep[] @relation("StepDemoVideo")
-  stepReferenceImages SequenceStep[] @relation("StepReferenceImage")
+  stepVoiceAudios     SequenceStep[]    @relation("StepVoiceAudio")
+  stepDemoVideos      SequenceStep[]    @relation("StepDemoVideo")
+  stepReferenceImages SequenceStep[]    @relation("StepReferenceImage")
   elementPrimaryRefs  ElementTemplate[] @relation("ElementPrimaryMedia")
   elementPhaseARefs   ElementTemplate[] @relation("ElementPhaseAAudio")
   elementPhaseBRefs   ElementTemplate[] @relation("ElementPhaseBAudio")
@@ -1808,12 +1811,12 @@ model ElementTemplate {
   updatedAt          DateTime    @updatedAt
   deletedAt          DateTime?
 
-  organization    Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  folder          MediaFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  createdByUser   User?        @relation("ElementTemplatesCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  mediaAsset      MediaAsset?  @relation("ElementPrimaryMedia", fields: [mediaAssetId], references: [id], onDelete: SetNull)
-  phaseAAudio     MediaAsset?  @relation("ElementPhaseAAudio", fields: [phaseAAudioMediaId], references: [id], onDelete: SetNull)
-  phaseBAudio     MediaAsset?  @relation("ElementPhaseBAudio", fields: [phaseBAudioMediaId], references: [id], onDelete: SetNull)
+  organization  Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  folder        MediaFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  createdByUser User?        @relation("ElementTemplatesCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  mediaAsset    MediaAsset?  @relation("ElementPrimaryMedia", fields: [mediaAssetId], references: [id], onDelete: SetNull)
+  phaseAAudio   MediaAsset?  @relation("ElementPhaseAAudio", fields: [phaseAAudioMediaId], references: [id], onDelete: SetNull)
+  phaseBAudio   MediaAsset?  @relation("ElementPhaseBAudio", fields: [phaseBAudioMediaId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, elementType, isArchived])
   @@index([tenantId, folderId])
@@ -1828,19 +1831,20 @@ enum MediaFolderCategory {
 }
 
 model MediaFolder {
-  id         String @id @default(uuid())
-  tenantId   String
-  parentId   String?
-  category   MediaFolderCategory
-  name       String
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  organization Organization @relation(fields:[tenantId],references:[id],onDelete:Cascade)
-  parent     MediaFolder? @relation("MediaFolderTree",fields:[parentId],references:[id],onDelete:Restrict)
-  children   MediaFolder[] @relation("MediaFolderTree")
-  mediaAssets MediaAsset[]
+  id               String              @id @default(uuid())
+  tenantId         String
+  parentId         String?
+  category         MediaFolderCategory
+  name             String
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  organization     Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent           MediaFolder?        @relation("MediaFolderTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children         MediaFolder[]       @relation("MediaFolderTree")
+  mediaAssets      MediaAsset[]
   elementTemplates ElementTemplate[]
-  @@index([tenantId,category,parentId])
+
+  @@index([tenantId, category, parentId])
 }
 
 enum PracticeActivityCategory {
@@ -1854,25 +1858,26 @@ enum PracticeActivityCategory {
 }
 
 model PracticeActivity {
-  id          String @id @default(uuid())
-  tenantId    String
-  folderId    String?
-  createdById String?
-  asanaId     String?
-  title       String
-  description String?
-  category    PracticeActivityCategory @default(CUSTOM)
-  tags        String[] @default([])
-  durationMs  Int @default(0)
-  timeline    Json
-  version     Int @default(1)
-  isArchived  Boolean @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  organization Organization @relation(fields:[tenantId], references:[id], onDelete:Cascade)
-  createdBy User? @relation(fields:[createdById], references:[id], onDelete:SetNull)
-  asana Asana? @relation(fields:[asanaId], references:[id], onDelete:SetNull)
-  folder StudioFolder? @relation(fields:[folderId], references:[id], onDelete:SetNull)
+  id           String                   @id @default(uuid())
+  tenantId     String
+  folderId     String?
+  createdById  String?
+  asanaId      String?
+  title        String
+  description  String?
+  category     PracticeActivityCategory @default(CUSTOM)
+  tags         String[]                 @default([])
+  durationMs   Int                      @default(0)
+  timeline     Json
+  version      Int                      @default(1)
+  isArchived   Boolean                  @default(false)
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+  organization Organization             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy    User?                    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  asana        Asana?                   @relation(fields: [asanaId], references: [id], onDelete: SetNull)
+  folder       StudioFolder?            @relation(fields: [folderId], references: [id], onDelete: SetNull)
+
   @@index([tenantId, category, isArchived])
   @@index([tenantId, updatedAt])
   @@index([tenantId, folderId])
@@ -1884,16 +1889,16 @@ enum StudioFolderKind {
 }
 
 model StudioFolder {
-  id          String          @id @default(uuid())
-  tenantId    String
-  name        String
-  kind        StudioFolderKind
-  parentId    String?
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  id        String           @id @default(uuid())
+  tenantId  String
+  name      String
+  kind      StudioFolderKind
+  parentId  String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
 
-  organization       Organization       @relation(fields:[tenantId], references:[id], onDelete:Cascade)
-  parent             StudioFolder?      @relation("StudioFolderTree", fields:[parentId], references:[id], onDelete:Restrict)
+  organization       Organization       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent             StudioFolder?      @relation("StudioFolderTree", fields: [parentId], references: [id], onDelete: Restrict)
   children           StudioFolder[]     @relation("StudioFolderTree")
   sequences          Sequence[]
   practiceActivities PracticeActivity[]
@@ -1961,12 +1966,12 @@ model Sequence {
   createdAt                  DateTime       @default(now())
   updatedAt                  DateTime       @updatedAt
   deletedAt                  DateTime?
-    timelineDraft              Json?
-    builderVersion             Int            @default(1)
+  timelineDraft              Json?
+  builderVersion             Int            @default(1)
 
   organization Organization      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   creatorUser  User              @relation("SequencesCreatedByUser", fields: [creatorUserId], references: [id], onDelete: Restrict)
-  folder       StudioFolder?      @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  folder       StudioFolder?     @relation(fields: [folderId], references: [id], onDelete: SetNull)
   versions     SequenceVersion[]
 
   @@index([tenantId, status])
@@ -1986,16 +1991,16 @@ model SequenceVersion {
   publishedAt                DateTime?
   createdAt                  DateTime       @default(now())
   updatedAt                  DateTime       @updatedAt
-    timelineSnapshot           Json?
-    builderVersion             Int            @default(1)
+  timelineSnapshot           Json?
+  builderVersion             Int            @default(1)
 
-  organization     Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  sequence         Sequence               @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
-  steps            SequenceStep[]
-  attachedSessions ClassSessionInstance[]
-  defaultBatches ClassBatch[] @relation("BatchDefaultSequence")
-  weeklySlots      BatchWeeklySlot[] @relation("WeeklySlotSequence")
-  conductorSessions ConductorSession[]
+  organization        Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sequence            Sequence               @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  steps               SequenceStep[]
+  attachedSessions    ClassSessionInstance[]
+  defaultBatches      ClassBatch[]           @relation("BatchDefaultSequence")
+  weeklySlots         BatchWeeklySlot[]      @relation("WeeklySlotSequence")
+  conductorSessions   ConductorSession[]
   conductorV2Sessions ConductorV2Session[]
 
   @@unique([tenantId, sequenceId, versionNumber])
@@ -2082,33 +2087,33 @@ enum ConductorEventType {
 }
 
 model ConductorSession {
-  id                     String                 @id @default(uuid())
-  tenantId               String
-  sessionInstanceId      String                 @unique
-  sequenceVersionId      String
-  conductorInstructorId  String
-  status                 ConductorSessionStatus @default(READY)
-  currentStepIndex       Int                    @default(0)
-  currentPhase           ConductorStepPhase     @default(POSTURE_HOLD)
-  isOfflineReady         Boolean                @default(false)
-  offlinePreparedAt      DateTime?
-  preparationMetadata    Json?
-  actualStartedAt        DateTime?
-  actualConcludedAt      DateTime?
-  totalElapsedSeconds    Int                    @default(0)
-  completedStepsCount    Int                    @default(0)
-  skippedStepsCount      Int                    @default(0)
-  addedTimeSeconds       Int                    @default(0)
-  clientSessionUuid      String
-  lastHeartbeatAt        DateTime?
-  lastSyncAt             DateTime?
-  createdAt              DateTime               @default(now())
-  updatedAt              DateTime               @updatedAt
+  id                    String                 @id @default(uuid())
+  tenantId              String
+  sessionInstanceId     String                 @unique
+  sequenceVersionId     String
+  conductorInstructorId String
+  status                ConductorSessionStatus @default(READY)
+  currentStepIndex      Int                    @default(0)
+  currentPhase          ConductorStepPhase     @default(POSTURE_HOLD)
+  isOfflineReady        Boolean                @default(false)
+  offlinePreparedAt     DateTime?
+  preparationMetadata   Json?
+  actualStartedAt       DateTime?
+  actualConcludedAt     DateTime?
+  totalElapsedSeconds   Int                    @default(0)
+  completedStepsCount   Int                    @default(0)
+  skippedStepsCount     Int                    @default(0)
+  addedTimeSeconds      Int                    @default(0)
+  clientSessionUuid     String
+  lastHeartbeatAt       DateTime?
+  lastSyncAt            DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
 
-  organization        Organization            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  sessionInstance     ClassSessionInstance    @relation(fields: [sessionInstanceId], references: [id], onDelete: Cascade)
-  sequenceVersion     SequenceVersion         @relation(fields: [sequenceVersionId], references: [id], onDelete: Restrict)
-  conductorInstructor User                    @relation("ConductorSessionsConducted", fields: [conductorInstructorId], references: [id], onDelete: Restrict)
+  organization        Organization              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessionInstance     ClassSessionInstance      @relation(fields: [sessionInstanceId], references: [id], onDelete: Cascade)
+  sequenceVersion     SequenceVersion           @relation(fields: [sequenceVersionId], references: [id], onDelete: Restrict)
+  conductorInstructor User                      @relation("ConductorSessionsConducted", fields: [conductorInstructorId], references: [id], onDelete: Restrict)
   events              ConductorExecutionEvent[]
 
   @@index([tenantId, status])
@@ -2138,483 +2143,502 @@ model ConductorExecutionEvent {
 }
 
 model ConductorV2Session {
-  id String @id @default(uuid())
-  tenantId String
-  classSessionId String? @unique
+  id                String                @id @default(uuid())
+  tenantId          String
+  classSessionId    String?               @unique
   sequenceVersionId String
-  instructorId String
-  status String @default("READY")
-  positionMs Int @default(0)
-  accumulatedMs Int @default(0)
-  resumedAt DateTime?
-  timelineSnapshot Json
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  organization Organization @relation(fields:[tenantId],references:[id],onDelete:Cascade)
-  classSession ClassSessionInstance? @relation("ClassSessionConductorV2",fields:[classSessionId],references:[id],onDelete:SetNull)
-  sequenceVersion SequenceVersion @relation(fields:[sequenceVersionId],references:[id],onDelete:Restrict)
-  instructor User @relation("ConductorV2Instructor",fields:[instructorId],references:[id],onDelete:Restrict)
-  events ConductorV2Event[]
-  @@index([tenantId,status])
+  instructorId      String
+  status            String                @default("READY")
+  positionMs        Int                   @default(0)
+  accumulatedMs     Int                   @default(0)
+  resumedAt         DateTime?
+  timelineSnapshot  Json
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  organization      Organization          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  classSession      ClassSessionInstance? @relation("ClassSessionConductorV2", fields: [classSessionId], references: [id], onDelete: SetNull)
+  sequenceVersion   SequenceVersion       @relation(fields: [sequenceVersionId], references: [id], onDelete: Restrict)
+  instructor        User                  @relation("ConductorV2Instructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  events            ConductorV2Event[]
+
+  @@index([tenantId, status])
   @@index([sequenceVersionId])
 }
 
 model ConductorV2Event {
-  id String @id @default(uuid())
-  tenantId String
-  sessionId String
-  action String
-  positionMs Int
-  createdAt DateTime @default(now())
-  organization Organization @relation(fields:[tenantId],references:[id],onDelete:Cascade)
-  session ConductorV2Session @relation(fields:[sessionId],references:[id],onDelete:Cascade)
-  @@index([sessionId,createdAt])
+  id           String             @id @default(uuid())
+  tenantId     String
+  sessionId    String
+  action       String
+  positionMs   Int
+  createdAt    DateTime           @default(now())
+  organization Organization       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session      ConductorV2Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
 }
 
-
 model InstituteCourseCategory {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  name String
-  description String?
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
-  @@unique([tenantId, name])
+  id                              String            @id @default(uuid())
+  tenantId                        String
+  createdAt                       DateTime          @default(now())
+  updatedAt                       DateTime          @updatedAt
+  name                            String
+  description                     String?
+  organization                    Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   InstituteCourse_categoryId_back InstituteCourse[] @relation("InstituteCourse_categoryId")
 
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteCourse {
-  offerings CourseOffering[]
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  name String
-  categoryId String
-  rel_categoryId InstituteCourseCategory @relation("InstituteCourse_categoryId", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCourse_categoryId_fkey")
-  kind String
-  hours Int
-  durationDays Int
-  feeMinor Int
-  capacity Int
-  instructorId String?
-  rel_instructorId InstructorProfile? @relation("InstituteCourse_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCourse_instructorId_fkey")
-  syllabus String
-  materialUrl String?
-  imageUrl String?
-  requiredAttendance Int
-  passPercent Int
-  status String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  offerings                         CourseOffering[]
+  id                                String                  @id @default(uuid())
+  tenantId                          String
+  createdAt                         DateTime                @default(now())
+  updatedAt                         DateTime                @updatedAt
+  name                              String
+  categoryId                        String
+  rel_categoryId                    InstituteCourseCategory @relation("InstituteCourse_categoryId", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCourse_categoryId_fkey")
+  kind                              String
+  hours                             Int
+  durationDays                      Int
+  feeMinor                          Int
+  capacity                          Int
+  instructorId                      String?
+  rel_instructorId                  InstructorProfile?      @relation("InstituteCourse_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCourse_instructorId_fkey")
+  syllabus                          String
+  materialUrl                       String?
+  imageUrl                          String?
+  requiredAttendance                Int
+  passPercent                       Int
+  status                            String
+  organization                      Organization            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  InstituteEnrollment_courseId_back InstituteEnrollment[]   @relation("InstituteEnrollment_courseId")
+  InstituteAssignment_courseId_back InstituteAssignment[]   @relation("InstituteAssignment_courseId")
+  InstituteExam_courseId_back       InstituteExam[]         @relation("InstituteExam_courseId")
+
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
-  InstituteEnrollment_courseId_back InstituteEnrollment[] @relation("InstituteEnrollment_courseId")
-  InstituteAssignment_courseId_back InstituteAssignment[] @relation("InstituteAssignment_courseId")
-  InstituteExam_courseId_back InstituteExam[] @relation("InstituteExam_courseId")
-
 }
 
 model InstituteEnrollment {
-  admissionApplication CourseApplication?
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  courseId String
-  rel_courseId InstituteCourse @relation("InstituteEnrollment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_courseId_fkey")
-  studentId String
-  rel_studentId Student @relation("InstituteEnrollment_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_studentId_fkey")
-  batchId String?
-  rel_batchId ClassBatch? @relation("InstituteEnrollment_batchId", fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_batchId_fkey")
-  trainingMinutes Int
-  attendancePercent Int
-  status String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
-  @@unique([tenantId, courseId, studentId])
-  InstituteSubmission_enrollmentId_back InstituteSubmission[] @relation("InstituteSubmission_enrollmentId")
-  InstituteResult_enrollmentId_back InstituteResult[] @relation("InstituteResult_enrollmentId")
-  InstitutePractice_enrollmentId_back InstitutePractice[] @relation("InstitutePractice_enrollmentId")
+  admissionApplication                   CourseApplication?
+  id                                     String                @id @default(uuid())
+  tenantId                               String
+  createdAt                              DateTime              @default(now())
+  updatedAt                              DateTime              @updatedAt
+  courseId                               String
+  rel_courseId                           InstituteCourse       @relation("InstituteEnrollment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_courseId_fkey")
+  studentId                              String
+  rel_studentId                          Student               @relation("InstituteEnrollment_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_studentId_fkey")
+  batchId                                String?
+  rel_batchId                            ClassBatch?           @relation("InstituteEnrollment_batchId", fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_batchId_fkey")
+  trainingMinutes                        Int
+  attendancePercent                      Int
+  status                                 String
+  organization                           Organization          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  InstituteSubmission_enrollmentId_back  InstituteSubmission[] @relation("InstituteSubmission_enrollmentId")
+  InstituteResult_enrollmentId_back      InstituteResult[]     @relation("InstituteResult_enrollmentId")
+  InstitutePractice_enrollmentId_back    InstitutePractice[]   @relation("InstitutePractice_enrollmentId")
   InstituteCertificate_enrollmentId_back InstituteCertificate? @relation("InstituteCertificate_enrollmentId")
 
-  invoiceId String?
+  invoiceId     String?
   rel_invoiceId TaxInvoice? @relation("InstituteEnrollment_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_invoiceId_fkey")
-  @@unique([tenantId, invoiceId])
 
+  @@unique([tenantId, id])
+  @@unique([tenantId, courseId, studentId])
+  @@unique([tenantId, invoiceId])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteAssignment {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  courseId String
-  rel_courseId InstituteCourse @relation("InstituteAssignment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteAssignment_courseId_fkey")
-  title String
-  instructions String
-  dueDate String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
+  id                                    String                @id @default(uuid())
+  tenantId                              String
+  createdAt                             DateTime              @default(now())
+  updatedAt                             DateTime              @updatedAt
+  courseId                              String
+  rel_courseId                          InstituteCourse       @relation("InstituteAssignment_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteAssignment_courseId_fkey")
+  title                                 String
+  instructions                          String
+  dueDate                               String
+  organization                          Organization          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   InstituteSubmission_assignmentId_back InstituteSubmission[] @relation("InstituteSubmission_assignmentId")
 
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteSubmission {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  assignmentId String
+  id               String              @id @default(uuid())
+  tenantId         String
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  assignmentId     String
   rel_assignmentId InstituteAssignment @relation("InstituteSubmission_assignmentId", fields: [tenantId, assignmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteSubmission_assignmentId_fkey")
-  enrollmentId String
+  enrollmentId     String
   rel_enrollmentId InstituteEnrollment @relation("InstituteSubmission_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteSubmission_enrollmentId_fkey")
-  answer String
-  score Int
-  status String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  answer           String
+  score            Int
+  status           String
+  organization     Organization        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
   @@unique([tenantId, assignmentId, enrollmentId])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteExam {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  courseId String
-  rel_courseId InstituteCourse @relation("InstituteExam_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteExam_courseId_fkey")
-  title String
-  kind String
-  examDate String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
+  id                          String            @id @default(uuid())
+  tenantId                    String
+  createdAt                   DateTime          @default(now())
+  updatedAt                   DateTime          @updatedAt
+  courseId                    String
+  rel_courseId                InstituteCourse   @relation("InstituteExam_courseId", fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict, map: "InstituteExam_courseId_fkey")
+  title                       String
+  kind                        String
+  examDate                    String
+  organization                Organization      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   InstituteResult_examId_back InstituteResult[] @relation("InstituteResult_examId")
 
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteResult {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  examId String
-  rel_examId InstituteExam @relation("InstituteResult_examId", fields: [tenantId, examId], references: [tenantId, id], onDelete: Restrict, map: "InstituteResult_examId_fkey")
-  enrollmentId String
+  id               String              @id @default(uuid())
+  tenantId         String
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  examId           String
+  rel_examId       InstituteExam       @relation("InstituteResult_examId", fields: [tenantId, examId], references: [tenantId, id], onDelete: Restrict, map: "InstituteResult_examId_fkey")
+  enrollmentId     String
   rel_enrollmentId InstituteEnrollment @relation("InstituteResult_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteResult_enrollmentId_fkey")
-  score Int
-  remarks String?
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  score            Int
+  remarks          String?
+  organization     Organization        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
   @@unique([tenantId, examId, enrollmentId])
+  @@index([tenantId, createdAt])
 }
 
 model InstitutePractice {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  enrollmentId String
+  id               String              @id @default(uuid())
+  tenantId         String
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  enrollmentId     String
   rel_enrollmentId InstituteEnrollment @relation("InstitutePractice_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstitutePractice_enrollmentId_fkey")
-  practiceDate String
-  minutes Int
-  notes String
-  status String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  practiceDate     String
+  minutes          Int
+  notes            String
+  status           String
+  organization     Organization        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
 }
 
 model InstituteCertificate {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  enrollmentId String
+  id               String              @id @default(uuid())
+  tenantId         String
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  enrollmentId     String
   rel_enrollmentId InstituteEnrollment @relation("InstituteCertificate_enrollmentId", fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteCertificate_enrollmentId_fkey")
-  signatureName String
-  completionDate String
-  number String @unique
-  studentName String
-  courseName String
-  trainingHours Int
-  instituteName String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  signatureName    String
+  completionDate   String
+  number           String              @unique
+  studentName      String
+  courseName       String
+  trainingHours    Int
+  instituteName    String
+  organization     Organization        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
   @@unique([tenantId, enrollmentId])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteProgram {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  name String
-  kind String
-  location String
-  startDate String
-  endDate String
-  instructorId String?
-  rel_instructorId InstructorProfile? @relation("InstituteProgram_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgram_instructorId_fkey")
-  schedule String
-  accommodation String?
-  mealPlan String?
-  imageUrl String?
-  capacity Int
-  feeMinor Int
-  status String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
+  id                                     String                    @id @default(uuid())
+  tenantId                               String
+  createdAt                              DateTime                  @default(now())
+  updatedAt                              DateTime                  @updatedAt
+  name                                   String
+  kind                                   String
+  location                               String
+  startDate                              String
+  endDate                                String
+  instructorId                           String?
+  rel_instructorId                       InstructorProfile?        @relation("InstituteProgram_instructorId", fields: [tenantId, instructorId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgram_instructorId_fkey")
+  schedule                               String
+  accommodation                          String?
+  mealPlan                               String?
+  imageUrl                               String?
+  capacity                               Int
+  feeMinor                               Int
+  status                                 String
+  organization                           Organization              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   InstituteProgramBooking_programId_back InstituteProgramBooking[] @relation("InstituteProgramBooking_programId")
 
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteProgramBooking {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  programId String
+  id            String           @id @default(uuid())
+  tenantId      String
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  programId     String
   rel_programId InstituteProgram @relation("InstituteProgramBooking_programId", fields: [tenantId, programId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_programId_fkey")
-  studentId String
-  rel_studentId Student @relation("InstituteProgramBooking_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_studentId_fkey")
-  status String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
-  @@unique([tenantId, programId, studentId])
-  invoiceId String?
-  rel_invoiceId TaxInvoice? @relation("InstituteProgramBooking_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_invoiceId_fkey")
-  @@unique([tenantId, invoiceId])
+  studentId     String
+  rel_studentId Student          @relation("InstituteProgramBooking_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_studentId_fkey")
+  status        String
+  organization  Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoiceId     String?
+  rel_invoiceId TaxInvoice?      @relation("InstituteProgramBooking_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, map: "InstituteProgramBooking_invoiceId_fkey")
 
+  @@unique([tenantId, id])
+  @@unique([tenantId, programId, studentId])
+  @@unique([tenantId, invoiceId])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteProductCategory {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  code String
-  name String
-  status String @default("ACTIVE")
-  sortOrder Int @default(0)
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  products InstituteProduct[]
+  id           String             @id @default(uuid())
+  tenantId     String
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  code         String
+  name         String
+  status       String             @default("ACTIVE")
+  sortOrder    Int                @default(0)
+  organization Organization       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  products     InstituteProduct[]
+
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId, status, sortOrder])
 }
 
 model InstituteProduct {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  sku String
-  name String
-  category String
-  rel_category InstituteProductCategory @relation(fields: [tenantId, category], references: [tenantId, code], onDelete: Restrict)
-  priceMinor Int
-  reorderLevel Int
-  status String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
-  @@unique([tenantId, sku])
+  id                                    String                   @id @default(uuid())
+  tenantId                              String
+  createdAt                             DateTime                 @default(now())
+  updatedAt                             DateTime                 @updatedAt
+  sku                                   String
+  name                                  String
+  category                              String
+  rel_category                          InstituteProductCategory @relation(fields: [tenantId, category], references: [tenantId, code], onDelete: Restrict)
+  priceMinor                            Int
+  reorderLevel                          Int
+  status                                String
+  organization                          Organization             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   InstituteStockMovement_productId_back InstituteStockMovement[] @relation("InstituteStockMovement_productId")
-  InstituteStoreOrder_productId_back InstituteStoreOrder[] @relation("InstituteStoreOrder_productId")
+  InstituteStoreOrder_productId_back    InstituteStoreOrder[]    @relation("InstituteStoreOrder_productId")
 
+  @@unique([tenantId, id])
+  @@unique([tenantId, sku])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteStockMovement {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  productId String
+  id            String           @id @default(uuid())
+  tenantId      String
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  productId     String
   rel_productId InstituteProduct @relation("InstituteStockMovement_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStockMovement_productId_fkey")
-  kind String
-  quantity Int
-  reason String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  kind          String
+  quantity      Int
+  reason        String
+  organization  Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
 }
 
 model InstituteStoreOrder {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  productId String
-  rel_productId InstituteProduct @relation("InstituteStoreOrder_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_productId_fkey")
-  studentId String?
-  rel_studentId Student? @relation("InstituteStoreOrder_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_studentId_fkey")
-  quantity Int
-  paymentMode String
-  reference String?
+  id             String           @id @default(uuid())
+  tenantId       String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  productId      String
+  rel_productId  InstituteProduct @relation("InstituteStoreOrder_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_productId_fkey")
+  studentId      String?
+  rel_studentId  Student?         @relation("InstituteStoreOrder_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_studentId_fkey")
+  quantity       Int
+  paymentMode    String
+  reference      String?
   unitPriceMinor Int
-  totalMinor Int
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  totalMinor     Int
+  organization   Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
 }
 
 model InstituteExpense {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  title String
-  category String
-  amountMinor Int
-  expenseDate String
-  reference String?
+  id           String       @id @default(uuid())
+  tenantId     String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  title        String
+  category     String
+  amountMinor  Int
+  expenseDate  String
+  reference    String?
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
 }
 
 model InstituteStaffSalary {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  staffName String
-  period String
-  amountMinor Int
-  status String
-  reference String?
+  id           String       @id @default(uuid())
+  tenantId     String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  staffName    String
+  period       String
+  amountMinor  Int
+  status       String
+  reference    String?
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
   @@unique([tenantId, staffName, period])
+  @@index([tenantId, createdAt])
 }
 
 model InstituteFeedback {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  studentId String
-  rel_studentId Student @relation("InstituteFeedback_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteFeedback_studentId_fkey")
-  subject String
-  rating Int
-  message String
-  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  id            String       @id @default(uuid())
+  tenantId      String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  studentId     String
+  rel_studentId Student      @relation("InstituteFeedback_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteFeedback_studentId_fkey")
+  subject       String
+  rating        Int
+  message       String
+  organization  Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
 }
 
 model InstitutePage {
-  id String @id @default(uuid())
-  tenantId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  slug String
-  title String
-  content String
-  imageUrl String?
-  status String
+  id           String       @id @default(uuid())
+  tenantId     String
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  slug         String
+  title        String
+  content      String
+  imageUrl     String?
+  status       String
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
   @@unique([tenantId, id])
-  @@index([tenantId, createdAt])
   @@unique([tenantId, slug])
+  @@index([tenantId, createdAt])
 }
 
 // Public Academy admissions. Existing course/enrollment/identity tables remain authoritative.
 model CourseOffering {
-  id String @id @default(uuid())
-  tenantId String
-  courseId String
-  batchId String
-  opensAt DateTime
-  closesAt DateTime
-  status String @default("DRAFT")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  organization Organization @relation(fields:[tenantId], references:[id], onDelete:Restrict)
-  course InstituteCourse @relation(fields:[tenantId,courseId], references:[tenantId,id], onDelete:Restrict)
-  batch ClassBatch @relation(fields:[tenantId,batchId], references:[tenantId,id], onDelete:Restrict)
+  id           String              @id @default(uuid())
+  tenantId     String
+  courseId     String
+  batchId      String
+  opensAt      DateTime
+  closesAt     DateTime
+  status       String              @default("DRAFT")
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  organization Organization        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  course       InstituteCourse     @relation(fields: [tenantId, courseId], references: [tenantId, id], onDelete: Restrict)
+  batch        ClassBatch          @relation(fields: [tenantId, batchId], references: [tenantId, id], onDelete: Restrict)
   applications CourseApplication[]
-  @@unique([tenantId,id])
-  @@unique([tenantId,courseId,batchId])
-  @@index([tenantId,status])
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, courseId, batchId])
+  @@index([tenantId, status])
 }
+
 model CourseApplication {
-  checkoutInvoice TaxInvoice? @relation("AcademyCourseCheckout")
-  id String @id @default(uuid())
-  tenantId String
-  offeringId String
-  userId String
-  fullName String
-  phone String
-  emergencyName String
-  emergencyPhone String
+  checkoutInvoice   TaxInvoice?          @relation("AcademyCourseCheckout")
+  id                String               @id @default(uuid())
+  tenantId          String
+  offeringId        String
+  userId            String
+  fullName          String
+  phone             String
+  emergencyName     String
+  emergencyPhone    String
   emergencyRelation String
-  experience String
-  feeMinor Int
-  status String @default("SUBMITTED")
-  reviewNote String?
-  paymentReference String?
-  confirmedAt DateTime?
-  studentId String?
-  enrollmentId String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  offering CourseOffering @relation(fields:[tenantId,offeringId],references:[tenantId,id],onDelete:Restrict)
-  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
-  student Student? @relation(fields:[tenantId,studentId],references:[tenantId,id],onDelete:Restrict)
-  enrollment InstituteEnrollment? @relation(fields:[tenantId,enrollmentId],references:[tenantId,id],onDelete:Restrict)
-  @@unique([tenantId,enrollmentId])
-  @@unique([offeringId,userId])
-  @@index([tenantId,status])
+  experience        String
+  feeMinor          Int
+  status            String               @default("SUBMITTED")
+  reviewNote        String?
+  paymentReference  String?
+  confirmedAt       DateTime?
+  studentId         String?
+  enrollmentId      String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  offering          CourseOffering       @relation(fields: [tenantId, offeringId], references: [tenantId, id], onDelete: Restrict)
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  student           Student?             @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  enrollment        InstituteEnrollment? @relation(fields: [tenantId, enrollmentId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, enrollmentId])
+  @@unique([offeringId, userId])
+  @@index([tenantId, status])
   @@index([userId])
 }
+
 model TeacherVacancy {
-  id String @id @default(uuid())
-  tenantId String
-  branchId String
-  title String
-  description String
-  employmentType String?
+  id                  String               @id @default(uuid())
+  tenantId            String
+  branchId            String
+  title               String
+  description         String
+  employmentType      String?
   applicationDeadline DateTime?
-  status String @default("DRAFT")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  organization Organization @relation(fields:[tenantId],references:[id],onDelete:Restrict)
-  branch Branch @relation(fields:[tenantId,branchId],references:[tenantId,id],onDelete:Restrict)
-  applications TeacherApplication[]
-  @@unique([tenantId,id])
-  @@index([tenantId,status])
+  status              String               @default("DRAFT")
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  organization        Organization         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch              Branch               @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  applications        TeacherApplication[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
 }
+
 model TeacherApplication {
-  id String @id @default(uuid())
-  tenantId String
-  vacancyId String
-  userId String
-  experience String
+  id             String         @id @default(uuid())
+  tenantId       String
+  vacancyId      String
+  userId         String
+  experience     String
   qualifications String
-  availability String
-  status String @default("SUBMITTED")
-  reviewNote String?
-  interviewAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  vacancy TeacherVacancy @relation(fields:[tenantId,vacancyId],references:[tenantId,id],onDelete:Restrict)
-  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
-  @@unique([vacancyId,userId])
-  @@index([tenantId,status])
+  availability   String
+  status         String         @default("SUBMITTED")
+  reviewNote     String?
+  interviewAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  vacancy        TeacherVacancy @relation(fields: [tenantId, vacancyId], references: [tenantId, id], onDelete: Restrict)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([vacancyId, userId])
+  @@index([tenantId, status])
   @@index([userId])
 }
 
@@ -2723,7 +2747,7 @@ model StudentPracticeLog {
   id              String   @id @default(uuid())
   tenantId        String
   studentId       String
-  practiceDate    String   // YYYY-MM-DD in studio timezone
+  practiceDate    String // YYYY-MM-DD in studio timezone
   durationMinutes Int
   practiceType    String   @default("SELF_PRACTICE")
   title           String
@@ -2834,7 +2858,7 @@ model ChatParticipant {
   id          String    @id @default(uuid())
   tenantId    String
   roomId      String
-  actorType   String    // STAFF | STUDENT
+  actorType   String // STAFF | STUDENT
   actorId     String
   displayName String
   roleLabel   String
@@ -2853,7 +2877,7 @@ model ChatMessage {
   id          String    @id @default(uuid())
   tenantId    String
   roomId      String
-  senderType  String    // STAFF | STUDENT
+  senderType  String // STAFF | STUDENT
   senderId    String
   senderName  String
   kind        String    @default("TEXT") // TEXT | VOICE | POLL | STICKER
@@ -2898,7 +2922,7 @@ model ChatPoll {
   roomId        String
   messageId     String   @unique
   question      String
-  options       Json     // [{ id, text }]
+  options       Json // [{ id, text }]
   allowMultiple Boolean  @default(false)
   createdAt     DateTime @default(now())
 
@@ -2912,7 +2936,7 @@ model ChatPollVote {
   id        String   @id @default(uuid())
   pollId    String
   optionId  String
-  actorKey  String   // STAFF:<id> | STUDENT:<id>
+  actorKey  String // STAFF:<id> | STUDENT:<id>
   actorName String
   createdAt DateTime @default(now())
 
@@ -2922,7 +2946,7 @@ model ChatPollVote {
 }
 
 model ScheduledChatMessage {
-  id            String    @id @default(uuid())
+  id            String   @id @default(uuid())
   tenantId      String
   roomId        String
   senderType    String
@@ -2930,11 +2954,11 @@ model ScheduledChatMessage {
   senderName    String
   body          String
   scheduledFor  DateTime
-  status        String    @default("PENDING") // PENDING | SENT | CANCELLED | FAILED
+  status        String   @default("PENDING") // PENDING | SENT | CANCELLED | FAILED
   errorNote     String?
   sentMessageId String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
@@ -2955,29 +2979,29 @@ model ChatSticker {
 
 /// Stage 1 In-App Reminders (tenant-scoped, ready for Leo AI, Classes, Leads, Finance & future channels).
 model Reminder {
-  id                  String    @id @default(uuid())
-  tenantId            String
-  title               String
-  description         String?
-  category            String    @default("GENERAL") // GENERAL | CLASS | FEE | LEAD | REGISTRATION | FOLLOW_UP | TASK | PERSONAL
-  priority            String    @default("MEDIUM")  // LOW | MEDIUM | HIGH | URGENT
-  status              String    @default("SCHEDULED") // SCHEDULED | DUE | ACKNOWLEDGED | SNOOZED | COMPLETED | CANCELLED
-  visibility          String    @default("PRIVATE") // PRIVATE | TEAM
-  createdByActorType  String    @default("STAFF")   // STAFF | STUDENT
-  createdByActorId    String
-  recipientActorType  String    @default("STAFF")   // STAFF | STUDENT
-  recipientActorId    String
-  recipientName       String?
-  dueAt               DateTime
-  snoozedUntil        DateTime?
-  advanceMinutes      Int[]     @default([15])
-  recurrenceRule      String?   // NONE | DAILY | WEEKLY | MONTHLY
-  sourceModule        String?   // CLASS_SESSION | BATCH | STUDENT | LEAD | FINANCE | REGISTRATION | LEO_AI
-  sourceEntityId      String?
-  acknowledgedAt      DateTime?
-  completedAt         DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  id                 String    @id @default(uuid())
+  tenantId           String
+  title              String
+  description        String?
+  category           String    @default("GENERAL") // GENERAL | CLASS | FEE | LEAD | REGISTRATION | FOLLOW_UP | TASK | PERSONAL
+  priority           String    @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
+  status             String    @default("SCHEDULED") // SCHEDULED | DUE | ACKNOWLEDGED | SNOOZED | COMPLETED | CANCELLED
+  visibility         String    @default("PRIVATE") // PRIVATE | TEAM
+  createdByActorType String    @default("STAFF") // STAFF | STUDENT
+  createdByActorId   String
+  recipientActorType String    @default("STAFF") // STAFF | STUDENT
+  recipientActorId   String
+  recipientName      String?
+  dueAt              DateTime
+  snoozedUntil       DateTime?
+  advanceMinutes     Int[]     @default([15])
+  recurrenceRule     String? // NONE | DAILY | WEEKLY | MONTHLY
+  sourceModule       String? // CLASS_SESSION | BATCH | STUDENT | LEAD | FINANCE | REGISTRATION | LEO_AI
+  sourceEntityId     String?
+  acknowledgedAt     DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   logs ReminderDeliveryLog[]
 
@@ -2986,15 +3010,15 @@ model Reminder {
 }
 
 model ReminderDeliveryLog {
-  id          String   @id @default(uuid())
-  tenantId    String
-  reminderId  String
-  eventType   String   // CREATED | DUE | ACKNOWLEDGED | SNOOZED | COMPLETED | CANCELLED | UPDATED
-  channel     String   @default("IN_APP") // IN_APP | EMAIL | WHATSAPP | TELEGRAM | VOICE
-  status      String   @default("RECORDED") // RECORDED | DELIVERED | FAILED
-  note        String?
-  actorId     String?
-  createdAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  tenantId   String
+  reminderId String
+  eventType  String // CREATED | DUE | ACKNOWLEDGED | SNOOZED | COMPLETED | CANCELLED | UPDATED
+  channel    String   @default("IN_APP") // IN_APP | EMAIL | WHATSAPP | TELEGRAM | VOICE
+  status     String   @default("RECORDED") // RECORDED | DELIVERED | FAILED
+  note       String?
+  actorId    String?
+  createdAt  DateTime @default(now())
 
   reminder Reminder @relation(fields: [reminderId], references: [id], onDelete: Cascade)
 

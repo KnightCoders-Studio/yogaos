@@ -568,15 +568,21 @@ export class UnifiedAuthService {
             this.crypto.hashToken(current.portalPinHash) !== choice.credentialFingerprint) {
           throw new UnauthorizedException('Student credentials changed. Sign in again.');
         }
+        // A student the studio enrolled in a YTTC course opens the YTTC (training) workspace.
+        const yttc = await tx.instituteEnrollment.count({
+          where: { tenantId: current.tenantId, studentId: current.id, status: { in: ['ACTIVE', 'COMPLETED'] }, rel_courseId: { kind: 'YTTC' } },
+        });
+        const journey: 'student' | 'training' = yttc > 0 ? 'training' : 'student';
         await tx.studentPortalSession.create({
           data: {
             studentId: current.id,
             tenantId: current.tenantId,
+            academyJourney: journey,
             tokenHash: this.crypto.hashToken(rawToken),
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
           },
         });
-        return current;
+        return { ...current, journey };
       });
 
       await this.audit.log({
@@ -595,9 +601,9 @@ export class UnifiedAuthService {
         app: 'ACADEMY',
         portal: 'STUDENT_PORTAL',
         role: 'STUDENT',
-        academyJourney: 'student',
+        academyJourney: student.journey,
         activeTenantId: student.tenantId,
-        targetPath: '/student',
+        targetPath: `/${student.journey}`,
         token: rawToken,
         student: {
           id: student.id,

@@ -51,7 +51,8 @@ import {
 } from '../../../../components/studio-calendar-grid';
 import { ClassSessionDetailDrawer } from '../../../../components/class-session-detail-drawer';
 import { BatchStudentsTab } from '../../../../components/batch-students-tab';
-import { Users } from 'lucide-react';
+import { BatchFeesTab } from '../../../../components/batch-fees-tab';
+import { Users, Wallet } from 'lucide-react';
 import {
   CATEGORY_BADGE_CLASSES,
   DEFAULT_PRICING_DURATIONS,
@@ -66,7 +67,7 @@ import {
   formatDateShort,
 } from '../../../../lib/batch-display';
 
-type WorkspaceTab = 'overview' | 'calendar' | 'students' | 'pricing' | 'settings';
+type WorkspaceTab = 'overview' | 'calendar' | 'students' | 'fees' | 'pricing' | 'settings';
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -157,6 +158,8 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       if (tabParam === 'schedule') setShowRoutinePanel(true);
     } else if (tabParam === 'students') {
       setActiveTab('students');
+    } else if (tabParam === 'fees') {
+      setActiveTab('fees');
     } else if (tabParam === 'pricing') {
       setActiveTab('pricing');
     } else if (tabParam === 'settings') {
@@ -431,6 +434,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     { id: 'overview', label: 'Overview', Icon: LayoutGrid },
     { id: 'calendar', label: 'Calendar', count: sessions.length, Icon: CalendarClock },
     { id: 'students', label: 'Students', Icon: Users },
+    { id: 'fees', label: 'Fees', Icon: Wallet },
     { id: 'pricing', label: 'Pricing', count: batch.pricingPackages?.length ?? 0, Icon: Tag },
     { id: 'settings', label: 'Settings / Status', Icon: Settings },
   ];
@@ -485,6 +489,15 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
               <span className="inline-flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5" />
                 {formatDateShort(batch.startDate)} – {formatDateShort(batch.endDate)}
+              </span>
+              <span
+                className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${
+                  batch.endDate
+                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
+                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                }`}
+              >
+                {batch.endDate ? 'Fixed duration' : 'Regular class · monthly fees'}
               </span>
             </div>
           </div>
@@ -961,6 +974,14 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           onChanged={async (msg) => {
             setActionSuccess(msg);
           }}
+        />
+      )}
+
+      {/* TAB: FEES */}
+      {activeTab === 'fees' && (
+        <BatchFeesTab
+          batch={batch}
+          canRecord={activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'RECEPTIONIST' || activeRole === 'ACCOUNTANT'}
         />
       )}
 

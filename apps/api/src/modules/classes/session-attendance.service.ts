@@ -87,11 +87,115 @@ export class SessionAttendanceService {
     return true;
   }
 
+  /** Batches a teacher is assigned to: as the batch's teacher or on one of its weekly slots. */
+  private async assignedBatchIds(tenantId: string, instructorId: string): Promise<string[]> {
+    const rows = await prisma.classBatch.findMany({
+      where: {
+        tenantId,
+        deletedAt: null,
+        OR: [{ instructorId }, { weeklySlots: { some: { instructorId, isActive: true } } }],
+      },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  /**
+   * Teachers may take attendance for every class of a batch assigned to them, even one a
+   * substitute taught. Returns the scope to use for the session after that check.
+   */
+  private async attendanceScope(
+    tenantId: string,
+    session: { branchId: string; instructorId: string; batchId: string | null },
+    branchScope?: BranchScopeContext
+  ): Promise<BranchScopeContext | undefined> {
+    const teacherId = branchScope?.instructorId;
+    if (teacherId && teacherId !== session.instructorId && session.batchId) {
+      const assigned = await this.assignedBatchIds(tenantId, teacherId);
+      if (assigned.includes(session.batchId)) {
+        assertBranchAllowed(session.branchId, branchScope);
+        const { instructorId: _ignored, ...rest } = branchScope!;
+        return rest;
+      }
+    }
+    assertSessionAccess(session, branchScope);
+    return branchScope;
+  }
+
+  /**
+   * Classes to take attendance for: today's and the last few days', newest first, with counts.
+   * Teachers see their assigned batches; owners and managers see every batch.
+   */
+  async myAttendanceClasses(tenantId: string, branchScope: BranchScopeContext | undefined, days = 7) {
+    const org = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true } });
+    const tz = org?.timezone || 'Asia/Kolkata';
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const from = new Date(`${today}T00:00:00.000Z`);
+    from.setUTCDate(from.getUTCDate() - Math.min(Math.max(days, 1), 31));
+    const to = new Date(`${today}T00:00:00.000Z`);
+    const teacherId = branchScope?.instructorId;
+    const batchIds = teacherId ? await this.assignedBatchIds(tenantId, teacherId) : null;
+
+    const sessions = await prisma.classSessionInstance.findMany({
+      where: {
+        tenantId,
+        batchId: batchIds ? { in: batchIds } : { not: null },
+        status: { not: 'CANCELLED' },
+        sessionDate: { gte: from, lte: to },
+        ...(branchScope && !branchScope.allBranches ? { branchId: { in: branchScope.allowedBranchIds } } : {}),
+      },
+      select: {
+        id: true, batchId: true, sessionDate: true, startTimestamp: true, endTimestamp: true, status: true, deliveryMode: true, title: true,
+        batch: { select: { name: true } }, branch: { select: { name: true } }, instructor: { select: { fullName: true } },
+      },
+      orderBy: { startTimestamp: 'desc' },
+      take: 200,
+    });
+    const ids = sessions.map((x) => x.id);
+    const uniqBatchIds = [...new Set(sessions.map((x) => x.batchId!).filter(Boolean))];
+    const [marks, enrollments] = await Promise.all([
+      ids.length ? prisma.sessionAttendance.findMany({ where: { tenantId, sessionInstanceId: { in: ids } }, select: { sessionInstanceId: true, studentId: true, status: true } }) : Promise.resolve([]),
+      uniqBatchIds.length ? prisma.batchEnrollment.findMany({ where: { tenantId, batchId: { in: uniqBatchIds }, status: BatchEnrollmentStatus.ACTIVE, student: { deletedAt: null } }, select: { batchId: true, studentId: true, status: true, startDate: true, endDate: true } }) : Promise.resolve([]),
+    ]);
+    return sessions.map((x) => {
+      const mine = marks.filter((m) => m.sessionInstanceId === x.id);
+      const markedIds = new Set(mine.map((m) => m.studentId));
+      const eligible = new Set(enrollments.filter((e) => e.batchId === x.batchId && this.enrollmentCoversDate(e, x.sessionDate)).map((e) => e.studentId));
+      for (const id of markedIds) eligible.add(id);
+      const present = mine.filter((m) => m.status === 'PRESENT' || m.status === 'LATE').length;
+      return {
+        sessionId: x.id,
+        batchId: x.batchId,
+        batchName: x.batch?.name ?? 'Class',
+        title: x.title || x.batch?.name || 'Class',
+        branchName: x.branch.name,
+        instructorName: x.instructor.fullName,
+        sessionDate: utcDateKey(x.sessionDate),
+        isToday: utcDateKey(x.sessionDate) === today,
+        startTimestamp: x.startTimestamp.toISOString(),
+        endTimestamp: x.endTimestamp.toISOString(),
+        status: x.status,
+        deliveryMode: x.deliveryMode,
+        totalStudents: eligible.size,
+        present,
+        absent: mine.filter((m) => m.status === 'ABSENT').length,
+        excused: mine.filter((m) => m.status === 'EXCUSED').length,
+        unmarked: [...eligible].filter((id) => !markedIds.has(id)).length,
+      };
+    });
+  }
+
   async getSessionRoster(
     tenantId: string,
     sessionId: string,
     branchScope?: BranchScopeContext
   ): Promise<SessionAttendanceRosterResponse> {
+    const accessRow = await prisma.classSessionInstance.findFirst({
+      where: { id: sessionId, tenantId },
+      select: { branchId: true, instructorId: true, batchId: true },
+    });
+    if (!accessRow) throw new NotFoundException(`Session instance with ID ${sessionId} not found`);
+    branchScope = await this.attendanceScope(tenantId, accessRow, branchScope);
     const sessionDetails = await this.sessionsService.getSession(tenantId, sessionId, branchScope);
     const sessionRow = await prisma.classSessionInstance.findFirst({
       where: { id: sessionId, tenantId },
@@ -212,12 +316,12 @@ export class SessionAttendanceService {
   ): Promise<SessionAttendanceRecordDetails[]> {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionId, tenantId },
-      select: { id: true, branchId: true, instructorId: true },
+      select: { id: true, branchId: true, instructorId: true, batchId: true },
     });
     if (!session) {
       throw new NotFoundException(`Session instance with ID ${sessionId} not found`);
     }
-    assertSessionAccess(session, branchScope);
+    await this.attendanceScope(tenantId, session, branchScope);
 
     const rows = await prisma.sessionAttendance.findMany({
       where: { tenantId, sessionInstanceId: sessionId },
@@ -297,7 +401,7 @@ export class SessionAttendanceService {
     if (!session) {
       throw new NotFoundException(`Session instance with ID ${sessionId} not found`);
     }
-    assertSessionAccess(session, branchScope);
+    branchScope = await this.attendanceScope(tenantId, session, branchScope);
 
     if (session.status === 'CANCELLED') {
       throw new BadRequestException('Cannot record attendance for a cancelled session.');

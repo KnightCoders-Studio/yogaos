@@ -34,7 +34,7 @@ export function JourneyNextStep({ mode, signedIn, hasLearning, applications, loa
     ? 'Compare available YTTC batches, then apply to the program that fits your schedule.'
     : 'Explore courses and batches, then follow your class schedule and progress here.';
   let primary = { label: isTraining ? 'Explore YTTC programs' : 'Browse courses', href: '#opportunities' };
-  let secondary = signedIn ? { label: 'My applications', href: '#my-applications' } : { label: 'Create account', href: `/register?mode=${mode}` };
+  let secondary = signedIn ? { label: 'My applications', href: '#my-applications' } : { label: 'Send an enquiry', href: '/#enquire' };
   let Icon = Search;
   let openId: string | null = null;
 

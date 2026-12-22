@@ -28,6 +28,12 @@ export class PublicWebsiteController {
     };
   }
 
+  @Get(':slug/showcase')
+  async getShowcase(@Param('slug') slug: string) {
+    const data = await this.websiteService.getPublicShowcase(slug);
+    return { success: true, data, timestamp: new Date().toISOString() };
+  }
+
   @Get(':slug')
   async getPublishedWebsite(@Param('slug') slug: string) {
     const data = await this.websiteService.getPublicWebsite(slug);

@@ -23,11 +23,14 @@ function formatMoney(amount: number, currency = 'INR') {
 export default function WebsiteRegistrationsPage() {
   const { activeRole, activeTenantId, token, isLoading } = useAuth();
   const [rows, setRows] = useState<OwnerRegistrationSummary[]>([]);
-  const [filter, setFilter] = useState<string>('ALL');
+  const [filter, setFilter] = useState<string>('PENDING_APPROVAL');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmRow, setConfirmRow] = useState<OwnerRegistrationSummary | null>(null);
+  const [payMode, setPayMode] = useState<'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER'>('CASH');
+  const [utr, setUtr] = useState('');
 
   const isOwner = activeRole === 'OWNER';
 
@@ -55,11 +58,18 @@ export default function WebsiteRegistrationsPage() {
     void loadRows();
   }, [loadRows]);
 
-  const handleReview = async (id: string, decision: 'APPROVE' | 'REJECT') => {
+  const needsPaymentConfirm = (row: OwnerRegistrationSummary) =>
+    row.paymentChoice === 'OFFLINE' && row.payment?.status === 'PENDING';
+
+  const handleReview = async (
+    id: string,
+    decision: 'APPROVE' | 'REJECT',
+    offline?: { paymentMode: 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER'; utrReference?: string }
+  ) => {
     if (!token || !activeTenantId || busyId) return;
-    const reviewNote = window.prompt(
-      decision === 'APPROVE' ? 'Optional approval note:' : 'Reason for rejection (optional):'
-    );
+    const reviewNote = offline
+      ? ''
+      : window.prompt(decision === 'APPROVE' ? 'Optional approval note:' : 'Reason for rejection (optional):');
     if (reviewNote === null) return;
     setBusyId(id);
     setError(null);
@@ -71,10 +81,14 @@ export default function WebsiteRegistrationsPage() {
       await client.reviewOwnerWebsiteRegistration(id, {
         decision,
         reviewNote: reviewNote || undefined,
+        ...(offline ? { paymentMode: offline.paymentMode, utrReference: offline.utrReference || undefined } : {}),
       });
+      setConfirmRow(null);
       setMessage(
         decision === 'APPROVE'
-          ? 'Registration approved and Batch Enrollment activated.'
+          ? offline
+            ? 'Payment recorded and student enrolled in the batch.'
+            : 'Registration approved and student enrolled in the batch.'
           : 'Registration rejected.'
       );
       await loadRows();
@@ -137,9 +151,9 @@ export default function WebsiteRegistrationsPage() {
     <div className="space-y-6 pb-16">
       <div className="flex flex-col gap-3 border-b border-stone-200 pb-4 dark:border-stone-800 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Public Registrations &amp; Payments</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Join requests &amp; payments</h1>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Review website registrations, verified payments, receipts, enrollment activation, and supported refunds.
+            Students who asked to join a class. For &quot;Pay at studio&quot;, click Confirm payment &amp; enroll once you receive the money.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -217,6 +231,8 @@ export default function WebsiteRegistrationsPage() {
                     >
                       {row.registrationStatus.replaceAll('_', ' ')}
                     </Badge>
+                    {row.paymentChoice === 'OFFLINE' && <Badge variant="outline">PAY AT STUDIO</Badge>}
+                    {row.paymentChoice === 'ONLINE' && <Badge variant="outline">ONLINE</Badge>}
                     {row.payment?.isSandbox && <Badge variant="outline">SANDBOX</Badge>}
                   </div>
 
@@ -260,10 +276,13 @@ export default function WebsiteRegistrationsPage() {
                         variant="primary"
                         size="sm"
                         disabled={busyId === row.id}
-                        onClick={() => void handleReview(row.id, 'APPROVE')}
+                        onClick={() => {
+                          if (needsPaymentConfirm(row)) { setPayMode('CASH'); setUtr(''); setConfirmRow(row); }
+                          else void handleReview(row.id, 'APPROVE');
+                        }}
                       >
                         <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-                        Approve
+                        {needsPaymentConfirm(row) ? 'Confirm payment & enroll' : 'Approve'}
                       </Button>
                       <Button
                         variant="outline"
@@ -296,6 +315,45 @@ export default function WebsiteRegistrationsPage() {
               </CardContent>
             </Card>
           ))}
+        </div>
+      )}
+
+      {confirmRow && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Confirm payment">
+          <div className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl dark:bg-stone-900">
+            <div>
+              <h2 className="text-lg font-semibold text-stone-900 dark:text-stone-100">Confirm payment received</h2>
+              <p className="mt-1 text-sm text-stone-500">
+                {confirmRow.student.fullName} · {confirmRow.batch.name}
+                {confirmRow.package ? ` · ${confirmRow.package.name}` : ''}
+              </p>
+              <p className="mt-2 text-2xl font-bold text-stone-900 dark:text-stone-100">{formatMoney(confirmRow.expectedAmount, confirmRow.currency)}</p>
+            </div>
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium">How did the student pay?</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(['CASH', 'UPI', 'CARD', 'BANK_TRANSFER'] as const).map((m) => (
+                  <label key={m} className={`flex cursor-pointer items-center gap-2 rounded-lg border p-2.5 text-sm ${payMode === m ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-stone-200 dark:border-stone-700'}`}>
+                    <input type="radio" name="paymode" className="accent-emerald-700" checked={payMode === m} onChange={() => setPayMode(m)} />
+                    {m === 'BANK_TRANSFER' ? 'Bank transfer' : m === 'CASH' ? 'Cash' : m}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {payMode !== 'CASH' && (
+              <label className="block text-sm">
+                UTR / reference <span className="text-stone-400">(optional)</span>
+                <input value={utr} onChange={(e) => setUtr(e.target.value)} className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-800" />
+              </label>
+            )}
+            <p className="text-xs text-stone-500">The payment is marked done, a receipt is created and the student is enrolled. It counts as their first fee period in the batch&apos;s Fees tab.</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setConfirmRow(null)} disabled={busyId === confirmRow.id}>Cancel</Button>
+              <Button variant="primary" size="sm" disabled={busyId === confirmRow.id} onClick={() => void handleReview(confirmRow.id, 'APPROVE', { paymentMode: payMode, utrReference: utr.trim() })}>
+                {busyId === confirmRow.id ? 'Saving…' : 'Payment received · enroll'}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -6,15 +6,12 @@ import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import type { PublicStudioWebsitePayload } from '@yogaos/contracts';
 import { StudioWebsiteRenderer } from '@yogaos/ui';
-import { useAuth } from '../../../context/auth-context';
-import { useAcademyAccess } from '../../../components/academy-access';
+import { EnquiryForm } from '../../../components/enquiry-form';
 import { instituteRequest, cardStyle, buttonStyle } from '../../../lib/institute-api';
 
 export default function Site() {
   const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
-  const { token } = useAuth();
-  const { role, ready } = useAcademyAccess();
   const [published, setPublished] = useState<PublicStudioWebsitePayload | null>(null);
   const [publishedChecked, setPublishedChecked] = useState(false);
   const [catalog, setCatalog] = useState<any>(null);
@@ -39,7 +36,7 @@ export default function Site() {
         setPublished(null);
         setPublishedChecked(true);
         Promise.all([
-          instituteRequest(`/${token ? 'academy' : 'public'}/admissions/catalog/${encodeURIComponent(slug)}`, token),
+          instituteRequest(`/public/admissions/catalog/${encodeURIComponent(slug)}`),
           instituteRequest(`/public/institute/site/${encodeURIComponent(slug)}`),
         ])
           .then(([c, s]) => {
@@ -54,7 +51,7 @@ export default function Site() {
     return () => {
       alive = false;
     };
-  }, [slug, token]);
+  }, [slug]);
 
   if (!publishedChecked) {
     return <p className="py-16 text-center text-sm text-stone-500">Loading studio website…</p>;
@@ -83,7 +80,6 @@ export default function Site() {
   }
 
   // Graceful fallback to existing institute admissions/catalog view if no StudioWebsite is published yet
-  if (!ready) return <p>Loading…</p>;
   if (error) return <p role="alert">{error}</p>;
   if (!catalog) return <p>Loading institute…</p>;
   const money = (v: number) =>
@@ -102,31 +98,24 @@ export default function Site() {
           <img src={home.imageUrl} alt="Institute" className="mt-5 max-h-72 w-full rounded-xl object-cover" />
         )}
         <nav className="mt-6 flex flex-wrap gap-4">
-          {role !== 'careers' && role !== 'training' && (
-            <Link className="rounded bg-amber-300 px-4 py-2 font-semibold text-emerald-950 hover:bg-amber-200" href={`/book/${slug}`}>
-              Book a free trial class
-            </Link>
-          )}
-          {role !== 'careers' && (
-            <a className={buttonStyle} href="#courses">
-              Open admissions
-            </a>
-          )}
-          {(!role || role === 'careers') && (
-            <a className="rounded border px-4 py-2" href="#careers">
-              Teaching careers
-            </a>
-          )}
+          <Link className="rounded bg-amber-300 px-4 py-2 font-semibold text-emerald-950 hover:bg-amber-200" href={`/book/${slug}`}>
+            Book a free trial class
+          </Link>
+          <a className={buttonStyle} href="#enquire">
+            Send an enquiry
+          </a>
+          <a className="rounded border px-4 py-2" href="#courses">
+            Courses
+          </a>
+          <a className="rounded border px-4 py-2" href="#careers">
+            Teaching careers
+          </a>
         </nav>
       </header>
-      {role !== 'careers' && (
         <section id="courses">
-          <h2 className="mb-5 font-serif text-3xl">
-            {role === 'student' ? 'Yoga course admissions' : role ? 'YTTC admissions' : 'Courses & YTTC admissions'}
-          </h2>
+          <h2 className="mb-5 font-serif text-3xl">Courses &amp; YTTC</h2>
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {catalog.courses
-              .filter((o: any) => !role || (role === 'student' ? o.course.kind === 'GENERAL' : o.course.kind === 'YTTC'))
               .map((o: any) => (
                 <article className={`${cardStyle} flex flex-col gap-3`} key={o.id}>
                   {o.course.imageUrl && (
@@ -148,20 +137,14 @@ export default function Site() {
                     <span>{money(o.course.feeMinor)}</span>
                     <span>{o.seats} seats</span>
                   </div>
-                  {o.seats > 0 ? (
-                    <Link className={buttonStyle} href={`/site/${slug}/apply/course/${o.id}`}>
-                      Apply for admission
-                    </Link>
-                  ) : (
-                    <span className="text-sm text-stone-500">Fully booked</span>
-                  )}
+                  <Link className={buttonStyle} href={`/site/${slug}/apply/course/${o.id}`}>
+                    {o.seats > 0 ? 'Enquire about admission' : 'Full · enquire for next batch'}
+                  </Link>
                 </article>
               ))}
           </div>
-          {!catalog.courses.length && <p>No published batches accepting applications.</p>}
+          {!catalog.courses.length && <p>No courses are open for admission right now. Send an enquiry below and the studio will let you know.</p>}
         </section>
-      )}
-      {(!role || role === 'careers') && (
         <section id="careers">
           <h2 className="mb-5 font-serif text-3xl">Teaching careers</h2>
           <div className="grid gap-4 md:grid-cols-2">
@@ -174,15 +157,14 @@ export default function Site() {
                 </p>
                 <p className="my-4 whitespace-pre-line text-sm">{v.description}</p>
                 <Link href={`/site/${slug}/apply/teacher/${v.id}`} className={buttonStyle}>
-                  Apply to teach
+                  Enquire about this role
                 </Link>
               </article>
             ))}
           </div>
           {!catalog.vacancies.length && <p>No open teaching vacancies.</p>}
         </section>
-      )}
-      {role !== 'careers' && (
+      {site?.programs?.length > 0 && (
         <section>
           <h2 className="mb-4 font-serif text-3xl">Retreats &amp; workshops</h2>
           <div className="grid gap-4 md:grid-cols-2">
@@ -193,9 +175,9 @@ export default function Site() {
                   {p.kind} · {p.location}
                 </p>
                 <p>{money(p.feeMinor)}</p>
-                <Link className="text-emerald-600 underline" href="/student">
-                  Student dashboard
-                </Link>
+                <a className="text-emerald-600 underline" href="#enquire">
+                  Enquire
+                </a>
               </article>
             ))}
           </div>
@@ -209,6 +191,9 @@ export default function Site() {
             <p className="mt-3 whitespace-pre-line">{p.content}</p>
           </section>
         ))}
+      <section id="enquire" className={`${cardStyle} scroll-mt-24`}>
+        <EnquiryForm slug={slug} interest={`General enquiry · ${catalog.name}`} title={`Contact ${catalog.name}`} />
+      </section>
     </main>
   );
 }

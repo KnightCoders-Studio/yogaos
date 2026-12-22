@@ -3,6 +3,8 @@ import { ClassTypesController } from './class-types.controller.js';
 import { BatchesController } from './batches.controller.js';
 import { SessionsController } from './sessions.controller.js';
 import { BatchEnrollmentsController } from './batch-enrollments.controller.js';
+import { BatchFeesController } from './batch-fees.controller.js';
+import { BatchFeesService } from './batch-fees.service.js';
 import { SessionAttendanceController } from './session-attendance.controller.js';
 import { ClassTypesService } from './class-types.service.js';
 import { BatchesService } from './batches.service.js';
@@ -19,6 +21,7 @@ import { AuditService } from '../../common/services/audit.service.js';
     BatchesController,
     SessionsController,
     BatchEnrollmentsController,
+    BatchFeesController,
     SessionAttendanceController,
   ],
   providers: [
@@ -26,6 +29,7 @@ import { AuditService } from '../../common/services/audit.service.js';
     BatchesService,
     SessionsService,
     BatchEnrollmentsService,
+    BatchFeesService,
     SessionAttendanceService,
     ConflictValidationService,
     ClassScheduleMaintenance,
@@ -36,6 +40,7 @@ import { AuditService } from '../../common/services/audit.service.js';
     BatchesService,
     SessionsService,
     BatchEnrollmentsService,
+    BatchFeesService,
     SessionAttendanceService,
     ConflictValidationService,
   ],

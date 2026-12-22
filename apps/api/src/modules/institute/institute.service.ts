@@ -133,6 +133,31 @@ export class InstituteService {
     if(await prisma.instituteEnrollment.count({where:{tenantId,courseId,status:{not:'WITHDRAWN'}}})>=course.capacity)bad('Course is full');
     return this.invoices.createInvoice(tenantId,{studentId,branchId:student.homeBranchId,discountAmount:0,notes:`Training fee · ${course.name}`,lineItems:[{description:`Training: ${course.name}`,quantity:1,unitPrice:course.feeMinor/100,discountAmount:0}]},user.id,undefined,undefined,undefined,course.id);
   }
+  /** One step for staff: put a studio student on a YTTC course. A paid course gets its fee invoice (due), collected later in Billing. */
+  async enrollTrainee(user:AuthenticatedUser,courseId:string,studentId:string){
+    const tenantId=this.context(user,'enrollments');
+    const [course,student]=await Promise.all([prisma.instituteCourse.findFirst({where:{tenantId,id:courseId}}),prisma.student.findFirst({where:{tenantId,id:studentId,deletedAt:null,status:'ACTIVE'}})]);
+    if(!course||!student)throw new NotFoundException('Course or student not found');
+    if(course.kind!=='YTTC')bad('Choose a YTTC course');
+    if(course.status!=='OPEN')bad('Course admissions are closed');
+    const existing=await prisma.instituteEnrollment.findFirst({where:{tenantId,courseId,studentId}});
+    if(existing&&existing.status!=='WITHDRAWN')bad('Student is already enrolled in this course');
+    if(await prisma.instituteEnrollment.count({where:{tenantId,courseId,status:{not:'WITHDRAWN'}}})>=course.capacity)bad('Course is full');
+    let invoiceId:string|null=null;
+    if(course.feeMinor>0&&user.effectivePermissions?.includes('billing:record_payment')){
+      const open=await prisma.taxInvoice.findFirst({where:{tenantId,studentId,membershipPlanId:null,studentMembershipId:null,academyCourseApplicationId:null,status:{notIn:['VOID','CREDITED']},lineItems:{some:{metadata:{path:['courseId'],equals:courseId}}}},select:{id:true}});
+      invoiceId=open?.id??(await this.invoices.createInvoice(tenantId,{studentId,branchId:student.homeBranchId,discountAmount:0,notes:`Training fee · ${course.name}`,lineItems:[{description:`Training: ${course.name}`,quantity:1,unitPrice:course.feeMinor/100,discountAmount:0}]},user.id,undefined,undefined,undefined,course.id) as any).id;
+    }
+    return this.transaction(async db=>{
+      if(invoiceId&&await db.instituteEnrollment.count({where:{tenantId,invoiceId,...(existing?{id:{not:existing.id}}:{})}}))invoiceId=null;
+      const data={status:'ACTIVE',invoiceId,trainingMinutes:existing?.trainingMinutes??0,attendancePercent:existing?.attendancePercent??0};
+      const record=existing?await db.instituteEnrollment.update({where:{id:existing.id},data}):await db.instituteEnrollment.create({data:{...data,tenantId,courseId,studentId}});
+      // End open portal logins so the next sign-in opens the YTTC workspace.
+      await db.studentPortalSession.updateMany({where:{tenantId,studentId,revokedAt:null,academyJourney:'student'},data:{revokedAt:new Date()}});
+      await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_TRAINEE_ENROLLED',resourceType:'InstituteEnrollment',resourceId:record.id}});
+      return {enrollmentId:record.id,invoiceId,feeMinor:course.feeMinor};
+    });
+  }
   private eventsAccess(user:AuthenticatedUser){
     const tenantId=this.context(user);
     const permissions=user.effectivePermissions??[];

@@ -161,6 +161,10 @@ export function BatchForm({
   const [endDate, setEndDate] = useState(() =>
     mode === 'edit' && initialBatch && initialBatch.endDate ? initialBatch.endDate.slice(0, 10) : ''
   );
+  /** Regular = ongoing class, students pay every month (no end date). Fixed = runs for a set period. */
+  const [runType, setRunType] = useState<'REGULAR' | 'FIXED'>(() =>
+    mode === 'edit' && initialBatch?.endDate ? 'FIXED' : 'REGULAR'
+  );
   const [instructorId, setInstructorId] = useState(() =>
     mode === 'edit' && initialBatch ? initialBatch.instructorId ?? '' : ''
   );
@@ -325,6 +329,9 @@ export function BatchForm({
     }
     if (!startDate) {
       errors.startDate = 'Start date is required.';
+    }
+    if (runType === 'FIXED' && !endDate) {
+      errors.endDate = 'Fixed-duration classes need an end date.';
     }
     if (startDate && endDate && endDate < startDate) {
       errors.endDate = 'End date cannot be earlier than start date.';
@@ -742,6 +749,42 @@ export function BatchForm({
                 </div>
               )}
 
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-medium text-stone-800 dark:text-stone-200">How does this class run?</legend>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {([
+                    ['REGULAR', 'Regular class', 'Runs every week with no end date. Students pay monthly (or per plan) and renew.'],
+                    ['FIXED', 'Fixed duration', 'Runs for a set period, e.g. a 21-day program or a 3-month course.'],
+                  ] as const).map(([value, title, hint]) => (
+                    <label
+                      key={value}
+                      className={`flex cursor-pointer gap-3 rounded-xl border p-3 transition ${
+                        runType === value
+                          ? 'border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-500/20 dark:bg-emerald-950/30'
+                          : 'border-stone-200 hover:border-stone-300 dark:border-stone-700'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="batch-run-type"
+                        value={value}
+                        checked={runType === value}
+                        onChange={() => {
+                          setRunType(value);
+                          if (value === 'REGULAR') setEndDate('');
+                          if (fieldErrors.endDate) setFieldErrors((p) => ({ ...p, endDate: undefined }));
+                        }}
+                        className="mt-1 accent-emerald-600"
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold text-stone-900 dark:text-stone-100">{title}</span>
+                        <span className="mt-0.5 block text-xs text-stone-500 dark:text-stone-400">{hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label
@@ -774,13 +817,16 @@ export function BatchForm({
                   )}
                 </div>
 
+                {runType === 'FIXED' ? (
                 <div>
                   <label
                     htmlFor="batch-end-date"
                     className="mb-1.5 flex items-center justify-between text-sm font-medium text-stone-800 dark:text-stone-200"
                   >
-                    <span>End Date</span>
-                    <span className="text-xs font-normal text-stone-400">Optional</span>
+                    <span>
+                      End Date <span className="text-red-500">*</span>
+                    </span>
+                    <span className="text-xs font-normal text-stone-400">Required</span>
                   </label>
                   <input
                     id="batch-end-date"
@@ -799,6 +845,11 @@ export function BatchForm({
                     <p className="mt-1 text-xs text-red-600 dark:text-red-400">{fieldErrors.endDate}</p>
                   )}
                 </div>
+                ) : (
+                  <div className="flex items-center rounded-xl border border-dashed border-emerald-300 bg-emerald-50/50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-300">
+                    Regular class: no end date. Each student&apos;s fee is tracked month by month under the batch&apos;s Fees tab.
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>

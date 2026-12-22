@@ -552,3 +552,17 @@ export function createDefaultStudioWebsiteConfig(
     ],
   };
 }
+
+/**
+ * What a signed-in student sees under "Classes & fees": every class the studio runs
+ * (regular monthly and fixed-duration) with its fee plans, plus their own fee status.
+ */
+export interface StudentClassesView {
+  studioName: string;
+  studioSlug: string;
+  currency: string;
+  today: string;
+  batches: Array<PublicWebsiteBatchSummary & { enrolled: boolean }>;
+  myFees: import('./class.js').EnrollmentFeeRow[];
+  myPayments: Array<import('./class.js').EnrollmentPaymentRow & { batchName: string }>;
+}

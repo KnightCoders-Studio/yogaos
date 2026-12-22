@@ -36,8 +36,9 @@ const operations = [
   ['YTTC management', '/yttc', GraduationCap],
   ['Schedule', '/classes/schedule', Calendar],
   ['Admissions & recruitment', '/admissions', GraduationCap],
-  ['Public Batch Registrations', '/website/registrations', ClipboardCheck],
   ['Classes & batches', '/classes', BookOpen],
+  ['Attendance', '/instructor/attendance', ClipboardCheck],
+  ['Join requests & payments', '/website/registrations', ClipboardCheck],
   ['Institute Management', '/institute', Building2],
   ['Teachers', '/teachers', UserCheck],
   ['Leads', '/leads', Users],
@@ -54,14 +55,15 @@ const operations = [
 ] as const;
 const teaching = [
   ['Dashboard', '/instructor', LayoutDashboard],
+  ['Attendance', '/instructor/attendance', ClipboardCheck],
   ['Schedule', '/instructor#schedule', Calendar],
   ['My Batches', '/instructor#batches', GraduationCap],
   ['Resources', '/instructor/resources', BookOpen],
   ['Earnings', '/instructor#earnings', Wallet],
 ] as const;
 const operationSections = [
-  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes'] },
-  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/website/registrations', '/teachers', '/leads'] },
+  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes', '/instructor/attendance', '/website/registrations'] },
+  { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/finance', '/billing/invoices', '/billing', '/payroll'] },
   { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/engagement', '/reports', '/settings'] },
 ] as const;
@@ -153,7 +155,7 @@ export function NavHeader() {
   if (isDelegatedStudentView) return null;
   const links = instructor
     ? teaching.filter(([, href]) => !(isDelegatedTeacherView && href === '/instructor#earnings'))
-    : operations.filter(([, href]) => canOpenStaffPath(activeRole, access, href));
+    : operations.filter(([, href]) => canOpenStaffPath(activeRole, access, href) && (href !== '/website/registrations' || activeRole === 'OWNER'));
   const resolveHref = (href: string) => {
     if (path === '/instructor' && delegatedInstructorQuery && href.startsWith('/instructor')) {
       const hashIdx = href.indexOf('#');
@@ -173,6 +175,7 @@ export function NavHeader() {
           if (currentHash === '#account' || currentHash === '#instructor-profile') return '/instructor#account';
           return '/instructor';
         }
+        if (path === '/instructor/attendance' || path.startsWith('/classes/sessions/')) return '/instructor/attendance';
         if (path === '/classes/schedule' || path.startsWith('/classes/schedule/')) return '/instructor#schedule';
         if (path === '/teaching' || path.startsWith('/teaching/')) return '/instructor#batches';
         if (

@@ -81,6 +81,7 @@ export class FinanceService {
         include: {
           student: { select: { id: true, fullName: true, mobilePhone: true } },
           branch: { select: { id: true, name: true } },
+          batchEnrollment: { select: { batchId: true, batch: { select: { name: true } } } },
         },
         orderBy: { paidAt: 'desc' },
         take: 500,
@@ -262,17 +263,19 @@ export class FinanceService {
       methodMap.set(tx.paymentMode, mItem);
 
       const reg = regByPayment.get(tx.id);
-      if (reg) {
-        const name = batchNameMap.get(reg.batchId) || 'Class Batch';
-        const batchItem = batchRevMap.get(reg.batchId) ?? {
-          key: reg.batchId,
+      // Website registrations and class fees (regular monthly / fixed batches) both count per batch.
+      const revBatchId = reg?.batchId ?? tx.batchEnrollment?.batchId ?? null;
+      if (revBatchId) {
+        const name = batchNameMap.get(revBatchId) || tx.batchEnrollment?.batch?.name || 'Class Batch';
+        const batchItem = batchRevMap.get(revBatchId) ?? {
+          key: revBatchId,
           label: name,
           amount: 0,
           count: 0,
         };
         batchItem.amount = roundMoney(batchItem.amount + amt);
         batchItem.count += 1;
-        batchRevMap.set(reg.batchId, batchItem);
+        batchRevMap.set(revBatchId, batchItem);
       }
 
       const dayKey = tx.paidAt.toISOString().slice(0, 10);

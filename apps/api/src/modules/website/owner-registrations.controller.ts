@@ -51,7 +51,8 @@ export class OwnerRegistrationsController {
       id,
       user.id,
       dto.decision,
-      dto.reviewNote || undefined
+      dto.reviewNote || undefined,
+      { paymentMode: dto.paymentMode, utrReference: dto.utrReference || undefined }
     );
     return {
       success: true,

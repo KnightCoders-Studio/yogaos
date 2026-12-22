@@ -33,6 +33,7 @@ import {
 } from '@yogaos/contracts';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 import { StudentPortalService } from './student-portal.service.js';
+import { BatchFeesService } from '../classes/batch-fees.service.js';
 
 function extractBearer(authHeader?: string): string | undefined {
   if (!authHeader) return undefined;
@@ -113,7 +114,10 @@ export class StudentAuthController {
 @UseGuards(RateLimitGuard)
 @RateLimit(60,60)
 export class StudentPortalController {
-  constructor(private readonly studentPortalService: StudentPortalService) {}
+  constructor(
+    private readonly studentPortalService: StudentPortalService,
+    private readonly batchFees: BatchFeesService,
+  ) {}
 
   @Get('dashboard')
   async getDashboard(@Headers('authorization') authHeader?: string) {
@@ -124,6 +128,14 @@ export class StudentPortalController {
       data,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  /** All studio classes (regular & fixed-duration) with fee plans, and this student's own fees. */
+  @Get('classes')
+  async getClasses(@Headers('authorization') authHeader?: string) {
+    const session = await this.studentPortalService.resolvePortalSession(extractBearer(authHeader));
+    const data = await this.batchFees.studentClasses(session.tenantId, session.studentId);
+    return { success: true, data, timestamp: new Date().toISOString() };
   }
 
   @Get('v2-dashboard')

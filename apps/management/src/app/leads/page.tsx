@@ -7,6 +7,10 @@ import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardContent, Button, Badge, SkeletonTable } from '@yogaos/ui';
 import type { LeadDetails, BranchDetails, LeadActivity, LeadStatusType } from '@yogaos/contracts';
+import { instituteRequest } from '../../lib/institute-api';
+
+/** A lead that enquired about teacher training. */
+const isYttcInterest = (interest?: string | null) => /yttc|teacher training/i.test(interest || '');
 
 const STAGES: { value: LeadStatusType; label: string }[] = [
   { value: 'NEW', label: 'New enquiry' },
@@ -39,7 +43,8 @@ function activityLabel(event: LeadActivity): string {
 }
 
 export default function LeadsPipelinePage() {
-  const { activeTenantId, token } = useAuth();
+  const { activeTenantId, token, activeRole } = useAuth();
+  const canEnrollYttc = ['OWNER', 'MANAGER'].includes(activeRole || '');
   const [leads, setLeads] = useState<LeadDetails[]>([]);
   const [branches, setBranches] = useState<BranchDetails[]>([]);
   const [total, setTotal] = useState(0);
@@ -79,6 +84,21 @@ export default function LeadsPipelinePage() {
   // Convert Lead Modal state
   const [convertingLead, setConvertingLead] = useState<LeadDetails | null>(null);
   const [convertBranchId, setConvertBranchId] = useState('');
+  const [convertAs, setConvertAs] = useState<'REGULAR' | 'YTTC'>('REGULAR');
+  const [yttcCourses, setYttcCourses] = useState<{ id: string; name: string; feeMinor: number }[]>([]);
+  const [yttcCourseId, setYttcCourseId] = useState('');
+  useEffect(() => {
+    if (!convertingLead) return;
+    setConvertAs(canEnrollYttc && isYttcInterest(convertingLead.interestedProgram) ? 'YTTC' : 'REGULAR');
+    if (!canEnrollYttc || !token || !activeTenantId) return;
+    instituteRequest<{ id: string; name: string; kind: string; status: string; feeMinor: number }[]>('/institute/courses?page=1', token, activeTenantId)
+      .then((rows) => {
+        const open = rows.filter((c) => c.kind === 'YTTC' && c.status === 'OPEN');
+        setYttcCourses(open);
+        setYttcCourseId((cur) => (open.some((c) => c.id === cur) ? cur : open[0]?.id || ''));
+      })
+      .catch(() => setYttcCourses([]));
+  }, [convertingLead, canEnrollYttc, token, activeTenantId]);
   const [emergencyName, setEmergencyName] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
   const [emergencyRelation, setEmergencyRelation] = useState('');
@@ -267,18 +287,28 @@ export default function LeadsPipelinePage() {
     if (!convertingLead) return;
     try {
       setError(null);
+      if (convertAs === 'YTTC' && !yttcCourseId) { setError('Choose a YTTC course, or convert as a Student.'); return; }
       const res = await client.convertLead(convertingLead.id, {
         homeBranchId: convertBranchId,
         emergencyContactName: emergencyName,
         emergencyContactPhone: emergencyPhone,
         emergencyContactRelation: emergencyRelation,
       });
+      let doneMessage = res.message;
+      if (convertAs === 'YTTC') {
+        try {
+          const r = await instituteRequest<{ invoiceId: string | null }>(`/institute/academics/courses/${yttcCourseId}/trainees`, token, activeTenantId, 'POST', { studentId: res.studentId });
+          doneMessage = `${convertingLead.fullName} is now a YTTC trainee.${r.invoiceId ? ' The course fee invoice is created — collect it in Billing.' : ''} Set a login PIN on their student page.`;
+        } catch (enrollErr: any) {
+          setError(`Converted to a student, but YTTC enrollment failed: ${enrollErr.message}. Open the student and use "Make YTTC trainee".`);
+        }
+      }
 
       setConvertingLead(null);
       setEmergencyName('');
       setEmergencyPhone('');
       setEmergencyRelation('');
-      setMessage(res.message);
+      setMessage(doneMessage);
       loadLeads();
     } catch (err: any) {
       setError(err.message || 'Failed to convert lead to student');
@@ -665,6 +695,27 @@ export default function LeadsPipelinePage() {
               Converting <strong>{convertingLead.fullName}</strong> ({convertingLead.phone}) into an active student.
             </p>
             <form onSubmit={handleConvertLead} className="space-y-3">
+              {canEnrollYttc && (
+                <div>
+                  <label className="block text-xs font-medium text-stone-700">Convert as</label>
+                  <div className="mt-1 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Convert as">
+                    {([['REGULAR', 'Student'], ['YTTC', 'YTTC trainee']] as const).map(([v, label]) => (
+                      <button key={v} type="button" role="radio" aria-checked={convertAs === v} onClick={() => setConvertAs(v)}
+                        className={`rounded-lg border px-3 py-2 text-sm font-semibold ${convertAs === v ? 'border-violet-600 bg-violet-50 text-violet-800' : 'border-stone-300 text-stone-600'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {isYttcInterest(convertingLead.interestedProgram) && <p className="mt-1 text-[11px] text-violet-700">This lead enquired about teacher training (YTTC).</p>}
+                  {convertAs === 'YTTC' && (yttcCourses.length ? (
+                    <select value={yttcCourseId} onChange={(e) => setYttcCourseId(e.target.value)} aria-label="YTTC course" className="mt-2 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm">
+                      {yttcCourses.map((c) => <option key={c.id} value={c.id}>{c.name}{c.feeMinor ? ` · ₹${(c.feeMinor / 100).toLocaleString('en-IN')}` : ' · Free'}</option>)}
+                    </select>
+                  ) : (
+                    <p className="mt-2 text-xs text-amber-700">No YTTC course is open for admissions. Create one in Institute Management first.</p>
+                  ))}
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium text-stone-700">Home Branch</label>
                 <select

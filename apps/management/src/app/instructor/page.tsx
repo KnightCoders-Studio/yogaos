@@ -11,6 +11,7 @@ import type {
   MyInstructorPayrollResponse,
 } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
+import { AttendanceDueBanner } from '../../components/attendance-due-banner';
 import {
   Card,
   CardContent,
@@ -538,6 +539,8 @@ export default function InstructorHubPage() {
           </Link>
         </div>
       </div>
+
+      {!isDelegatedMode && <AttendanceDueBanner />}
 
       {/* Feedback Banners */}
       {error && (

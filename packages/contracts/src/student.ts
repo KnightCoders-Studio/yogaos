@@ -466,6 +466,8 @@ export const StudentV2SessionSchema = z.object({
   joinWindowState: z.enum(['NOT_APPLICABLE', 'UPCOMING', 'OPEN', 'ENDED', 'CANCELLED']),
   canViewLivePresentation: z.boolean().optional(),
   studentAccess: z.object({ classTimeAccess: z.boolean(), viewSequence: z.boolean(), livePresentation: z.boolean() }),
+  /** Attendance once the class is over: attended, missed, excused, or not marked yet by the teacher. */
+  attendanceStatus: z.enum(['ATTENDED', 'MISSED', 'EXCUSED', 'NOT_MARKED']).nullable().optional(),
 });
 
 export const StudentV2AttendanceItemSchema = z.object({
@@ -521,6 +523,8 @@ export const StudentV2DashboardSchema = z.object({
   }),
   enrollments: z.array(StudentV2EnrollmentSchema),
   upcomingSessions: z.array(StudentV2SessionSchema),
+  /** Finished classes from the last month, newest first. */
+  pastSessions: z.array(StudentV2SessionSchema).optional(),
   nextClass: StudentV2SessionSchema.nullable(),
   attendanceHistory: z.array(StudentV2AttendanceItemSchema),
   attendanceSummary: z.object({

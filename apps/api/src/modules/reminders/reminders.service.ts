@@ -1,3 +1,4 @@
+import { addDays, localDay, paidUntilFrom, storedDay } from '../classes/batch-fees.service.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -622,6 +623,50 @@ export class RemindersService {
         dueAt: reg.createdAt,
       });
       if (added) created.registrations += 1;
+    }
+
+    // 5. Class fees (regular monthly / fixed batches): "paid until" ends within 3 days or has passed.
+    const org = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true, currency: true } });
+    const tz = org?.timezone || 'Asia/Kolkata';
+    const todayLocal = localDay(now, tz);
+    const feeEnrollments = await prisma.batchEnrollment.findMany({
+      where: {
+        tenantId,
+        status: 'ACTIVE',
+        batch: { deletedAt: null, status: { not: 'ARCHIVED' } },
+        payments: { some: { status: 'COMPLETED', periodEnd: { not: null } } },
+      },
+      select: {
+        id: true,
+        payments: { where: { status: 'COMPLETED' }, select: { periodEnd: true } },
+        student: { select: { fullName: true, mobilePhone: true } },
+        batch: { select: { name: true, endDate: true } },
+        pricingPackage: { select: { name: true, effectivePrice: true, currency: true } },
+      },
+      take: 1000,
+    });
+    const remindBy = addDays(todayLocal, 3);
+    for (const e of feeEnrollments) {
+      const paidUntil = paidUntilFrom(e.payments);
+      if (!paidUntil || paidUntil > remindBy) continue;
+      const batchEnd = storedDay(e.batch.endDate);
+      if (batchEnd && paidUntil >= batchEnd) continue; // fixed batch fully paid
+      const overdue = paidUntil < todayLocal;
+      const fee = e.pricingPackage ? ` (${e.pricingPackage.currency} ${Number(e.pricingPackage.effectivePrice).toFixed(0)})` : '';
+      const added = await createOne({
+        sourceModule: 'FINANCE',
+        // One reminder per fee period: a renewal moves paidUntil and creates a fresh key.
+        sourceEntityId: `fee:${e.id}:${paidUntil}`,
+        category: 'FEE',
+        priority: overdue ? 'HIGH' : 'MEDIUM',
+        visibility: 'TEAM',
+        recipientActorId: defaultStaffId,
+        recipientName: defaultStaffName,
+        title: `${overdue ? 'Fee overdue' : 'Fee due'}: ${e.student.fullName} · ${e.batch.name}${fee}`,
+        description: `Paid until ${paidUntil}. Phone: ${e.student.mobilePhone}. Renew from the batch's Fees tab.`,
+        dueAt: overdue ? now : new Date(`${addDays(paidUntil, 1)}T04:30:00Z`),
+      });
+      if (added) created.finance += 1;
     }
 
     created.total = created.classes + created.leads + created.finance + created.registrations;

@@ -376,6 +376,19 @@ export class WebsiteService {
     return this.getPublicWebsite(latest.organization.slug);
   }
 
+  /**
+   * Public listing data (studio, batches with pricing, teachers, branches) that does not
+   * need a published website. Powers the academy's default public home page.
+   */
+  async getPublicShowcase(slug: string) {
+    const org = await this.getActiveOrgBySlug(slug);
+    const publicData = await this.loadPublicDataForTenant(org.id, org.currency);
+    return {
+      studio: { id: org.id, name: org.name, slug: org.slug, currency: org.currency, timezone: org.timezone },
+      ...publicData,
+    };
+  }
+
   async getPublicWebsite(slug: string): Promise<PublicStudioWebsitePayload> {
     const org = await this.getActiveOrgBySlug(slug);
     const record = await prisma.studioWebsite.findUnique({ where: { tenantId: org.id } });

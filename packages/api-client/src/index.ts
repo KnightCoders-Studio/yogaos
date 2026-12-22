@@ -101,6 +101,11 @@ import {
   CreateBatchEnrollmentRequest,
   UpdateBatchEnrollmentRequest,
   TransitionBatchEnrollmentRequest,
+  BatchFeesSummary,
+  StudentClassesView,
+  EnrollmentPaymentRow,
+  EnrollmentFeeRow,
+  RecordEnrollmentPaymentRequest,
   SessionAttendanceRecordDetails,
   SessionAttendanceRosterResponse,
   MarkSessionAttendanceRequest,
@@ -976,6 +981,40 @@ export class ApiClient {
     });
   }
 
+  /** Student portal: every studio class (regular & fixed) with fee plans, plus the student's own fees. */
+  async getStudentClasses(studentToken: string): Promise<StudentClassesView> {
+    return this.request<StudentClassesView>('/public/student-portal/classes', {
+      headers: { Authorization: `Bearer ${studentToken}` },
+    });
+  }
+
+  /** Fees of every active/paused student in a batch (regular monthly or fixed-duration). */
+  async getBatchFees(batchId: string, dueSoonDays?: number): Promise<BatchFeesSummary> {
+    const q = dueSoonDays != null ? `?dueSoonDays=${dueSoonDays}` : '';
+    return this.request<BatchFeesSummary>(`/classes/batches/${batchId}/fees${q}`);
+  }
+
+  /** Studio-wide students whose class fee is overdue, due soon or not set. */
+  async getFeesDue(dueSoonDays?: number): Promise<BatchFeesSummary> {
+    const q = dueSoonDays != null ? `?dueSoonDays=${dueSoonDays}` : '';
+    return this.request<BatchFeesSummary>(`/classes/fees/due${q}`);
+  }
+
+  async listEnrollmentPayments(enrollmentId: string): Promise<EnrollmentPaymentRow[]> {
+    return this.request<EnrollmentPaymentRow[]>(`/classes/enrollments/${enrollmentId}/payments`);
+  }
+
+  /** Renew / mark paid: records the fee and moves "paid until" forward by the plan's duration. */
+  async recordEnrollmentPayment(
+    enrollmentId: string,
+    data: RecordEnrollmentPaymentRequest,
+  ): Promise<{ payment: EnrollmentPaymentRow; fee: EnrollmentFeeRow }> {
+    return this.request<{ payment: EnrollmentPaymentRow; fee: EnrollmentFeeRow }>(`/classes/enrollments/${enrollmentId}/payments`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async transitionBatchEnrollment(
     enrollmentId: string,
     data: TransitionBatchEnrollmentRequest,
@@ -988,6 +1027,16 @@ export class ApiClient {
 
   async getStudentBatchEnrollments(studentId: string): Promise<BatchEnrollmentDetails[]> {
     return this.request<BatchEnrollmentDetails[]>(`/classes/students/${studentId}/enrollments`);
+  }
+
+  /** Today's and recent classes to take attendance for, with present / absent / unmarked counts. */
+  async getMyAttendanceClasses(days = 7): Promise<Array<{
+    sessionId: string; batchId: string | null; batchName: string; title: string; branchName: string; instructorName: string;
+    sessionDate: string; isToday: boolean; startTimestamp: string; endTimestamp: string;
+    status: 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'; deliveryMode: string;
+    totalStudents: number; present: number; absent: number; excused: number; unmarked: number;
+  }>> {
+    return this.request(`/classes/attendance/my-classes?days=${days}`);
   }
 
   async getSessionAttendanceRoster(sessionId: string): Promise<SessionAttendanceRosterResponse> {

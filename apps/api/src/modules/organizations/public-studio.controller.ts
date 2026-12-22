@@ -54,6 +54,26 @@ export class PublicStudioController {
     return org;
   }
 
+  /**
+   * Studios a website visitor can send an enquiry to (name, slug, active branches).
+   * Used by the academy's always-visible "Enquire" button, so it works even before a
+   * studio publishes a website, a course or a vacancy. Public data only.
+   */
+  @Get()
+  async listStudios() {
+    const orgs = await prisma.organization.findMany({
+      where: { deletedAt: null },
+      select: {
+        name: true,
+        slug: true,
+        branches: { where: { isActive: true, deletedAt: null }, select: { id: true, name: true, city: true, streetAddress: true, phone: true, email: true }, orderBy: { name: 'asc' } },
+      },
+      orderBy: { name: 'asc' },
+      take: 200,
+    });
+    return { success: true, data: orgs, timestamp: new Date().toISOString() };
+  }
+
   @Get(':slug')
   async getStudioBySlug(@Param('slug') slug: string): Promise<{
     success: boolean;
