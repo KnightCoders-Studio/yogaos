@@ -3,6 +3,7 @@ import { InstituteController, InstitutePublicController } from './institute.cont
 import { InstituteService } from './institute.service.js';
 import {BillingModule} from '../billing/billing.module.js';
 import {AdmissionsService} from './admissions.service.js';
+import {CoursePurchaseService} from './course-purchase.service.js';
 import {AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController} from './admissions.controller.js';
-@Module({imports:[BillingModule],controllers:[InstituteController,InstitutePublicController,AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController],providers:[InstituteService,AdmissionsService]})
+@Module({imports:[BillingModule],controllers:[InstituteController,InstitutePublicController,AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController],providers:[InstituteService,AdmissionsService,CoursePurchaseService]})
 export class InstituteModule{}

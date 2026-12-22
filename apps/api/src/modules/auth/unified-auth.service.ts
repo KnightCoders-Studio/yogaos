@@ -5,6 +5,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { isYttcTrainee } from '../institute/yttc-trainee.js';
 import * as crypto from 'crypto';
 import { prisma } from '@yogaos/database';
 import type {
@@ -569,10 +570,7 @@ export class UnifiedAuthService {
           throw new UnauthorizedException('Student credentials changed. Sign in again.');
         }
         // A student the studio enrolled in a YTTC course opens the YTTC (training) workspace.
-        const yttc = await tx.instituteEnrollment.count({
-          where: { tenantId: current.tenantId, studentId: current.id, status: { in: ['ACTIVE', 'COMPLETED'] }, rel_courseId: { kind: 'YTTC' } },
-        });
-        const journey: 'student' | 'training' = yttc > 0 ? 'training' : 'student';
+        const journey: 'student' | 'training' = (await isYttcTrainee(tx, current.tenantId, current.id)) ? 'training' : 'student';
         await tx.studentPortalSession.create({
           data: {
             studentId: current.id,

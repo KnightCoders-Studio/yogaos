@@ -9,6 +9,7 @@ import { InstituteService } from '../src/modules/institute/institute.service.js'
 import { InvoicesService } from '../src/modules/billing/invoices.service.js';
 import { NumberingService } from '../src/modules/billing/numbering.service.js';
 import { TaxSettingsService } from '../src/modules/billing/tax-settings.service.js';
+import { assertStudentSessionOrigin } from '../src/common/security/student-session-policy.js';
 
 /** A student the studio enrolls in a YTTC course signs in with their PIN and lands in the YTTC workspace. */
 describe('YTTC trainee PIN login', () => {
@@ -35,6 +36,7 @@ describe('YTTC trainee PIN login', () => {
   afterAll(async () => {
     await store.onModuleDestroy();
     await prisma.studentPortalSession.deleteMany({ where: { tenantId } });
+    await prisma.studentActivity.deleteMany({ where: { tenantId } });
     await prisma.taxInvoice.deleteMany({ where: { tenantId } });
     await prisma.auditLog.deleteMany({ where: { tenantId } });
     await prisma.instituteEnrollment.deleteMany({ where: { tenantId } });
@@ -75,5 +77,13 @@ describe('YTTC trainee PIN login', () => {
       const session = await prisma.studentPortalSession.findFirst({ where: { tenantId, studentId }, orderBy: { createdAt: 'desc' } });
       expect(session?.academyJourney).toBe('training');
     }
+  });
+
+  it('accepts the YTTC PIN session only while the student is still a YTTC trainee', async () => {
+    const session = { parentSessionId: null, tenantId, studentId, academyJourney: 'training', student: { academyUserId: null } };
+    await expect(assertStudentSessionOrigin(session)).resolves.toBeUndefined();
+    await prisma.instituteEnrollment.updateMany({ where: { tenantId, studentId }, data: { status: 'WITHDRAWN' } });
+    await prisma.studentActivity.deleteMany({ where: { tenantId, studentId } });
+    await expect(assertStudentSessionOrigin(session)).rejects.toThrow(/no longer active/);
   });
 });

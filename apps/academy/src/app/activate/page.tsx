@@ -38,7 +38,8 @@ function ActivateForm() {
         token: token.trim(),
         pinOrPassword: pin.trim(),
       });
-      saveJourney('student');
+      const journey = await getApiClient().getStudentPortalDashboard(res.token).then(d => (d.academyJourney === 'training' ? 'training' : 'student')).catch(() => 'student' as const);
+      saveJourney(journey);
       localStorage.setItem('yogaos_student_token', res.token);
       localStorage.setItem(
         'yogaos_student_profile',
@@ -48,7 +49,7 @@ function ActivateForm() {
         })
       );
       window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-      router.replace('/student');
+      router.replace(`/${journey}`);
     } catch (err: any) {
       setError(
         err?.message || 'This activation link is invalid, expired, or has already been used.'

@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { InstituteService } from './institute.service.js';
+import { CoursePurchaseService } from './course-purchase.service.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RateLimitGuard, RateLimit } from '../../common/guards/rate-limit.guard.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
@@ -7,7 +8,11 @@ const ok=(data:unknown)=>({success:true,data,timestamp:new Date().toISOString()}
 @Controller('institute')
 @UseGuards(AuthGuard)
 export class InstituteController{
- constructor(private readonly service:InstituteService){}
+ constructor(private readonly service:InstituteService,private readonly purchases:CoursePurchaseService){}
+ @Get('course-purchases') async coursePurchases(@CurrentUser() u:AuthenticatedUser){return ok(await this.purchases.list(u));}
+ @Post('course-purchases/:id/confirm') async confirmCoursePurchase(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string,@Body() body:unknown){return ok(await this.purchases.confirm(u,id,body));}
+ @Post('course-purchases/:id/reject') async rejectCoursePurchase(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string){return ok(await this.purchases.reject(u,id));}
+ @Post('trainees/:studentId/mark') async markTrainee(@CurrentUser() u:AuthenticatedUser,@Param('studentId') studentId:string){return ok(await this.purchases.markTrainee(u,studentId));}
  @Get('resources') resources(@CurrentUser() u:AuthenticatedUser){return ok(this.service.resources(u));}
  @Get('inventory/categories') async inventoryCategories(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.inventoryCategories(u));}
  @Post('inventory/categories') async createInventoryCategory(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.saveInventoryCategory(u,body));}
@@ -36,7 +41,11 @@ export class InstituteController{
 @UseGuards(RateLimitGuard)
 @RateLimit(60,60)
 export class InstitutePublicController{
- constructor(private readonly service:InstituteService){}
+ constructor(private readonly service:InstituteService,private readonly purchases:CoursePurchaseService){}
+ @Get('student/courses') async studentCourses(@Headers('authorization') auth?:string){return ok(await this.purchases.studentCourses(auth));}
+ @Post('student/courses/:id/purchase') async purchaseCourse(@Headers('authorization') auth:string|undefined,@Param('id') id:string,@Body() body:unknown){return ok(await this.purchases.purchase(auth,id,body));}
+ @Post('student/purchases/:id/pay-test') async payCourseTest(@Headers('authorization') auth:string|undefined,@Param('id') id:string){return ok(await this.purchases.payOnlineTest(auth,id));}
+ @Post('student/purchases/:id/cancel') async cancelCoursePurchase(@Headers('authorization') auth:string|undefined,@Param('id') id:string){return ok(await this.purchases.cancelByTrainee(auth,id));}
  @Get('certificate/:number') async verify(@Param('number') number:string){return ok(await this.service.verify(number));}
  @Get('site/:slug') async site(@Param('slug') slug:string){return ok(await this.service.publicSite(slug));}
  @Get('student') async student(@Headers('authorization') auth?:string){return ok(await this.service.studentOverview(auth));}

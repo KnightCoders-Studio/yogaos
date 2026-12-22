@@ -10,6 +10,7 @@ import { assertAllBranchesAccess, extractUserBranchScope } from '../../common/ut
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
 import { isProgramInstructorParticipant } from './event-eligibility.js';
+import { markYttcTrainee } from './yttc-trainee.js';
 import { yttcProgress } from './yttc-progress.js';
 
 const external: Record<string, { model: string; label: string; filter: Record<string, unknown> }> = {
@@ -152,6 +153,7 @@ export class InstituteService {
       if(invoiceId&&await db.instituteEnrollment.count({where:{tenantId,invoiceId,...(existing?{id:{not:existing.id}}:{})}}))invoiceId=null;
       const data={status:'ACTIVE',invoiceId,trainingMinutes:existing?.trainingMinutes??0,attendancePercent:existing?.attendancePercent??0};
       const record=existing?await db.instituteEnrollment.update({where:{id:existing.id},data}):await db.instituteEnrollment.create({data:{...data,tenantId,courseId,studentId}});
+      await markYttcTrainee(db,tenantId,studentId,user.id);
       // End open portal logins so the next sign-in opens the YTTC workspace.
       await db.studentPortalSession.updateMany({where:{tenantId,studentId,revokedAt:null,academyJourney:'student'},data:{revokedAt:new Date()}});
       await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_TRAINEE_ENROLLED',resourceType:'InstituteEnrollment',resourceId:record.id}});

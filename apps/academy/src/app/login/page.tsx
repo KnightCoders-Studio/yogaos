@@ -73,7 +73,9 @@ function AcademyUnifiedLoginContent() {
 
     if (res.portal === 'STUDENT_PORTAL' && res.token && res.student && res.studio) {
       if (user) await logout();
-      saveJourney('student');
+      // A studio-enrolled YTTC trainee signs in with their PIN too: open the workspace the server chose.
+      const studentJourney = res.academyJourney === 'training' ? 'training' : 'student';
+      saveJourney(studentJourney);
       localStorage.setItem('yogaos_student_token', res.token);
       localStorage.setItem(
         'yogaos_student_profile',
@@ -83,7 +85,7 @@ function AcademyUnifiedLoginContent() {
         })
       );
       window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-      router.replace('/student');
+      router.replace(`/${studentJourney}`);
       return;
     }
 
@@ -173,7 +175,9 @@ function AcademyUnifiedLoginContent() {
     studio: { name: string };
   }) => {
     if (user) await logout();
-    saveJourney('student');
+    // Ask the server which workspace this login belongs to (YTTC trainees get "training").
+    const journey = await getApiClient().getStudentPortalDashboard(res.token).then(d => (d.academyJourney === 'training' ? 'training' : 'student')).catch(() => 'student' as const);
+    saveJourney(journey);
     localStorage.setItem('yogaos_student_token', res.token);
     localStorage.setItem(
       'yogaos_student_profile',
@@ -183,7 +187,7 @@ function AcademyUnifiedLoginContent() {
       })
     );
     window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-    router.push('/student');
+    router.push(`/${journey}`);
   };
 
   const handleRequestStudentOtp = async (e: React.FormEvent, chosenSlug?: string) => {

@@ -1,11 +1,15 @@
 import {prisma} from '@yogaos/database';
 import {UnauthorizedException} from '@nestjs/common';
 import {isLearningJourney,journeyCourseFilter} from '../guards/academy-role.js';
+import {isYttcTrainee} from '../../modules/institute/yttc-trainee.js';
 export async function assertStudentSessionOrigin(s:{parentSessionId:string|null;tenantId:string;studentId:string;academyJourney:string;student:{academyUserId:string|null}}){
  if(!isLearningJourney(s.academyJourney))throw new UnauthorizedException('Invalid student account type');
  if(!s.parentSessionId){
-  if(s.academyJourney!=='student'||s.student.academyUserId||await prisma.courseApplication.count({where:{tenantId:s.tenantId,studentId:s.studentId}}))throw new UnauthorizedException('Sign in to your Academy account');
-  return;
+  if(s.student.academyUserId||await prisma.courseApplication.count({where:{tenantId:s.tenantId,studentId:s.studentId}}))throw new UnauthorizedException('Sign in to your Academy account');
+  if(s.academyJourney==='student')return;
+  // PIN sign-in of a trainee the studio enrolled on a YTTC course: valid only while that enrollment is active.
+  if(s.academyJourney==='training'&&await isYttcTrainee(prisma,s.tenantId,s.studentId))return;
+  throw new UnauthorizedException('YTTC trainee access is no longer active. Contact your studio.');
  }
  const p=await prisma.session.findUnique({where:{id:s.parentSessionId},include:{user:true}});
  if(!p||p.portal!=='ACADEMY'||p.revokedAt||p.expiresAt<=new Date()||p.user.deletedAt||p.user.academyJourney!==s.academyJourney)throw new UnauthorizedException('Academy session expired. Sign in again.');

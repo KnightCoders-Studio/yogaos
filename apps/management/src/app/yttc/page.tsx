@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AdmissionDecision } from '../../components/admission-decision';
 import { useAuth } from '../../context/auth-context';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../../lib/institute-api';
+import { CoursePurchasesCard } from '../../components/course-purchases-card';
 
 type Course = { id: string; name: string; kind: string; feeMinor: number };
 type Batch = { id: string; name: string; startDate: string; endDate: string | null; assignedTo?: string | null };
@@ -151,6 +152,8 @@ export default function YttcManagement() {
         <button type="button" onClick={() => void load()} className="rounded-lg border border-emerald-300 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-900" disabled={busy}>Refresh</button>
       </div>
     </header>
+
+    <CoursePurchasesCard hideWhenEmpty={false} />
 
     <nav aria-label="YTTC workflow" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
       {views.map(item => <button key={item.id} type="button" onClick={() => { setView(item.id); setQuery(''); setMessage(''); }} aria-current={view === item.id ? 'step' : undefined} className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${view === item.id ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100' : 'border-stone-200 bg-white hover:border-emerald-400 dark:border-stone-800 dark:bg-stone-900'}`}>

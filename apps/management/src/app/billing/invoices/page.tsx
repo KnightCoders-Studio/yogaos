@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { JoinRequestsCard } from '../../../components/join-requests-card';
+import { CoursePurchasesCard } from '../../../components/course-purchases-card';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
@@ -185,6 +186,7 @@ function InvoiceList() {
 
       {/* Class join requests (website) waiting for the owner to confirm payment */}
       {activeRole === 'OWNER' && <div className="mb-6"><JoinRequestsCard /></div>}
+      {activeRole === 'OWNER' && <div className="mb-6"><CoursePurchasesCard /></div>}
 
       {/* Notifications */}
       {error && (

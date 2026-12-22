@@ -1,4 +1,5 @@
 import {assertStudentSessionOrigin} from '../../common/security/student-session-policy.js';
+import { isYttcTrainee } from '../institute/yttc-trainee.js';
 import { localAuthDebugEnabled } from '../../common/security/dev-auth-policy.js';
 import {
   Injectable,
@@ -177,7 +178,9 @@ export class StudentPortalService {
       if (!linked || linked.academyUserId || linked.courseApplications.length || isOwnerStudentPassword(linked.portalPinHash)) {
         throw new UnauthorizedException('Sign in on the main login page with your current credentials.');
       }
-      await tx.studentPortalSession.create({ data: { studentId, tenantId, tokenHash, expiresAt } });
+      // A trainee the studio enrolled on a YTTC course gets the YTTC (training) workspace.
+      const training = await isYttcTrainee(tx, tenantId, studentId);
+      await tx.studentPortalSession.create({ data: { studentId, tenantId, tokenHash, expiresAt, academyJourney: training ? 'training' : 'student' } });
     });
 
     return rawToken;

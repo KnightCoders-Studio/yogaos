@@ -86,7 +86,7 @@ export default function StudentsListPage() {
       .then((rows) => {
         const open = rows.filter((c) => c.kind === 'YTTC' && c.status === 'OPEN');
         setYttcCourses(open);
-        setYttcCourseId((cur) => cur || open[0]?.id || '');
+        setYttcCourseId((cur) => (open.some((c) => c.id === cur) ? cur : ''));
       })
       .catch(() => setYttcCourses([]));
   }, [showRegisterModal, token, activeTenantId, activeRole]);
@@ -155,7 +155,6 @@ export default function StudentsListPage() {
     try {
       setError(null);
       setNotice(null);
-      if (studentType === 'YTTC' && !yttcCourseId) { setError('Choose a YTTC course.'); return; }
       const created = await client.createStudent({
         homeBranchId,
         fullName,
@@ -185,8 +184,13 @@ export default function StudentsListPage() {
 
       if (studentType === 'YTTC') {
         try {
-          const r = await instituteRequest<{ invoiceId: string | null; feeMinor: number }>(`/institute/academics/courses/${yttcCourseId}/trainees`, token, activeTenantId, 'POST', { studentId: created.id });
-          setNotice(`${fullName} added as a YTTC trainee.${r.invoiceId ? ' The course fee invoice is created — collect it in Billing.' : ''} Set a login PIN so they can open the YTTC dashboard.`);
+          if (yttcCourseId) {
+            const r = await instituteRequest<{ invoiceId: string | null; feeMinor: number }>(`/institute/academics/courses/${yttcCourseId}/trainees`, token, activeTenantId, 'POST', { studentId: created.id });
+            setNotice(`${fullName} added as a YTTC trainee.${r.invoiceId ? ' The course fee invoice is created — collect it in Billing.' : ''} Set a login PIN so they can open the YTTC dashboard.`);
+          } else {
+            await instituteRequest(`/institute/trainees/${created.id}/mark`, token, activeTenantId, 'POST');
+            setNotice(`${fullName} added as a YTTC trainee. Set a login PIN — they will see YTTC courses on their dashboard, buy one, and you confirm the payment.`);
+          }
         } catch (enrollErr: any) {
           setError(`Student created, but YTTC enrollment failed: ${enrollErr.message}. Open the student and use the YTTC card.`);
         }
@@ -1054,16 +1058,13 @@ export default function StudentsListPage() {
                     ))}
                   </div>
                   {studentType === 'YTTC' && (
-                    yttcCourses.length ? (
-                      <div className="mt-2">
-                        <select value={yttcCourseId} onChange={(e) => setYttcCourseId(e.target.value)} className="block w-full rounded border border-stone-300 px-3 py-1.5 text-sm" aria-label="YTTC course">
-                          {yttcCourses.map((c) => <option key={c.id} value={c.id}>{c.name}{c.feeMinor ? ` · ₹${(c.feeMinor / 100).toLocaleString('en-IN')}` : ' · Free'}</option>)}
-                        </select>
-                        <p className="mt-1 text-[11px] text-stone-500">They see only this YTTC course (no regular batches) when they sign in. The fee invoice is created as due.</p>
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-xs text-amber-700">No YTTC course is open for admissions. Create one in Institute Management first.</p>
-                    )
+                    <div className="mt-2">
+                      <select value={yttcCourseId} onChange={(e) => setYttcCourseId(e.target.value)} className="block w-full rounded border border-stone-300 px-3 py-1.5 text-sm" aria-label="YTTC course">
+                        <option value="">Trainee chooses & buys a course on their dashboard</option>
+                        {yttcCourses.map((c) => <option key={c.id} value={c.id}>Enroll now: {c.name}{c.feeMinor ? ` · ₹${(c.feeMinor / 100).toLocaleString('en-IN')}` : ' · Free'}</option>)}
+                      </select>
+                      <p className="mt-1 text-[11px] text-stone-500">{yttcCourseId ? 'Enrolled straight away; the fee invoice is created as due.' : 'They sign in to the YTTC dashboard (no regular batches), buy a course, and you confirm the payment.'}</p>
+                    </div>
                   )}
                 </div>
               )}
