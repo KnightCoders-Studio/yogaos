@@ -21,6 +21,11 @@ import { KokoroTtsProvider } from '../src/modules/media/tts/kokoro-tts.provider.
 import { TtsService } from '../src/modules/media/tts/tts.service.js';
 import { ElementTemplatesService } from '../src/modules/element-templates/element-templates.service.js';
 
+const ttsModelDir = process.env.TTS_MODEL_DIR || path.resolve(process.cwd(), 'tts-models');
+const hasTtsModel =
+  fs.existsSync(path.join(ttsModelDir, 'voices-v1.0.bin')) &&
+  ['kokoro-v1.0.int8.onnx', 'kokoro-v1.0.onnx'].some((f) => fs.existsSync(path.join(ttsModelDir, f)));
+
 describe('Phase 1 Integration Tests (Media Protection, Kokoro TTS & Element Templates)', () => {
   const audit = new AuditService();
   const mediaService = new MediaService(audit);
@@ -278,7 +283,8 @@ describe('Phase 1 Integration Tests (Media Protection, Kokoro TTS & Element Temp
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it(
+  // The voice model files are a separate download, so this needs a machine that has them.
+  it.skipIf(!hasTtsModel)(
     'generates real Kokoro TTS audio, caches per tenant, and preserves immutability on regeneration',
     { timeout: 60000 },
     async () => {

@@ -31,7 +31,7 @@ test('Both Management and Academy NavHeaders integrate Chats and live unread cou
   assert.match(mgmtNav, /\/chats\/unread-count/);
   assert.match(mgmtNav, /\['Chats',\s*'\/chats'/);
 
-  const acadNav = readRepo('apps/academy/src/components/nav-header.tsx');
+  const acadNav = readRepo('apps/academy/src/components/workspace-header.tsx');
   assert.match(acadNav, /\/chats\/unread-count/);
 
   const acadPolicy = readRepo('apps/academy/src/lib/workspace-policy.ts');

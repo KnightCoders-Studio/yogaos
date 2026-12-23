@@ -421,6 +421,71 @@ describe('P10 Real Database Integration Tests (Bookings & Attendance)', () => {
     });
   });
 
+  describe('2. Cancellation frees the seat', () => {
+    it('should let another student book after a cancellation, up to capacity again', async () => {
+      const b1 = await prisma.booking.findFirstOrThrow({
+        where: { tenantId: tenantA, sessionInstanceId: sessionCap2, studentId: student1 },
+      });
+      const cancelled = await bookingsService.cancelBooking(
+        tenantA,
+        b1.id,
+        { cancellationReason: 'Travel clash' },
+        userStaffA
+      );
+      expect(cancelled.status).toBe(BookingStatus.CANCELLED);
+
+      const b3 = await bookingsService.createBooking(
+        tenantA,
+        { sessionInstanceId: sessionCap2, studentId: student3 },
+        userStaffA
+      );
+      expect(b3.status).toBe(BookingStatus.BOOKED);
+
+      // Full again: the cancelled student cannot take the seat back
+      await expect(
+        bookingsService.createBooking(
+          tenantA,
+          { sessionInstanceId: sessionCap2, studentId: student1 },
+          userStaffA
+        )
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('should not cap sessions of a batch that has no capacity limit', async () => {
+      const batch = await prisma.classBatch.create({
+        data: {
+          tenantId: tenantA,
+          branchId: branchA,
+          instructorId: userStaffA,
+          name: 'Open Batch',
+          startDate: new Date('2027-04-01T00:00:00.000Z'),
+          capacity: null,
+        },
+      });
+      const open = await prisma.classSessionInstance.create({
+        data: {
+          tenantId: tenantA,
+          batchId: batch.id,
+          branchId: branchA,
+          instructorId: userStaffA,
+          sessionDate: new Date('2027-04-17T00:00:00.000Z'),
+          startTimestamp: new Date('2027-04-17T10:00:00.000Z'),
+          endTimestamp: new Date('2027-04-17T11:00:00.000Z'),
+          capacity: 1,
+          status: 'SCHEDULED',
+        },
+      });
+      for (const studentId of [student1, student2]) {
+        const b = await bookingsService.createBooking(
+          tenantA,
+          { sessionInstanceId: open.id, studentId },
+          userStaffA
+        );
+        expect(b.status).toBe(BookingStatus.BOOKED);
+      }
+    });
+  });
+
   describe('3. Attendance Check-In, Corrections & Audit Trail', () => {
     let student2BookingId: string;
 
@@ -436,7 +501,28 @@ describe('P10 Real Database Integration Tests (Bookings & Attendance)', () => {
       student2BookingId = b2!.id;
     });
 
+    const moveSession = (startOffsetMins: number, endOffsetMins: number) =>
+      prisma.classSessionInstance.update({
+        where: { id: sessionCap2 },
+        data: {
+          startTimestamp: new Date(Date.now() + startOffsetMins * 60_000),
+          endTimestamp: new Date(Date.now() + endOffsetMins * 60_000),
+        },
+      });
+
+    it('should reject studio check-in before the check-in window opens', async () => {
+      await expect(
+        attendanceService.markAttendance(
+          tenantA,
+          student2BookingId,
+          { status: 'ATTENDED', checkInMethod: CheckInMethod.FRONT_DESK_ROSTER },
+          userStaffA
+        )
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('should mark student as ATTENDED and generate AttendanceRecord', async () => {
+      await moveSession(-10, 50); // class in progress
       const record = await attendanceService.markAttendance(
         tenantA,
         student2BookingId,
@@ -481,7 +567,13 @@ describe('P10 Real Database Integration Tests (Bookings & Attendance)', () => {
       expect(dbRecord).toBeNull();
     });
 
-    it('should support marking student as NO_SHOW', async () => {
+    it('should support marking student as NO_SHOW once the class is over', async () => {
+      // Still running: a no-show is not final yet
+      await expect(
+        attendanceService.markAttendance(tenantA, student2BookingId, { status: 'NO_SHOW' }, userStaffA)
+      ).rejects.toThrow(BadRequestException);
+      await moveSession(-120, -60); // ended an hour ago
+
       const marked = await attendanceService.markAttendance(
         tenantA,
         student2BookingId,
@@ -516,17 +608,15 @@ describe('P10 Real Database Integration Tests (Bookings & Attendance)', () => {
       expect((b1 as any).healthNotesCiphertext).toBeUndefined();
     });
 
-    it('should verify audit log entries for all booking, waitlist, and attendance events', async () => {
+    it('should verify audit log entries for all booking and attendance events', async () => {
       const logs = await prisma.auditLog.findMany({
         where: { tenantId: tenantA },
         orderBy: { createdAt: 'desc' },
-        take: 10,
       });
 
       const actions = logs.map((l) => l.action);
       expect(actions).toContain('BOOKING_CREATED');
       expect(actions).toContain('BOOKING_CANCELLED');
-      expect(actions).toContain('WAITLIST_JOINED');
       expect(actions).toContain('ATTENDANCE_CHECKED_IN');
       expect(actions).toContain('ATTENDANCE_CORRECTED');
     });

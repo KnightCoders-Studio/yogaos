@@ -242,6 +242,7 @@ describe('YogaOS: Student Cards Enrichment & Owner Delegated Dashboard Access', 
     const json = JSON.stringify(res.data);
     expect(json).not.toContain('hasHealthAlert');
     expect(json).not.toContain('Guardian Hidden');
+    expect(json).not.toContain('emergencyContact');
 
     // Audit log records real Owner actor vs target student
     const auditRow = await prisma.auditLog.findFirst({

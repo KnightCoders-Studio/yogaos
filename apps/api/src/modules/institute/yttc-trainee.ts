@@ -18,6 +18,16 @@ export async function isYttcTrainee(db: Db, tenantId: string, studentId: string)
   return marked > 0 || enrolled > 0;
 }
 
+/** Which of these students are YTTC trainees (same rule as isYttcTrainee, in two queries). */
+export async function yttcTraineeIds(db: Db, tenantId: string, studentIds: string[]): Promise<Set<string>> {
+  if (studentIds.length === 0) return new Set();
+  const [marked, enrolled] = await Promise.all([
+    db.studentActivity.findMany({ where: { tenantId, studentId: { in: studentIds }, activityType: YTTC_TRAINEE_ACTIVITY }, select: { studentId: true } }),
+    db.instituteEnrollment.findMany({ where: { tenantId, studentId: { in: studentIds }, status: { in: ['ACTIVE', 'COMPLETED'] }, rel_courseId: { kind: 'YTTC' } }, select: { studentId: true } }),
+  ]);
+  return new Set([...marked, ...enrolled].map((r) => r.studentId));
+}
+
 /** Mark a student as a YTTC trainee (idempotent). */
 export async function markYttcTrainee(db: Db, tenantId: string, studentId: string, userId: string | null) {
   if (await db.studentActivity.count({ where: { tenantId, studentId, activityType: YTTC_TRAINEE_ACTIVITY } })) return false;

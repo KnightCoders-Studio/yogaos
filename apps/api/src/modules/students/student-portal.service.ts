@@ -577,11 +577,27 @@ export class StudentPortalService {
 
   /**
    * V2 Enrollment-based Student Dashboard (strictly self-scoped from authenticated token).
-   * Excludes staff-only health/guardian details and other students' records.
+   * Excludes staff-only health details and other students' records.
    */
   async getV2Dashboard(rawToken?: string): Promise<StudentV2Dashboard> {
     const portal = await this.authenticatePortalToken(rawToken);
-    return this.getV2DashboardForStudent(portal.tenantId, portal.studentId);
+    return this.getOwnV2Dashboard(portal.tenantId, portal.studentId);
+  }
+
+  /** The student's own view: the shared dashboard plus their own emergency contact, which they can edit. */
+  private async getOwnV2Dashboard(tenantId: string, studentId: string): Promise<StudentV2Dashboard> {
+    const [dashboard, contact] = await Promise.all([
+      this.getV2DashboardForStudent(tenantId, studentId),
+      prisma.student.findFirstOrThrow({
+        where: { id: studentId, tenantId },
+        select: {
+          emergencyContactName: true,
+          emergencyContactPhone: true,
+          emergencyContactRelation: true,
+        },
+      }),
+    ]);
+    return { ...dashboard, student: { ...dashboard.student, ...contact } };
   }
 
   /**
@@ -606,9 +622,6 @@ export class StudentPortalService {
           createdAt: true,
           billingAddress: true,
           billingStateCode: true,
-          emergencyContactName: true,
-          emergencyContactPhone: true,
-          emergencyContactRelation: true,
           homeBranchId: true,
           homeBranch: { select: { name: true } },
         },
@@ -802,9 +815,6 @@ export class StudentPortalService {
         joinedAt: student.createdAt.toISOString(),
         billingAddress: (student.billingAddress as Record<string, any> | null) ?? null,
         billingStateCode: student.billingStateCode ?? null,
-        emergencyContactName: student.emergencyContactName,
-        emergencyContactPhone: student.emergencyContactPhone,
-        emergencyContactRelation: student.emergencyContactRelation,
       },
       studio: {
         id: organization.id,
@@ -1144,7 +1154,7 @@ export class StudentPortalService {
       },
     });
 
-    const refreshed = await this.getV2DashboardForStudent(portal.tenantId, portal.studentId);
+    const refreshed = await this.getOwnV2Dashboard(portal.tenantId, portal.studentId);
     return refreshed.student;
   }
 

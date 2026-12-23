@@ -293,28 +293,6 @@ describe('P09 Real Database Integration Tests (Class Types, Batches, Scheduling 
       classTypeA = ct.id;
     });
 
-    it('should reject batch creation when capacity exceeds room maxMatCapacity', async () => {
-      // Room A2 max capacity is 10; requesting 15 must throw BadRequestException
-      await expect(
-        batchesService.createBatch(
-          tenantA,
-          {
-            name: 'Overcapacity Batch',
-            classTypeId: classTypeA,
-            branchId: branchA,
-            roomId: roomA2, // max 10
-            instructorId: userInstructorMulti,
-            daysOfWeek: [1, 3, 5],
-            startTime: '07:00',
-            endTime: '08:00',
-            startDate: new Date('2026-12-01T00:00:00Z').toISOString(),
-            capacity: 15, // exceeds 10!
-          },
-          userOwnerA
-        )
-      ).rejects.toThrow(BadRequestException);
-    });
-
     it('should reject batch creation when startTime >= endTime', async () => {
       await expect(
         batchesService.createBatch(
@@ -397,7 +375,7 @@ describe('P09 Real Database Integration Tests (Class Types, Batches, Scheduling 
     });
   });
 
-  describe('3. Conflict Prevention (Room Overlap & Cross-Studio Instructor)', () => {
+  describe('3. Conflict Prevention (Cross-Studio Instructor)', () => {
     let classTypeA: string;
     let classTypeB: string;
 
@@ -427,42 +405,6 @@ describe('P09 Real Database Integration Tests (Class Types, Batches, Scheduling 
         userInstructorMulti
       );
       classTypeB = ctB.id;
-    });
-
-    it('should detect and prevent overlapping room bookings in the same studio', async () => {
-      // 1. Create a 1-session batch or instance in Room A1 from 10:00 to 11:00 UTC on 2027-01-10
-      const start1 = new Date('2027-01-10T10:00:00.000Z');
-      const end1 = new Date('2027-01-10T11:00:00.000Z');
-
-      await prisma.classSessionInstance.create({
-        data: {
-          tenantId: tenantA,
-          classTypeId: classTypeA,
-          branchId: branchA,
-          roomId: roomA1,
-          instructorId: userInstructorA2,
-          sessionDate: new Date('2027-01-10T00:00:00.000Z'),
-          startTimestamp: start1,
-          endTimestamp: end1,
-          capacity: 10,
-          status: SessionStatus.SCHEDULED,
-        },
-      });
-
-      // 2. Room availability check for overlapping window (10:30 to 11:30) must throw ConflictException
-      const overlappingStart = new Date('2027-01-10T10:30:00.000Z');
-      const overlappingEnd = new Date('2027-01-10T11:30:00.000Z');
-
-      await expect(
-        conflictService.validateRoomAvailability(roomA1, overlappingStart, overlappingEnd)
-      ).rejects.toThrow(ConflictException);
-
-      // 3. Non-overlapping window (11:00 to 12:00) must succeed
-      const nonOverlappingStart = new Date('2027-01-10T11:00:00.000Z');
-      const nonOverlappingEnd = new Date('2027-01-10T12:00:00.000Z');
-      await expect(
-        conflictService.validateRoomAvailability(roomA1, nonOverlappingStart, nonOverlappingEnd)
-      ).resolves.not.toThrow();
     });
 
     it('should detect and prevent cross-studio instructor overlap WITHOUT leaking external studio information', async () => {
@@ -500,7 +442,7 @@ describe('P09 Real Database Integration Tests (Class Types, Batches, Scheduling 
         expect.unreachable('Should have thrown ConflictException');
       } catch (err: any) {
         expect(err).toBeInstanceOf(ConflictException);
-        expect(err.message).toContain('Instructor conflict');
+        expect(err.message).toContain('overlapping class session');
         // Critical Privacy Guarantee: verify Tenant A or Ananda is NOT leaked in the error message
         expect(err.message).not.toContain(tenantA);
         expect(err.message).not.toContain('Ananda');

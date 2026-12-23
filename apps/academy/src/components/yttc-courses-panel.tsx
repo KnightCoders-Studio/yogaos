@@ -57,7 +57,7 @@ export function YttcCoursesPanel({ token, onEnrolled }: { token: string; onEnrol
   const enrolled = courses?.filter((c) => c.state === 'ENROLLED') ?? [];
 
   return (
-    <section id="yttc-courses" aria-labelledby="yttc-courses-title" className="rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-stone-900 sm:p-7">
+    <section id="yttc-courses" aria-labelledby="yttc-courses-title" className="scroll-mt-28 rounded-3xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900 dark:bg-stone-900 sm:p-7">
       <div className="flex items-center gap-2">
         <GraduationCap className="h-5 w-5 text-emerald-700 dark:text-emerald-300" aria-hidden />
         <h2 id="yttc-courses-title" className="font-serif text-2xl text-stone-900 dark:text-stone-100">YTTC courses</h2>

@@ -20,5 +20,5 @@ test('Academy main login accepts registered email or mobile and uses Unified Log
   const page = read('../../academy/src/app/login/page.tsx');
   assert.match(page, /Email or mobile number/);
   assert.match(page, /unifiedLogin\(/);
-  assert.match(page, /8-digit password/);
+  assert.match(page, /password your studio gave you/);
 });

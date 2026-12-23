@@ -85,20 +85,10 @@ export default function LeadsPipelinePage() {
   const [convertingLead, setConvertingLead] = useState<LeadDetails | null>(null);
   const [convertBranchId, setConvertBranchId] = useState('');
   const [convertAs, setConvertAs] = useState<'REGULAR' | 'YTTC'>('REGULAR');
-  const [yttcCourses, setYttcCourses] = useState<{ id: string; name: string; feeMinor: number }[]>([]);
-  const [yttcCourseId, setYttcCourseId] = useState('');
   useEffect(() => {
     if (!convertingLead) return;
     setConvertAs(canEnrollYttc && isYttcInterest(convertingLead.interestedProgram) ? 'YTTC' : 'REGULAR');
-    if (!canEnrollYttc || !token || !activeTenantId) return;
-    instituteRequest<{ id: string; name: string; kind: string; status: string; feeMinor: number }[]>('/institute/courses?page=1', token, activeTenantId)
-      .then((rows) => {
-        const open = rows.filter((c) => c.kind === 'YTTC' && c.status === 'OPEN');
-        setYttcCourses(open);
-        setYttcCourseId((cur) => (open.some((c) => c.id === cur) ? cur : ''));
-      })
-      .catch(() => setYttcCourses([]));
-  }, [convertingLead, canEnrollYttc, token, activeTenantId]);
+  }, [convertingLead, canEnrollYttc]);
   const [emergencyName, setEmergencyName] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
   const [emergencyRelation, setEmergencyRelation] = useState('');
@@ -296,15 +286,10 @@ export default function LeadsPipelinePage() {
       let doneMessage = res.message;
       if (convertAs === 'YTTC') {
         try {
-          if (yttcCourseId) {
-            const r = await instituteRequest<{ invoiceId: string | null }>(`/institute/academics/courses/${yttcCourseId}/trainees`, token, activeTenantId, 'POST', { studentId: res.studentId });
-            doneMessage = `${convertingLead.fullName} is now a YTTC trainee.${r.invoiceId ? ' The course fee invoice is created — collect it in Billing.' : ''} Set a login PIN on their student page.`;
-          } else {
-            await instituteRequest(`/institute/trainees/${res.studentId}/mark`, token, activeTenantId, 'POST');
-            doneMessage = `${convertingLead.fullName} is now a YTTC trainee. Set a login PIN on their student page — they buy a course on their dashboard and you confirm the payment.`;
-          }
+          await instituteRequest(`/institute/trainees/${res.studentId}/mark`, token, activeTenantId, 'POST');
+          doneMessage = `${convertingLead.fullName} is now a YTTC trainee. Set a login PIN on their student page — they buy a course on their dashboard and you confirm the payment.`;
         } catch (enrollErr: any) {
-          setError(`Converted to a student, but YTTC enrollment failed: ${enrollErr.message}. Open the student and use "Make YTTC trainee".`);
+          setError(`Converted to a student, but not marked as a YTTC trainee: ${enrollErr.message}. Open the student and use "Make YTTC trainee".`);
         }
       }
 
@@ -712,10 +697,7 @@ export default function LeadsPipelinePage() {
                   </div>
                   {isYttcInterest(convertingLead.interestedProgram) && <p className="mt-1 text-[11px] text-violet-700">This lead enquired about teacher training (YTTC).</p>}
                   {convertAs === 'YTTC' && (
-                    <select value={yttcCourseId} onChange={(e) => setYttcCourseId(e.target.value)} aria-label="YTTC course" className="mt-2 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm">
-                      <option value="">Trainee chooses & buys a course on their dashboard</option>
-                      {yttcCourses.map((c) => <option key={c.id} value={c.id}>Enroll now: {c.name}{c.feeMinor ? ` · ₹${(c.feeMinor / 100).toLocaleString('en-IN')}` : ' · Free'}</option>)}
-                    </select>
+                    <p className="mt-2 text-[11px] text-stone-500">No course is assigned now. They choose and buy a YTTC course on their dashboard, and you confirm the payment.</p>
                   )}
                 </div>
               )}

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as crypto from 'node:crypto';
 import {
   prisma,
@@ -27,6 +27,14 @@ describe('P13 Real Database Integration Tests (Reminders, Payment Gateways & Rec
   let paymentsService: PaymentsService;
   let remindersService: RemindersService;
   let gatewaysService: GatewaysService;
+
+  // Checkout and webhooks only run in the explicit test sandbox.
+  beforeAll(() => {
+    vi.stubEnv('ALLOW_TEST_PAYMENT_SANDBOX', 'true');
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
 
   // Cleanup tracking
   const createdOrgIds: string[] = [];

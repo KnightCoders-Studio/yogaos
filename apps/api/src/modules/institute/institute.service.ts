@@ -327,6 +327,7 @@ export class InstituteService {
     const tenantId=this.context(user,'courses');
     const [progress]=await yttcProgress(tenantId,id);
     if(!progress)throw new NotFoundException('Active YTTC enrollment not found');
+    if(progress.hasSyllabus)bad('This course has a syllabus: hours are counted from the lessons you verify');
     if(!progress.hasClassEvidence)bad('No completed classes are available to sync yet');
     const existing=await prisma.instituteEnrollment.findFirst({where:{id,tenantId},include:{InstituteCertificate_enrollmentId_back:{select:{id:true}}}});
     if(!existing)throw new NotFoundException('Enrollment not found');
@@ -417,7 +418,7 @@ export class InstituteService {
       if(e.status!=='COMPLETED'||e.trainingMinutes<c.hours*60||e.attendancePercent<c.requiredAttendance)bad('Training hours, attendance or completion requirement not met');
       const exams=await table(db,'exams').findMany({where:{tenantId,courseId:c.id}});const results=await table(db,'results').findMany({where:{tenantId,enrollmentId:e.id}});
       if(exams.some((exam:any)=>!results.some((r:any)=>r.examId===exam.id&&r.score>=c.passPercent)))bad('All exams must be passed');
-      if(c.kind==='YTTC'&&(!exams.some((x:any)=>x.kind==='THEORY')||!exams.some((x:any)=>x.kind==='PRACTICAL')||!await table(db,'practice').count({where:{tenantId,enrollmentId:e.id,status:'APPROVED'}})))bad('YTTC requires theory, practical and approved teaching practice');
+      if(c.kind==='YTTC'&&(!exams.some((x:any)=>x.kind==='THEORY')||!exams.some((x:any)=>x.kind==='PRACTICAL')||(!await table(db,'practice').count({where:{tenantId,enrollmentId:e.id,status:'APPROVED'}})&&!await db.courseLessonProgress.count({where:{tenantId,enrollmentId:e.id,verifiedAt:{not:null},lesson:{kind:'TEACHING'}}}))))bad('YTTC requires theory, practical and approved teaching practice');
       const assignments=await table(db,'assignments').findMany({where:{tenantId,courseId:c.id}});const submissions=await table(db,'submissions').findMany({where:{tenantId,enrollmentId:e.id,status:'PASSED'}});
       if(assignments.some((a:any)=>!submissions.some((s:any)=>s.assignmentId===a.id&&s.score>=c.passPercent)))bad('All assignments must be passed');
       if(data.completionDate>new Date().toISOString().slice(0,10))bad('Completion date cannot be in the future');

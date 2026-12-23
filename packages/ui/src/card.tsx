@@ -33,8 +33,23 @@ export function Card({ className, variant = 'default', interactive = false, ...p
   );
 }
 
+/**
+ * Roomier default padding from `sm` up, but only on the sides the caller did not set.
+ * tailwind-merge treats `p-4` and `sm:p-6` as unrelated, so a plain `sm:p-6` default
+ * would silently override the caller's padding on every screen wider than a phone.
+ */
+function widePadding(className: string | undefined, top: boolean) {
+  const sets = (...keys: string[]) =>
+    new RegExp(`(?:^|\\s)(?:${keys.join('|')})-`).test(className ?? '');
+  return cn(
+    !sets('p', 'px') && 'sm:px-6',
+    top && !sets('p', 'py', 'pt') && 'sm:pt-6',
+    !sets('p', 'py', 'pb') && 'sm:pb-6'
+  );
+}
+
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-col space-y-1.5 p-5 sm:p-6', className)} {...props} />;
+  return <div className={cn('flex flex-col space-y-1.5 p-5', widePadding(className, true), className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
@@ -54,7 +69,7 @@ export function CardDescription({ className, ...props }: React.HTMLAttributes<HT
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-5 pt-0 sm:p-6 sm:pt-0', className)} {...props} />;
+  return <div className={cn('p-5 pt-0', widePadding(className, false), className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {

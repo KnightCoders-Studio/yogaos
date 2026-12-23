@@ -14,6 +14,7 @@ import {AcademyPaymentHistory} from './academy-payment-history';
 import {BookedWeekCalendar} from './weekly-membership-calendar';
 import {LearningOverview} from './learning-overview';
 import {StudentDashboardOverview} from './student-dashboard-overview';
+import {TraineePlan} from './trainee-plan';
 import {JourneyNextStep} from './journey-next-step';
 import {YttcCoursesPanel} from './yttc-courses-panel';
 import {StudentEngagementPanel} from './student-engagement-panel';
@@ -50,6 +51,8 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
  const requestId=useRef(0);
  const loadApplications=useCallback(async()=>{const id=++requestId.current;setApplicationError('');setApps(null);if(!token)return;try{const result=await instituteRequest<Applications>('/academy/admissions/mine',token);if(requestId.current===id)setApps(result)}catch(e){if(requestId.current===id)setApplicationError(e instanceof Error?e.message:'Unable to load applications')}},[token]);
  const hasV2StudentView = mode === 'student' && Boolean(studentToken);
+ // Trainee signed in with a studio PIN: only their own studio's YTTC courses, not the public listing of every studio.
+ const studioTrainee = mode === 'training' && Boolean(studentToken) && !user;
  useEffect(()=>{
   if(hasV2StudentView&&activeV2Tab!=='v2-admissions'&&!admissionsLoaded)return;
   if(!admissionsLoaded)setAdmissionsLoaded(true);
@@ -114,8 +117,9 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
  </>);
  return <div className="w-full space-y-8 pb-12">
  {!hasV2StudentView && <section className={`relative overflow-hidden rounded-[2rem] bg-emerald-950 px-6 text-white sm:px-10 ${who?'py-6 sm:py-8':'py-9 sm:py-14'}`}><div className="absolute -right-16 -top-20 h-72 w-72 rounded-full border border-emerald-600/30"/><div className="relative"><p className="text-xs font-semibold tracking-[.25em] text-emerald-200">{copy[mode].eyebrow}</p><p className="mt-4 text-sm text-emerald-200">{who?`Welcome, ${who}`:'Explore your options'}</p><h1 className={`mt-2 max-w-3xl font-serif ${who?'text-3xl sm:text-4xl':'text-3xl sm:text-5xl'}`}>{who?(mode==='student'?'Student dashboard':'Training dashboard'):copy[mode].title}</h1><p className="mt-4 max-w-2xl text-sm leading-relaxed text-emerald-100 sm:text-base">{copy[mode].subtitle}</p><div className="mt-6 flex flex-wrap gap-3">{!isLoading&&!user&&!student?<><Link className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-emerald-950" href="/login">Sign in</Link><Link className="rounded-xl border border-emerald-400 px-5 py-3 text-sm" href="/#enquire">Send an enquiry</Link></>:null}{mode==='student'&&!student&&!user&&<Link href="/login" className="rounded-xl border border-emerald-400 px-5 py-3 text-sm">Existing studio student? Sign in</Link>}</div></div></section>}
- {!hasV2StudentView && <JourneyNextStep mode={mode} signedIn={!!user||!!student} hasLearning={!!student} applications={apps?.courses.filter(a=>mode==='student'?a.offering.course.kind==='GENERAL':a.offering.course.kind==='YTTC')??null} loading={!!user&&!apps&&!applicationError} busy={!!busy} onOpen={id=>void openEnrollment(id,`/${mode}`)}/>}
- {mode==='training'&&studentToken&&!user&&<YttcCoursesPanel token={studentToken} onEnrolled={()=>window.dispatchEvent(new Event('focus'))}/>}
+ {!hasV2StudentView && !studioTrainee && <JourneyNextStep mode={mode} signedIn={!!user||!!student} hasLearning={!!student} applications={apps?.courses.filter(a=>mode==='student'?a.offering.course.kind==='GENERAL':a.offering.course.kind==='YTTC')??null} loading={!!user&&!apps&&!applicationError} busy={!!busy} onOpen={id=>void openEnrollment(id,`/${mode}`)}/>}
+ {studioTrainee&&studentToken&&<TraineePlan key={`plan-${studentToken}`} token={studentToken}/>}
+ {studioTrainee&&studentToken&&<YttcCoursesPanel token={studentToken} onEnrolled={()=>window.dispatchEvent(new Event('focus'))}/>}
  {!hasV2StudentView && mode==='student'&&(user||student)&&<StudentDashboardOverview dashboard={student} user={user} noStudio={studios?.length===0&&!!apps&&!confirmed.length&&!studentToken}/>}
  {hasV2StudentView&&studentToken&&<section aria-label="Batch V2 student dashboard" className="space-y-6 animate-fade-in">
   {liveAccess&&<div className={cardStyle}><div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold">Live Classroom</h3><button type="button" className={secondaryStyle} onClick={()=>setLiveAccess(null)}>Leave room</button></div><LiveClassroom access={liveAccess} host={false} presentation={null} onConnected={async()=>{if(joinedClassId&&studentToken){await getApiClient().confirmStudentClassJoin(joinedClassId,studentToken);await loadV2Dashboard(studentToken);}}} onClosed={()=>setLiveAccess(null)} onError={msg=>setJoinError(msg)}/></div>}
@@ -141,19 +145,19 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
   {(seqLoading||seqError||seqModal)&&<StudentDialog onClose={()=>{seqRequest.current++;setSeqModal(null);setSeqError(null);setSeqLoading(false);}}><div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl space-y-3 dark:border-stone-800 dark:bg-stone-900"><div className="flex items-start justify-between gap-2"><div><p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Practice Sequence · Read-Only</p><h3 className="text-lg font-semibold">{seqModal?`${seqModal.title} (v${seqModal.version})`:'Loading sequence…'}</h3>{seqModal&&<p className="text-xs text-stone-500">{seqModal.batchName} · {Math.max(1,Math.round(seqModal.totalDurationMs/60000))} min</p>}</div><button type="button" className={secondaryStyle} onClick={()=>{seqRequest.current++;setSeqModal(null);setSeqError(null);setSeqLoading(false);}}>Close</button></div>{seqLoading&&<p className="py-6 text-center text-xs text-stone-500">Loading steps…</p>}{seqError&&<p role="alert" className="text-xs text-rose-600">{seqError}</p>}{seqModal&&(seqModal.items.length===0?<p className="py-6 text-center text-xs text-stone-500">This published sequence has no timeline items yet.</p>:<ol className="divide-y divide-stone-100 text-xs dark:divide-stone-800">{seqModal.items.map((item,i)=><li key={item.id} className="py-2.5 flex items-center justify-between gap-2"><span><strong>{i+1}.</strong> {item.title} <span className="text-stone-400">({item.type})</span></span><span className="font-mono text-stone-500">{Math.round(item.durationMs/1000)}s</span></li>)}</ol>)}</div></StudentDialog>}
   {livePresSessionId&&<StudentDialog onClose={()=>setLivePresSessionId(null)}><div className="w-[92vw] max-w-6xl bg-stone-950 p-2 sm:p-3"><div className="mb-2 flex justify-end"><button type="button" className={secondaryStyle} onClick={()=>setLivePresSessionId(null)}>Close</button></div><SharedConductorDisplay sessionId={livePresSessionId} participant failClosed pollMs={3000} load={loadStudentDisplay}/></div></StudentDialog>}
  </section>}
- {!hasV2StudentView&&mode==='training'&&(user||student)&&<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[
+ {!hasV2StudentView&&!studioTrainee&&mode==='training'&&(user||student)&&<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[
   {label:'YTTC batches',value:loading||catalogError?'—':catalog.reduce((n,o)=>n+o.courses.filter(c=>c.course.kind==='YTTC'&&c.seats>0).length,0),Icon:GraduationCap},
   {label:'Confirmed admissions',value:user&&apps?confirmed.length:'—',Icon:CheckCircle2},
   {label:'Course applications',value:apps?matchingApps.length:'—',Icon:BookOpen},
   {label:'Upcoming booked classes',value:student?student.upcomingBookings.length:'—',Icon:CalendarDays}
  ].map(({label,value,Icon})=><article className={cardStyle} key={label}><Icon size={22} className="mb-3 text-emerald-600"/><p className="text-xs text-stone-500">{label}</p><p className="mt-2 text-3xl font-semibold">{value}</p></article>)}</div>}
- {!hasV2StudentView&&mode==='training'&&student&&studentToken&&<LearningOverview key={studentToken} mode={mode} student={student} token={studentToken}/>}
+ {!hasV2StudentView&&mode==='training'&&student&&studentToken&&<LearningOverview key={studentToken} mode={mode} student={student} token={studentToken} coursesHref={studioTrainee?'#yttc-courses':undefined}/>}
  {!hasV2StudentView&&student&&<BookedWeekCalendar dashboard={student} onOpen={()=>router.push(`/${mode}#learning`)}/>}
  {!hasV2StudentView&&user&&token&&<AcademyPaymentHistory key={`payments-${token}`} token={token}/>}
  {!hasV2StudentView&&mode==='student'&&student&&studentToken&&<LearningOverview key={studentToken} mode={mode} student={student} token={studentToken}/>}
  {!hasV2StudentView&&studentToken&&!student&&!studentError&&<p role="status" className={cardStyle}>Loading your learning workspace…</p>}
  {!hasV2StudentView&&user&&!studentToken&&apps&&<div className={cardStyle}><h2 className="font-semibold">{confirmed.length?'Choose your enrolled course':'Start your learning journey'}</h2><p className="mt-2 text-sm text-stone-500">{confirmed.length?'Open a confirmed admission below to connect your studio and view classes, attendance and academic progress.':'Your personal learning analytics become available once your institute confirms your enrollment. Browse the published courses below.'}</p></div>}
  {studentError&&<p className="rounded-lg border border-amber-300 p-3 text-sm">{studentError} <Link href={`/login?mode=${mode}${user?'':'&method=mobile'}`} className="underline">Sign in again</Link></p>}
- {!hasV2StudentView&&admissionsContent}
+ {!hasV2StudentView&&!studioTrainee&&admissionsContent}
  </div>
 }

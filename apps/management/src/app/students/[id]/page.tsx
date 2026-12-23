@@ -336,7 +336,7 @@ export default function StudentDetailPage() {
         )}
       </div>
 
-      <YttcEnrollCard studentId={studentId} />
+      <YttcEnrollCard studentId={studentId} trainee={!!student.isYttcTrainee} />
 
       {/* Attendance Streak & Attempted vs Missed Tracking Summary */}
       {trackingData && (

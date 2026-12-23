@@ -101,6 +101,7 @@ export class BookingsService {
       include: {
         classType: { select: { name: true } },
         room: { select: { name: true, maxMatCapacity: true } },
+        batch: { select: { capacity: true } },
         instructor: { select: { fullName: true } },
       },
     });
@@ -157,6 +158,22 @@ export class BookingsService {
         throw new ConflictException('Class delivery mode changed. Refresh and choose an available option');
       }
       if (courseIncluded && !await tx.instituteEnrollment.findFirst({where:{tenantId,studentId:data.studentId,batchId:session.batchId!,status:'ACTIVE'},select:{id:true}})) throw new BadRequestException('Course enrollment is no longer active');
+
+      // A batch without a capacity is unlimited; its sessions only carry a placeholder number.
+      const unlimited = session.batch !== null && session.batch.capacity === null;
+      if (!unlimited) {
+        const taken = await tx.booking.count({
+          where: {
+            tenantId,
+            sessionInstanceId: session.id,
+            studentId: { not: data.studentId },
+            status: { in: [BookingStatus.BOOKED, BookingStatus.ATTENDED] },
+          },
+        });
+        if (taken >= current.capacity) {
+          throw new ConflictException(`This class is full (${taken}/${current.capacity}).`);
+        }
+      }
 
       // Upsert booking
       const created = await tx.booking.upsert({

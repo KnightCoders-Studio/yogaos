@@ -300,6 +300,8 @@ model Organization {
   institute_staffSalaries     InstituteStaffSalary[]
   institute_feedback          InstituteFeedback[]
   institute_pages             InstitutePage[]
+  courseLessons               CourseLesson[]
+  courseLessonProgress        CourseLessonProgress[]
 
   @@index([slug])
 }
@@ -1785,6 +1787,7 @@ model MediaAsset {
   elementPrimaryRefs  ElementTemplate[] @relation("ElementPrimaryMedia")
   elementPhaseARefs   ElementTemplate[] @relation("ElementPhaseAAudio")
   elementPhaseBRefs   ElementTemplate[] @relation("ElementPhaseBAudio")
+  courseLessons       CourseLesson[]
 
   @@index([tenantId, mediaType, isArchived])
   @@index([tenantId, folderId])
@@ -1969,10 +1972,11 @@ model Sequence {
   timelineDraft              Json?
   builderVersion             Int            @default(1)
 
-  organization Organization      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  creatorUser  User              @relation("SequencesCreatedByUser", fields: [creatorUserId], references: [id], onDelete: Restrict)
-  folder       StudioFolder?     @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  versions     SequenceVersion[]
+  organization  Organization      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  creatorUser   User              @relation("SequencesCreatedByUser", fields: [creatorUserId], references: [id], onDelete: Restrict)
+  folder        StudioFolder?     @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  versions      SequenceVersion[]
+  courseLessons CourseLesson[]
 
   @@index([tenantId, status])
   @@index([tenantId, title])
@@ -2219,6 +2223,7 @@ model InstituteCourse {
   InstituteEnrollment_courseId_back InstituteEnrollment[]   @relation("InstituteEnrollment_courseId")
   InstituteAssignment_courseId_back InstituteAssignment[]   @relation("InstituteAssignment_courseId")
   InstituteExam_courseId_back       InstituteExam[]         @relation("InstituteExam_courseId")
+  lessons                           CourseLesson[]
 
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
@@ -2245,8 +2250,9 @@ model InstituteEnrollment {
   InstitutePractice_enrollmentId_back    InstitutePractice[]   @relation("InstitutePractice_enrollmentId")
   InstituteCertificate_enrollmentId_back InstituteCertificate? @relation("InstituteCertificate_enrollmentId")
 
-  invoiceId     String?
-  rel_invoiceId TaxInvoice? @relation("InstituteEnrollment_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_invoiceId_fkey")
+  invoiceId      String?
+  rel_invoiceId  TaxInvoice?            @relation("InstituteEnrollment_invoiceId", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, map: "InstituteEnrollment_invoiceId_fkey")
+  lessonProgress CourseLessonProgress[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, courseId, studentId])
@@ -3040,4 +3046,51 @@ model ReminderTemplate {
   updatedAt      DateTime @updatedAt
 
   @@index([tenantId, category])
+}
+
+/// One item of a YTTC course syllabus: a theory, practical or teaching-practice session on a course day.
+model CourseLesson {
+  id           String   @id @default(uuid())
+  tenantId     String
+  courseId     String
+  dayNumber    Int
+  startTime    String?
+  kind         String
+  title        String
+  notes        String?
+  minutes      Int
+  sequenceId   String?
+  mediaAssetId String?
+  linkUrl      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organization Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  course       InstituteCourse        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  sequence     Sequence?              @relation(fields: [sequenceId], references: [id], onDelete: SetNull)
+  mediaAsset   MediaAsset?            @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
+  progress     CourseLessonProgress[]
+
+  @@index([tenantId, courseId, dayNumber])
+}
+
+/// A trainee's record for one lesson: done (by the trainee) and verified (by the studio). Only verified minutes are training hours.
+model CourseLessonProgress {
+  id               String    @id @default(uuid())
+  tenantId         String
+  lessonId         String
+  enrollmentId     String
+  doneAt           DateTime?
+  verifiedAt       DateTime?
+  verifiedByUserId String?
+  verifiedMinutes  Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization Organization        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  lesson       CourseLesson        @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  enrollment   InstituteEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, enrollmentId])
+  @@index([tenantId, enrollmentId])
 }

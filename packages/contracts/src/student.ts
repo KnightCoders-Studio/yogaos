@@ -187,6 +187,7 @@ export const StudentSummarySchema = z.object({
   cautionBadge: z.string().optional(), // Non-clinical caution badge for front desk
   enrollmentStatus: z.enum(['ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED', 'NONE']).optional(),
   activeBatchNames: z.array(z.string()).optional(),
+  isYttcTrainee: z.boolean().optional(),
   loginAccessStatus: StudentLoginAccessStatusEnum.optional(),
   hasPortalPin: z.boolean().optional(),
   hasAcademyAccount: z.boolean().optional(),
@@ -216,6 +217,7 @@ export const StudentDetailsSchema = z.object({
   emergencyContactPhone: z.string(),
   emergencyContactRelation: z.string(),
   status: StudentStatusEnum,
+  isYttcTrainee: z.boolean().optional(),
   billingAddress: z.record(z.string(), z.any()).optional().nullable(),
   billingStateCode: z.string().nullable(),
   hasHealthAlert: z.boolean().optional(),

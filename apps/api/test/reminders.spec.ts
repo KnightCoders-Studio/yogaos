@@ -18,7 +18,8 @@ const {
   orgMemberFindFirst: vi.fn(),
 }));
 
-vi.mock('@yogaos/database', () => ({
+vi.mock('@yogaos/database', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@yogaos/database')>()),
   prisma: {
     reminder: {
       findFirst: reminderFindFirst,

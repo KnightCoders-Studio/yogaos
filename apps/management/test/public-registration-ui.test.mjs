@@ -24,12 +24,14 @@ test('Public Registration service enforces idempotency, capacity, privacy-safe s
 });
 
 test('Academy batch detail page supports package selection, registration, honest sandbox checkout, and verified receipt', () => {
-  const src = readRepo('apps/academy/src/app/site/[slug]/classes/[batchId]/page.tsx');
+  const page = readRepo('apps/academy/src/app/site/[slug]/classes/[batchId]/page.tsx');
+  assert.match(page, /<JoinClassForm/);
+  const src = readRepo('apps/academy/src/components/join-class-form.tsx');
   assert.match(src, /registerForPublicBatch/);
   assert.match(src, /submitSandboxCheckout/);
-  assert.match(src, /getPublicRegistrationReceipt/);
-  assert.match(src, /Sandbox \/ Test Payment Mode/);
-  assert.match(src, /HMAC-SHA256 webhook verifier/);
+  assert.match(src, /reg\.receiptNumber/);
+  assert.match(src, /Pay at the studio/);
+  assert.match(src, /Test checkout · no real money is charged/);
 });
 
 test('Management registrations page is Owner-only and exposes Approve, Reject, and Sandbox Refund actions', () => {

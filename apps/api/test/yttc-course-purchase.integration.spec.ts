@@ -6,7 +6,8 @@ import { InvoicesService } from '../src/modules/billing/invoices.service.js';
 import { NumberingService } from '../src/modules/billing/numbering.service.js';
 import { TaxSettingsService } from '../src/modules/billing/tax-settings.service.js';
 import { CoursePurchaseService } from '../src/modules/institute/course-purchase.service.js';
-import { markYttcTrainee } from '../src/modules/institute/yttc-trainee.js';
+import { StudentsService } from '../src/modules/students/students.service.js';
+import { markYttcTrainee, yttcTraineeIds } from '../src/modules/institute/yttc-trainee.js';
 
 /** A YTTC trainee sees the studio's YTTC courses, buys one, and the owner confirms the payment to enroll them. */
 describe('YTTC course purchase from the trainee dashboard', () => {
@@ -51,6 +52,23 @@ describe('YTTC course purchase from the trainee dashboard', () => {
     await prisma.$executeRawUnsafe('DELETE FROM "NumberSequence" WHERE "tenantId" = $1', tenantId).catch(() => undefined);
     await prisma.organization.deleteMany({ where: { id: tenantId } });
     await prisma.user.deleteMany({ where: { id: ownerId } });
+  });
+
+  it('flags only trainees in the student list', async () => {
+    const branchId = (await prisma.branch.findFirstOrThrow({ where: { tenantId } })).id;
+    const regular = await prisma.student.create({ data: { tenantId, homeBranchId: branchId, fullName: 'Regular', mobilePhone: `+9195${stamp.slice(-8)}`, status: 'ACTIVE', emergencyContactName: 'P', emergencyContactRelation: 'P', emergencyContactPhone: '+919900000003' } });
+    expect([...(await yttcTraineeIds(prisma, tenantId, [studentId, regular.id]))]).toEqual([studentId]);
+  });
+
+  it('marks a new student as a trainee without assigning a course or invoice', async () => {
+    const branchId = (await prisma.branch.findFirstOrThrow({ where: { tenantId } })).id;
+    const fresh = await prisma.student.create({ data: { tenantId, homeBranchId: branchId, fullName: 'Fresh', mobilePhone: `+9194${stamp.slice(-8)}`, status: 'ACTIVE', emergencyContactName: 'P', emergencyContactRelation: 'P', emergencyContactPhone: '+919900000003' } });
+    const isTrainee = async () => (await new StudentsService(crypto, audit).getStudent(tenantId, fresh.id, 'OWNER', ownerId)).isYttcTrainee;
+    expect(await isTrainee()).toBe(false);
+    await svc.markTrainee(owner(), fresh.id);
+    expect(await isTrainee()).toBe(true);
+    expect(await prisma.instituteEnrollment.count({ where: { tenantId, studentId: fresh.id } })).toBe(0);
+    expect(await prisma.taxInvoice.count({ where: { tenantId, studentId: fresh.id } })).toBe(0);
   });
 
   it('lists open YTTC courses as available', async () => {

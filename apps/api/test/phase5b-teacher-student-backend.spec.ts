@@ -779,7 +779,8 @@ describe('YogaOS Phase 5B: Unified Teacher & Student Backend', () => {
 
       const serialized = JSON.stringify(dash);
       expect(serialized).not.toContain('hasHealthAlert');
-      expect(serialized).not.toContain('emergencyContact');
+      expect(dash.student.emergencyContactName).toBe('Aarav Parent'); // their own contact only
+      expect(serialized).not.toContain('Meera Parent');
       expect(serialized).not.toContain('Secret Guardian');
       expect(serialized).not.toContain('Private Other Student');
       expect(serialized).not.toContain('Meera Paused');

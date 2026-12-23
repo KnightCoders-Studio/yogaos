@@ -77,19 +77,7 @@ export default function StudentsListPage() {
   const [pregnancyAlert, setPregnancyAlert] = useState(false);
   // Regular class student, or YTTC (teacher training) trainee.
   const [studentType, setStudentType] = useState<'REGULAR' | 'YTTC'>('REGULAR');
-  const [yttcCourses, setYttcCourses] = useState<{ id: string; name: string; feeMinor: number }[]>([]);
-  const [yttcCourseId, setYttcCourseId] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => {
-    if (!showRegisterModal || !token || !activeTenantId || !['OWNER', 'MANAGER'].includes(activeRole || '')) return;
-    instituteRequest<{ id: string; name: string; kind: string; status: string; feeMinor: number }[]>('/institute/courses?page=1', token, activeTenantId)
-      .then((rows) => {
-        const open = rows.filter((c) => c.kind === 'YTTC' && c.status === 'OPEN');
-        setYttcCourses(open);
-        setYttcCourseId((cur) => (open.some((c) => c.id === cur) ? cur : ''));
-      })
-      .catch(() => setYttcCourses([]));
-  }, [showRegisterModal, token, activeTenantId, activeRole]);
 
   const client = getApiClient();
   if (token) client.setAuthToken(token);
@@ -184,15 +172,10 @@ export default function StudentsListPage() {
 
       if (studentType === 'YTTC') {
         try {
-          if (yttcCourseId) {
-            const r = await instituteRequest<{ invoiceId: string | null; feeMinor: number }>(`/institute/academics/courses/${yttcCourseId}/trainees`, token, activeTenantId, 'POST', { studentId: created.id });
-            setNotice(`${fullName} added as a YTTC trainee.${r.invoiceId ? ' The course fee invoice is created — collect it in Billing.' : ''} Set a login PIN so they can open the YTTC dashboard.`);
-          } else {
-            await instituteRequest(`/institute/trainees/${created.id}/mark`, token, activeTenantId, 'POST');
-            setNotice(`${fullName} added as a YTTC trainee. Set a login PIN — they will see YTTC courses on their dashboard, buy one, and you confirm the payment.`);
-          }
+          await instituteRequest(`/institute/trainees/${created.id}/mark`, token, activeTenantId, 'POST');
+          setNotice(`${fullName} added as a YTTC trainee. Set a login PIN — they will see YTTC courses on their dashboard, buy one, and you confirm the payment.`);
         } catch (enrollErr: any) {
-          setError(`Student created, but YTTC enrollment failed: ${enrollErr.message}. Open the student and use the YTTC card.`);
+          setError(`Student created, but not marked as a YTTC trainee: ${enrollErr.message}. Open the student and use "Make YTTC trainee".`);
         }
       }
       setStudentType('REGULAR');
@@ -497,7 +480,9 @@ export default function StudentsListPage() {
                                 className="text-[10px]"
                               >
                                 {enrollmentStatus === 'NONE'
-                                  ? 'Not enrolled'
+                                  ? s.isYttcTrainee
+                                    ? 'YTTC trainee'
+                                    : 'Not enrolled'
                                   : `Batch: ${enrollmentStatus}`}
                               </Badge>
                               {s.loginAccessStatus && (
@@ -662,7 +647,9 @@ export default function StudentsListPage() {
                               className="text-[10px]"
                             >
                               {enrollmentStatus === 'NONE'
-                                ? 'Not enrolled'
+                                ? s.isYttcTrainee
+                                  ? 'YTTC trainee'
+                                  : 'Not enrolled'
                                 : `Batch: ${enrollmentStatus}`}
                             </Badge>
                             {s.loginAccessStatus && (
@@ -850,7 +837,9 @@ export default function StudentsListPage() {
                                   className="text-[10px]"
                                 >
                                   {enrollmentStatus === 'NONE'
-                                    ? 'Not enrolled'
+                                    ? s.isYttcTrainee
+                                      ? 'YTTC trainee'
+                                      : 'Not enrolled'
                                     : `Batch: ${enrollmentStatus}`}
                                 </Badge>
                                 {s.loginAccessStatus && (
@@ -1058,13 +1047,7 @@ export default function StudentsListPage() {
                     ))}
                   </div>
                   {studentType === 'YTTC' && (
-                    <div className="mt-2">
-                      <select value={yttcCourseId} onChange={(e) => setYttcCourseId(e.target.value)} className="block w-full rounded border border-stone-300 px-3 py-1.5 text-sm" aria-label="YTTC course">
-                        <option value="">Trainee chooses & buys a course on their dashboard</option>
-                        {yttcCourses.map((c) => <option key={c.id} value={c.id}>Enroll now: {c.name}{c.feeMinor ? ` · ₹${(c.feeMinor / 100).toLocaleString('en-IN')}` : ' · Free'}</option>)}
-                      </select>
-                      <p className="mt-1 text-[11px] text-stone-500">{yttcCourseId ? 'Enrolled straight away; the fee invoice is created as due.' : 'They sign in to the YTTC dashboard (no regular batches), buy a course, and you confirm the payment.'}</p>
-                    </div>
+                    <p className="mt-2 text-[11px] text-stone-500">No course is assigned now. They sign in to the YTTC dashboard (YTTC courses only), choose and buy a course, and you confirm the payment.</p>
                   )}
                 </div>
               )}

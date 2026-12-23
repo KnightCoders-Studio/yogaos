@@ -69,7 +69,7 @@ test('Owner-delegated student dashboard reuses shared StudentV2DashboardView and
 test('Academy student portal reuses shared StudentV2DashboardView with SELF mode and participant-only LiveKit', () => {
   const src = readRepo('apps/academy/src/components/journey-dashboard.tsx');
   assert.match(src, /const hasV2StudentView = mode === 'student' && Boolean\(studentToken\)/);
-  assert.match(src, /\{!hasV2StudentView && <JourneyNextStep/);
+  assert.match(src, /\{!hasV2StudentView && !studioTrainee && <JourneyNextStep/);
   assert.match(src, /\{!hasV2StudentView && mode==='student'&&\(user\|\|student\)&&<StudentDashboardOverview/);
   assert.match(src, /\{hasV2StudentView&&studentToken&&<section aria-label="Batch V2 student dashboard"/);
   assert.match(src, /StudentV2DashboardView/);

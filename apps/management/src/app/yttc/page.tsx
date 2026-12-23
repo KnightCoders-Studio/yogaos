@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AdmissionDecision } from '../../components/admission-decision';
 import { useAuth } from '../../context/auth-context';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../../lib/institute-api';
+import { YttcSyllabusPanel } from '../../components/yttc-syllabus-panel';
 import { CoursePurchasesCard } from '../../components/course-purchases-card';
 
 type Course = { id: string; name: string; kind: string; feeMinor: number };
@@ -27,9 +28,10 @@ type YttcProgress = {
   enrollmentId: string; requiredMinutes: number; requiredAttendance: number;
   recordedMinutes: number; recordedAttendance: number; classMinutes: number;
   classAttendance: number; completedClasses: number; attendedClasses: number;
-  hasClassEvidence: boolean; pending: string[]; readyToCertify: boolean;
+  hasClassEvidence: boolean;
+  hasSyllabus: boolean; pending: string[]; readyToCertify: boolean;
 };
-type View = 'setup' | 'admissions' | 'training';
+type View = 'setup' | 'admissions' | 'training' | 'syllabus';
 
 const money = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(minor / 100);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Request failed';
@@ -141,7 +143,8 @@ export default function YttcManagement() {
   const views: { id: View; label: string; count: number; hint: string }[] = [
     { id: 'setup', label: '1 · Batches', count: offerings.length, hint: 'Publish training' },
     { id: 'admissions', label: '2 · Admissions', count: pendingCount, hint: 'Review and collect fees' },
-    { id: 'training', label: '3 · Trainees', count: confirmedCount, hint: 'Track and certify' },
+    { id: 'syllabus', label: '3 · Syllabus & progress', count: progress.length, hint: 'Plan lessons, verify hours' },
+    { id: 'training', label: '4 · Batch trainees', count: confirmedCount, hint: 'Track and certify' },
   ];
 
   return <main className="mx-auto max-w-6xl space-y-5 pb-10 [&_input]:min-w-0 [&_select]:min-w-0 [&_label]:min-w-0">
@@ -155,7 +158,7 @@ export default function YttcManagement() {
 
     <CoursePurchasesCard hideWhenEmpty={false} />
 
-    <nav aria-label="YTTC workflow" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+    <nav aria-label="YTTC workflow" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {views.map(item => <button key={item.id} type="button" onClick={() => { setView(item.id); setQuery(''); setMessage(''); }} aria-current={view === item.id ? 'step' : undefined} className={`flex items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${view === item.id ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100' : 'border-stone-200 bg-white hover:border-emerald-400 dark:border-stone-800 dark:bg-stone-900'}`}>
         <span><span className="block font-semibold">{item.label}</span><span className="block text-xs text-stone-500">{item.hint}</span></span>
         <span className="rounded-full bg-white px-2 py-1 text-xs font-bold text-emerald-800 dark:bg-stone-800 dark:text-emerald-200">{item.count}</span>
@@ -193,13 +196,15 @@ export default function YttcManagement() {
         </article>)}</div> : <p className="py-6 text-center text-sm text-stone-500">No matching applications. Confirmed trainees are under Trainees.</p>}
       </section>}
 
+      {view === 'syllabus' && <YttcSyllabusPanel token={token} tenantId={activeTenantId} />}
+
       {view === 'training' && <section key="yttc-training" className={`${cardStyle} space-y-4 animate-tab-enter`}>
         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Trainees & certification</h2><p className="mt-1 text-sm text-stone-500">Class attendance feeds progress; finish assessments before issuing a certificate.</p></div><input aria-label="Search YTTC trainees" placeholder="Search trainees" value={query} onChange={event => setQuery(event.target.value)} className={`${inputStyle} sm:w-64`} /></div>
         {trainingError && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{trainingError}</p>}
         {trainees.length ? <div className="space-y-3">{trainees.map(application => {
           const enrollment = enrollments.find(row => row.id === application.enrollmentId);
           const traineeProgress = progress.find(row => row.enrollmentId === application.enrollmentId);
-          const needsSync = traineeProgress?.hasClassEvidence && (traineeProgress.classMinutes !== traineeProgress.recordedMinutes || traineeProgress.classAttendance !== traineeProgress.recordedAttendance);
+          const needsSync = !traineeProgress?.hasSyllabus && traineeProgress?.hasClassEvidence && (traineeProgress.classMinutes !== traineeProgress.recordedMinutes || traineeProgress.classAttendance !== traineeProgress.recordedAttendance);
           return <article key={application.id} className="rounded-xl border border-stone-200 p-4 dark:border-stone-800"><div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{application.fullName}</h3><p className="text-xs text-stone-500">{application.offering.course.name} · {application.offering.batch.name}</p></div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${traineeProgress?.readyToCertify ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{traineeProgress?.readyToCertify ? 'Ready to certify' : 'In training'}</span></div>
             <p className="mt-3 text-sm">{enrollment ? `${Math.round(enrollment.trainingMinutes / 60)} verified hours · ${enrollment.attendancePercent}% attendance` : 'Academic enrollment pending'}{traineeProgress && !traineeProgress.readyToCertify ? ` · Still needed: ${traineeProgress.pending.join(', ')}` : ''}</p>
             {traineeProgress && traineeProgress.requiredMinutes > 0 && (
@@ -210,7 +215,7 @@ export default function YttcManagement() {
             <div className="mt-3 flex flex-wrap gap-2">{needsSync && traineeProgress && <button type="button" disabled={busy} className={buttonStyle} onClick={() => { if ((traineeProgress.recordedMinutes || traineeProgress.recordedAttendance) && !window.confirm('Replace the verified academic hours and attendance with finalized class attendance?')) return; void update(`/institute/yttc/progress/${traineeProgress.enrollmentId}/sync`, 'POST', { replaceExisting: true }, 'YTTC progress synced from finalized classes.'); }}>Sync class progress</button>}<Link href={institute('enrollments', application.offering.courseId, application.enrollmentId ?? undefined)} className={secondaryStyle}>Open academic record</Link></div>
             {traineeProgress && <details className="mt-3 text-xs text-stone-600"><summary className="cursor-pointer font-medium">Class attendance details</summary><p className="mt-2">Finalized classes: {traineeProgress.attendedClasses}/{traineeProgress.completedClasses} · Class hours: {(traineeProgress.classMinutes / 60).toFixed(1)}/{(traineeProgress.requiredMinutes / 60).toFixed(0)} · Class attendance: {traineeProgress.classAttendance}%/{traineeProgress.requiredAttendance}%</p><p className="mt-1">Academic record: {(traineeProgress.recordedMinutes / 60).toFixed(1)} hours · {traineeProgress.recordedAttendance}% attendance.</p></details>}
           </article>;
-        })}</div> : <p className="py-6 text-center text-sm text-stone-500">No confirmed trainees yet. Confirm a paid application under Admissions.</p>}
+        })}</div> : <p className="py-6 text-center text-sm text-stone-500">No trainees from batch applications yet. Trainees who bought a course are under Syllabus & progress.</p>}
         <Link href={institute('courses')} className={`${secondaryStyle} w-full justify-between`}>Open Academics workspace <span aria-hidden="true">→</span></Link>
       </section>}
     </>}

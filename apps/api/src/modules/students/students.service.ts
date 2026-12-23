@@ -22,6 +22,7 @@ import { Permissions, hasPermission } from '@yogaos/permissions';
 import { computeStudentTracking } from './student-tracking.util.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
+import { isYttcTrainee, yttcTraineeIds } from '../institute/yttc-trainee.js';
 import {
   BranchScopeContext,
   assertBranchAllowed,
@@ -150,6 +151,7 @@ export class StudentsService {
         ])
       : [[], [], []];
 
+    const traineeIds = await yttcTraineeIds(prisma, tenantId, studentIds);
     const pendingActivationSet = new Set(pendingTokens.map((t) => t.studentId));
 
     const enrollmentByStudent = new Map<
@@ -220,6 +222,7 @@ export class StudentsService {
         status: s.status as any,
         enrollmentStatus: enr?.status ?? 'NONE',
         activeBatchNames: enr?.activeBatchNames ?? [],
+        isYttcTrainee: traineeIds.has(s.id),
         loginAccessStatus,
         hasPortalPin,
         hasAcademyAccount,
@@ -355,6 +358,7 @@ export class StudentsService {
       emergencyContactPhone: student.emergencyContactPhone,
       emergencyContactRelation: student.emergencyContactRelation,
       status: student.status as any,
+      isYttcTrainee: await isYttcTrainee(prisma, tenantId, student.id),
       billingAddress: student.billingAddress as any,
       billingStateCode: student.billingStateCode,
       ...(omitHealthCompletely

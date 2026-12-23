@@ -29,7 +29,7 @@ export function workspaceNavigation(role:Journey|null,hasAccount:boolean,hasLear
   ['Dashboard','/training'],
   ['Chats','/chats'],
   ...(hasLearning?[['My learning','/training#learning'],['My classes','/training#booked-week'],['Progress & rewards','/training#rewards']]:[]),
-  ['YTTC programs','/training#opportunities'],
+  hasLearning&&!hasAccount?['YTTC courses','/training#yttc-courses']:['YTTC programs','/training#opportunities'],
   ...(hasAccount?[['My applications','/applications'],['Payments & receipts','/training#payment-history']]:[]),
  ];
 }
