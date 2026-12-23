@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
+import { FormModal } from '../../components/form-modal';
 import { getApiClient } from '@yogaos/api-client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
@@ -20,6 +21,8 @@ type PermissionCatalogItem = {
   description: string;
   sensitive?: boolean;
 };
+
+const FIELD = 'mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm font-normal text-stone-900 focus-visible:border-emerald-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100';
 
 export default function StudioSettingsPage() {
   const { user, activeTenantId, activeRole, token } = useAuth();
@@ -62,6 +65,13 @@ export default function StudioSettingsPage() {
   const [roleBaseRole, setRoleBaseRole] = useState<BaseCustomRole>('RECEPTIONIST');
   const [rolePermissions, setRolePermissions] = useState<string[]>(['staff:view']);
   const [roleSubmitting, setRoleSubmitting] = useState(false);
+  const [roleGroup, setRoleGroup] = useState('');
+  const permissionGroups = [...new Set(permissionCatalog.map((item) => item.group))];
+  const shownGroup = permissionGroups.includes(roleGroup) ? roleGroup : permissionGroups[0];
+
+  // Work tags modal state
+  const [tagsMember, setTagsMember] = useState<OrganizationMemberDetails | null>(null);
+  const [tagsText, setTagsText] = useState('');
 
   // Studio Settings form state
   const [name, setName] = useState('');
@@ -324,6 +334,8 @@ export default function StudioSettingsPage() {
     const initialBase: BaseCustomRole = 'RECEPTIONIST';
     setRoleBaseRole(initialBase);
     setRolePermissions(defaultRolePermissions[initialBase] || ['staff:view']);
+    setError(null);
+    setRoleGroup('');
     setShowRoleModal(true);
   };
 
@@ -333,6 +345,8 @@ export default function StudioSettingsPage() {
     setRoleDescription(role.description || '');
     setRoleBaseRole((role.baseRole === 'OWNER' ? 'MANAGER' : role.baseRole) as BaseCustomRole);
     setRolePermissions(role.permissions);
+    setError(null);
+    setRoleGroup('');
     setShowRoleModal(true);
   };
 
@@ -342,6 +356,8 @@ export default function StudioSettingsPage() {
     setRoleDescription(role.description || '');
     setRoleBaseRole((role.baseRole === 'OWNER' ? 'MANAGER' : role.baseRole) as BaseCustomRole);
     setRolePermissions([...role.permissions]);
+    setError(null);
+    setRoleGroup('');
     setShowRoleModal(true);
   };
 
@@ -368,17 +384,15 @@ export default function StudioSettingsPage() {
     setRolePermissions(basic.filter((key) => callerPermissions.includes(key)));
   };
 
-  const handleEditProfessionTags = async (member: OrganizationMemberDetails) => {
-    const current = (member.professionTags || []).join(', ');
-    const input = window.prompt(
-      `Profession / Work Tags for ${member.user.fullName} (comma-separated, e.g. Yoga Teacher, Therapist, Trainer).\n\nNote: Tags describe work duties only — they do NOT grant access permissions.`,
-      current
-    );
-    if (input === null) return;
-    const tags = [...new Set(input.split(',').map((t) => t.trim()).filter(Boolean))];
+  const handleEditProfessionTags = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tagsMember) return;
+    const member = tagsMember;
+    const tags = [...new Set(tagsText.split(',').map((t) => t.trim()).filter(Boolean))];
     try {
       setError(null);
       await client.updateMemberStatus(member.id, { professionTags: tags });
+      setTagsMember(null);
       setMessage(`Updated work tags for ${member.user.fullName}`);
       loadData(true);
     } catch (err: any) {
@@ -475,10 +489,10 @@ export default function StudioSettingsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" size="sm" onClick={() => setShowBranchModal(true)}>
+          <Button variant="primary" size="sm" onClick={() => { setError(null); setShowBranchModal(true); }}>
             + New Branch
           </Button>
-          <Button variant="primary" size="sm" onClick={() => setShowProvisionModal(true)}>
+          <Button variant="primary" size="sm" onClick={() => { setError(null); setShowProvisionModal(true); }}>
             + Add Teacher / Staff
           </Button>
           <Link href="/teachers">
@@ -654,7 +668,7 @@ export default function StudioSettingsPage() {
                 <CardTitle className="text-lg">Physical Branches</CardTitle>
                 <CardDescription>Studio locations and contact details.</CardDescription>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setShowBranchModal(true)}>
+              <Button variant="outline" size="sm" onClick={() => { setError(null); setShowBranchModal(true); }}>
                 + New Branch
               </Button>
             </CardHeader>
@@ -699,7 +713,7 @@ export default function StudioSettingsPage() {
                 <CardDescription>Add teachers and staff directly with login credentials.</CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Button variant="primary" size="sm" onClick={() => setShowProvisionModal(true)}>
+                <Button variant="primary" size="sm" onClick={() => { setError(null); setShowProvisionModal(true); }}>
                   + Add Teacher / Staff
                 </Button>
               </div>
@@ -745,7 +759,7 @@ export default function StudioSettingsPage() {
                           ))}
                           <button
                             type="button"
-                            onClick={() => void handleEditProfessionTags(m)}
+                            onClick={() => { setError(null); setTagsText((m.professionTags || []).join(', ')); setTagsMember(m); }}
                             className="text-[10px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
                           >
                             {(m.professionTags || []).length > 0 ? 'Edit work tags' : '+ Add work tags'}
@@ -915,50 +929,45 @@ export default function StudioSettingsPage() {
 
       {/* Direct Teacher / Staff Provisioning Modal */}
       {showProvisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-bold text-stone-900 mb-1">Add Teacher / Staff Account</h2>
-            <p className="text-xs text-stone-500 mb-4">
-              Create an active studio login immediately (no email invite flow needed). Instructors redirect straight to their Teacher Hub &amp; Payroll on sign-in.
-            </p>
+        <FormModal title="Add teacher or staff" subtitle="They can sign in right away with this email and password." error={error ?? undefined} onClose={() => { setShowProvisionModal(false); setError(null); }}>
             <form onSubmit={handleProvisionStaff} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-stone-700">Full Name *</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Full Name *</label>
                 <input
                   type="text"
                   required
                   value={provFullName}
                   onChange={(e) => setProvFullName(e.target.value)}
                   placeholder="e.g. Acharya Vikram"
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  className={FIELD}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Login Email *</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Login Email *</label>
                   <input
                     type="email"
                     required
                     value={provEmail}
                     onChange={(e) => setProvEmail(e.target.value)}
                     placeholder="teacher@studio.in"
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Phone (Optional)</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Phone (Optional)</label>
                   <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={provPhone}
                     onChange={(e) => setProvPhone(e.target.value)}
                     placeholder="+91 98..."
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Role *</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Role *</label>
                   <select
                     value={provRole}
                     onChange={(e) => {
@@ -966,25 +975,25 @@ export default function StudioSettingsPage() {
                       setProvRole(nextRole);
                       if (nextRole === 'OWNER') setProvCustomRoleId('');
                     }}
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   >
-                    <option value="INSTRUCTOR">INSTRUCTOR (Teacher)</option>
-                    <option value="THERAPIST">THERAPIST</option>
-                    <option value="ACCOUNTANT">ACCOUNTANT</option>
-                    <option value="RECEPTIONIST">RECEPTIONIST</option>
-                    <option value="MANAGER">MANAGER</option>
-                    <option value="OWNER">OWNER</option>
+                    <option value="INSTRUCTOR">Teacher</option>
+                    <option value="THERAPIST">Therapist</option>
+                    <option value="ACCOUNTANT">Accountant</option>
+                    <option value="RECEPTIONIST">Receptionist</option>
+                    <option value="MANAGER">Manager</option>
+                    <option value="OWNER">Owner</option>
                   </select>
                 </div>
                 {provRole !== 'OWNER' && tenantRoles.length > 0 && (
-                  <div className="col-span-2">
-                    <label className="block text-xs font-medium text-stone-700">Custom Role (Optional)</label>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Custom Role (Optional)</label>
                     <select
                       value={provCustomRoleId}
                       onChange={(e) => setProvCustomRoleId(e.target.value)}
-                      className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                      className={FIELD}
                     >
-                      <option value="">None — use built-in {provRole} permissions</option>
+                      <option value="">None: use the normal role</option>
                       {tenantRoles.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.name}
@@ -994,7 +1003,7 @@ export default function StudioSettingsPage() {
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Password *</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Password *</label>
                   <input
                     type="password"
                     required
@@ -1002,12 +1011,12 @@ export default function StudioSettingsPage() {
                     value={provPassword}
                     onChange={(e) => setProvPassword(e.target.value)}
                     placeholder="Min 8 chars"
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
                 {provRole !== 'OWNER' && branches.length > 0 && (
-                  <div className="col-span-2 rounded border border-stone-200 p-2.5 space-y-2">
-                    <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                  <div className="sm:col-span-2 rounded-xl border border-stone-200 dark:border-stone-700 p-3 space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-medium text-stone-700 dark:text-stone-300 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={provAllBranches}
@@ -1018,7 +1027,7 @@ export default function StudioSettingsPage() {
                     {!provAllBranches && (
                       <div className="grid grid-cols-2 gap-1.5 pt-1">
                         {branches.map((b) => (
-                          <label key={b.id} className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                          <label key={b.id} className="flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={provBranchIds.includes(b.id)}
@@ -1033,28 +1042,20 @@ export default function StudioSettingsPage() {
                 )}
               </div>
               <div className="flex justify-end gap-2 pt-3">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowProvisionModal(false)}>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setShowProvisionModal(false); setError(null); }}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" size="sm" disabled={provSubmitting}>
-                  {provSubmitting ? 'Creating...' : 'Create Active Account'}
+                  {provSubmitting ? 'Creating...' : 'Add account'}
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </FormModal>
       )}
 
       {/* Member Branch Access Modal */}
       {branchModalMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-stone-900">
-            <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100 mb-1">
-              Branch Access — {branchModalMember.user.fullName}
-            </h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mb-4">
-              Choose whether this staff member can access all studio branches or only specific locations.
-            </p>
+        <FormModal size="sm" title={`Branches of ${branchModalMember.user.fullName}`} subtitle="Choose which branches this person can see." error={error ?? undefined} onClose={() => { setBranchModalMember(null); setError(null); }}>
             <form onSubmit={handleSaveMemberBranches} className="space-y-3">
               <div className="space-y-2 rounded border border-stone-200 dark:border-stone-700 p-3">
                 <label className="flex items-center gap-2 text-sm font-medium text-stone-800 dark:text-stone-200 cursor-pointer">
@@ -1098,7 +1099,7 @@ export default function StudioSettingsPage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setBranchModalMember(null)}
+                  onClick={() => { setBranchModalMember(null); setError(null); }}
                 >
                   Cancel
                 </Button>
@@ -1112,18 +1113,15 @@ export default function StudioSettingsPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </FormModal>
       )}
 
       {/* New Branch Modal */}
       {showBranchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-bold text-stone-900 mb-4">Create New Studio Branch</h2>
+        <FormModal title="New branch" error={error ?? undefined} onClose={() => { setShowBranchModal(false); setError(null); }}>
             <form onSubmit={handleCreateBranch} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-stone-700">Branch Name</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Branch Name</label>
                 <input
                   type="text"
                   value={branchName}
@@ -1135,105 +1133,105 @@ export default function StudioSettingsPage() {
                   }}
                   placeholder="e.g. Indiranagar Main"
                   required
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  className={FIELD}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-700">URL Slug</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">URL Slug</label>
                 <input
                   type="text"
                   value={branchSlug}
                   onChange={(e) => setBranchSlug(e.target.value)}
                   placeholder="indiranagar-main"
                   required
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm font-mono"
+                  className={FIELD}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-700">Street Address</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Street Address</label>
                 <input
                   type="text"
                   value={streetAddress}
                   onChange={(e) => setStreetAddress(e.target.value)}
                   placeholder="100 Feet Rd, Defence Colony"
                   required
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                  className={FIELD}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">City</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">City</label>
                   <input
                     type="text"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     placeholder="Bengaluru"
                     required
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">State</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">State</label>
                   <input
                     type="text"
                     value={state}
                     onChange={(e) => setState(e.target.value)}
                     placeholder="Karnataka"
                     required
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">GST State Code (2-digit)</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">GST State Code (2-digit)</label>
                   <input
                     type="text"
                     value={stateCode}
                     onChange={(e) => setStateCode(e.target.value)}
                     maxLength={2}
                     required
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm font-mono"
+                    className={FIELD}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Postal Code</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Postal Code</label>
                   <input
                     type="text"
                     value={postalCode}
                     onChange={(e) => setPostalCode(e.target.value)}
                     placeholder="560038"
                     required
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Phone</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Phone</label>
                   <input inputMode="tel" maxLength={32} pattern="\+?[0-9 \(\)\.\-]{8,32}" title="Enter a valid phone number: 8–15 digits, optional + country code"
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98765 43210"
                     required
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-stone-700">Email</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Email</label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="contact@studio.in"
                     required
-                    className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
+                    className={FIELD}
                   />
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-4">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowBranchModal(false)}>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setShowBranchModal(false); setError(null); }}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" size="sm">
@@ -1241,123 +1239,51 @@ export default function StudioSettingsPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </FormModal>
       )}
 
       {/* Custom Role Create/Edit Modal */}
       {showRoleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-bold text-stone-900 mb-1">
-              {editingRole ? `Edit Role: ${editingRole.name}` : 'Create Custom Role'}
-            </h2>
-            <p className="text-xs text-stone-500 mb-4">
-              Name this role template, optionally apply a quick preset, then check or uncheck any individual permission. Presets only populate the checklist.
-            </p>
+        <FormModal size="xl" title={editingRole ? `Change role: ${editingRole.name}` : 'New role'} subtitle="Name the role, then tick what this person may do." error={error ?? undefined} onClose={() => { setShowRoleModal(false); setError(null); }}>
             <form onSubmit={handleSaveCustomRole} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-stone-700">Role Name *</label>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={60}
-                  value={roleName}
-                  onChange={(e) => setRoleName(e.target.value)}
-                  placeholder="e.g. Front Desk Billing Lead"
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1.5">
-                  Quick Permission Presets
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Role name
+                  <input type="text" required minLength={2} maxLength={60} value={roleName} onChange={(e) => setRoleName(e.target.value)} placeholder="Front desk" className={FIELD} />
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('ALL')}>
-                    Select All
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('MANAGER')}>
-                    Manager Level
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('BASIC')}>
-                    Basic
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset('NONE')}>
-                    None
-                  </Button>
-                </div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Note (optional)
+                  <input type="text" maxLength={300} value={roleDescription} onChange={(e) => setRoleDescription(e.target.value)} placeholder="What this role is for" className={FIELD} />
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-xs font-semibold text-stone-700 dark:text-stone-300">Quick choice</span>
+                {([['ALL', 'Select All'], ['MANAGER', 'Manager Level'], ['BASIC', 'Basic'], ['NONE', 'None']] as const).map(([preset, label]) => <Button key={preset} type="button" variant="outline" size="sm" onClick={() => applyPermissionPreset(preset)}>{label}</Button>)}
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-700">Description</label>
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={roleDescription}
-                  onChange={(e) => setRoleDescription(e.target.value)}
-                  placeholder="Optional note explaining what this role is responsible for"
-                  className="mt-1 block w-full rounded border border-stone-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-stone-800">
-                    Permissions ({rolePermissions.length} selected)
-                  </span>
+                <p className="text-xs font-semibold text-stone-700 dark:text-stone-300">Permissions ({rolePermissions.length} selected)</p>
+                <div role="tablist" aria-label="Permission groups" className="mt-2 flex flex-wrap gap-1.5">
+                  {permissionGroups.map((group) => {
+                    const items = permissionCatalog.filter((item) => item.group === group), on = group === shownGroup;
+                    return <button key={group} type="button" role="tab" aria-selected={on} onClick={() => setRoleGroup(group)}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${on ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-200 text-stone-700 hover:border-emerald-500 dark:border-stone-700 dark:text-stone-300'}`}>
+                      {group} {items.filter((item) => rolePermissions.includes(item.key)).length}/{items.length}
+                    </button>;
+                  })}
                 </div>
-                <div className="space-y-3 max-h-72 overflow-y-auto rounded border border-stone-200 p-3 bg-stone-50">
-                  {Array.from(new Set(permissionCatalog.map((item) => item.group))).map((group) => (
-                    <div key={group} className="space-y-1.5">
-                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                        {group}
-                      </h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {permissionCatalog
-                          .filter((item) => item.group === group)
-                          .map((item) => {
-                            const allowedByCaller = callerPermissions.includes(item.key);
-                            const blockedByAccountant =
-                              roleBaseRole === 'ACCOUNTANT' &&
-                              (item.key === 'student:health_view' || item.key.startsWith('therapy:'));
-                            const disabled = !allowedByCaller || blockedByAccountant;
-                            const checked = rolePermissions.includes(item.key) && !blockedByAccountant;
-
-                            return (
-                              <label
-                                key={item.key}
-                                className={`flex items-start gap-2 rounded border p-2 text-xs ${
-                                  disabled
-                                    ? 'bg-stone-100 border-stone-200 opacity-50 cursor-not-allowed'
-                                    : 'bg-white border-stone-200 cursor-pointer hover:border-emerald-400'
-                                }`}
-                              >
-                                <input
-                                  type="checkbox"
-                                  disabled={disabled}
-                                  checked={checked}
-                                  onChange={() => toggleRolePermission(item.key)}
-                                  className="mt-0.5"
-                                />
-                                <span>
-                                  <span className="font-medium text-stone-900 block">
-                                    {item.label}
-                                  </span>
-                                  <span className="text-[11px] text-stone-500 block">
-                                    {item.key}
-                                  </span>
-                                </span>
-                              </label>
-                            );
-                          })}
-                      </div>
-                    </div>
-                  ))}
+                {/* As tall as the largest group, so the popup does not jump between groups. */}
+                <div role="tabpanel" className="mt-3 grid content-start gap-2 sm:min-h-[11.5rem] sm:grid-cols-2 lg:grid-cols-3">
+                  {permissionCatalog.filter((item) => item.group === shownGroup).map((item) => {
+                    const blockedByAccountant = roleBaseRole === 'ACCOUNTANT' && (item.key === 'student:health_view' || item.key.startsWith('therapy:'));
+                    const disabled = !callerPermissions.includes(item.key) || blockedByAccountant;
+                    return <label key={item.key} title={item.description} className={`flex min-h-[3rem] items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium ${disabled ? 'cursor-not-allowed border-stone-200 opacity-50 dark:border-stone-800' : 'cursor-pointer border-stone-200 hover:border-emerald-500 dark:border-stone-700'}`}>
+                      <input type="checkbox" disabled={disabled} checked={rolePermissions.includes(item.key) && !blockedByAccountant} onChange={() => toggleRolePermission(item.key)} className="h-4 w-4 shrink-0 accent-emerald-700" />
+                      <span>{item.label}</span>
+                    </label>;
+                  })}
                 </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowRoleModal(false)}>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setShowRoleModal(false); setError(null); }}>
                   Cancel
                 </Button>
                 <Button
@@ -1370,8 +1296,17 @@ export default function StudioSettingsPage() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </FormModal>
+      )}
+      {tagsMember && (
+        <FormModal size="sm" title={`Work tags of ${tagsMember.user.fullName}`} subtitle="Tags describe work duties only. They do not give any access." error={error ?? undefined} onClose={() => { setTagsMember(null); setError(null); }}>
+          <form onSubmit={handleEditProfessionTags}>
+            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Tags, separated by commas
+              <input value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="Yoga Teacher, Therapist" className={FIELD} />
+            </label>
+            <div className="mt-4 flex justify-end gap-2"><Button type="button" variant="outline" size="sm" onClick={() => { setTagsMember(null); setError(null); }}>Cancel</Button><Button type="submit" variant="primary" size="sm">Save tags</Button></div>
+          </form>
+        </FormModal>
       )}
     </div>
   );

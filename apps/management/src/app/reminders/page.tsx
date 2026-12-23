@@ -1,54 +1,35 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import type {
-  ReminderCategory,
-  ReminderItem,
-  ReminderPriority,
-  ReminderTemplateItem,
-} from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
-import {
-  AlarmClock,
-  Bell,
-  CheckCircle2,
-  Clock,
-  Plus,
-  RefreshCw,
-  Trash2,
-  X,
-  XCircle,
-} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { AlarmClock, Bell, CalendarClock, Check, CheckCircle2, Clock, ExternalLink, Loader2, MessageCircle, MoreVertical, Pencil, Phone, Plus, RefreshCw, Repeat, Send, Trash2, Users, XCircle, type LucideIcon } from 'lucide-react';
+import type { CreateReminderInput, ReminderCategory, ReminderItem, ReminderTemplateItem } from '@yogaos/contracts';
+import { Button, Card, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
+import { canOpenStaffPath, staffAccess } from '../../lib/staff-access';
+import type { ChartColor } from '../../components/dashboard-charts';
+import { FormModal } from '../../components/form-modal';
+import { dayAt, REMINDER_KINDS, ReminderForm, tint } from '../../components/reminder-form';
 
-const CATEGORIES: ReminderCategory[] = [
-  'GENERAL',
-  'CLASS',
-  'FEE',
-  'LEAD',
-  'REGISTRATION',
-  'FOLLOW_UP',
-  'TASK',
-  'PERSONAL',
+type Channel = { channel: 'IN_APP' | 'EMAIL' | 'WHATSAPP' | 'TELEGRAM'; label: string; configured: boolean };
+type Group = 'late' | 'today' | 'later';
+type View = 'open' | Group | 'done';
+
+const VIEWS: { id: Exclude<View, 'open'>; label: string; Icon: LucideIcon; color: ChartColor }[] = [
+  { id: 'late', label: 'Late', Icon: AlarmClock, color: 'pink' },
+  { id: 'today', label: 'Today', Icon: Clock, color: 'orange' },
+  { id: 'later', label: 'Coming up', Icon: CalendarClock, color: 'blue' },
+  { id: 'done', label: 'Done', Icon: CheckCircle2, color: 'green' },
 ];
-const PRIORITIES: ReminderPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
+const REPEATS: Record<string, string> = { DAILY: 'Every day', WEEKLY: 'Every week', MONTHLY: 'Every month' };
+const MENU_ITEM = 'flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-medium text-stone-700 hover:bg-stone-50 focus-visible:bg-stone-100 focus-visible:outline-none dark:text-stone-200 dark:hover:bg-stone-800 dark:focus-visible:bg-stone-800';
+const ICON_BUTTON = 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800';
 
-async function reminderFetch<T>(
-  token: string,
-  tenantId: string,
-  path: string,
-  options: RequestInit = {}
-): Promise<T> {
+async function reminderFetch<T>(token: string, tenantId: string, path: string, method = 'GET', body?: unknown): Promise<T> {
   const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1').replace(/\/$/, '');
   const res = await fetch(`${base}${path}`, {
-    ...options,
-    cache: 'no-store',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'X-Tenant-Id': tenantId,
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...((options.headers as Record<string, string>) || {}),
-    },
+    method, cache: 'no-store', body: body ? JSON.stringify(body) : undefined,
+    headers: { Authorization: `Bearer ${token}`, 'X-Tenant-Id': tenantId, ...(body ? { 'Content-Type': 'application/json' } : {}) },
   });
   const json = await res.json().catch(() => null);
   if (!res.ok) {
@@ -58,522 +39,221 @@ async function reminderFetch<T>(
   return (json && typeof json === 'object' && 'data' in json ? json.data : json) as T;
 }
 
-function defaultDueLocal(): string {
-  const d = new Date(Date.now() + 60 * 60 * 1000);
-  d.setSeconds(0, 0);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const timeOf = (r: ReminderItem) => new Date(r.snoozedUntil ?? r.dueAt).getTime();
+const groupOf = (r: ReminderItem): Group => (timeOf(r) < Date.now() ? 'late' : timeOf(r) < dayAt(1, 0).getTime() ? 'today' : 'later');
+const whenText = (ms: number) => {
+  const d = new Date(ms), time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  for (const [n, word] of [[0, 'Today'], [1, 'Tomorrow'], [-1, 'Yesterday']] as const) if (ms >= dayAt(n, 0).getTime() && ms < dayAt(n + 1, 0).getTime()) return `${word}, ${time}`;
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })}, ${time}`;
+};
+/** Page of the studio that a reminder made from its records is about. */
+const pageOf = (r: ReminderItem, role: string | null) => {
+  if (r.sourceModule === 'CLASS_SESSION') return role === 'INSTRUCTOR' ? '/instructor/attendance' : '/classes/schedule';
+  return { LEAD: '/leads', FINANCE: '/billing/invoices?status=due', REGISTRATION: '/website/registrations' }[r.sourceModule ?? ''] ?? null;
+};
+const phoneOf = (r: ReminderItem) => {
+  const digits = /Phone:\s*(\+?[\d][\d\s-]{7,})/.exec(r.description ?? '')?.[1]?.replace(/\D/g, '');
+  return digits ? (digits.length === 10 ? `91${digits}` : digits) : null;
+};
+
+/** Small list that opens from a button and closes on Esc or a click elsewhere. */
+function Menu({ label, className, trigger, children }: { label: string; className: string; trigger: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onPointer = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
+    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onPointer); };
+  }, [open]);
+  return <div ref={root} className="relative">
+    <button type="button" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)} className={className}>{trigger}</button>
+    {open && <div onClick={() => setOpen(false)} className="absolute right-0 top-full z-20 mt-1.5 w-52 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 shadow-xl dark:border-stone-700 dark:bg-stone-900">{children}</div>}
+  </div>;
 }
 
 export default function RemindersPage() {
-  const { token, activeTenantId, activeRole, isLoading } = useAuth();
-  const [filter, setFilter] = useState<'all' | 'upcoming' | 'due' | 'team' | 'completed'>('all');
-  const [items, setItems] = useState<ReminderItem[]>([]);
+  const { token, activeTenantId, activeRole, memberships, user, isLoading } = useAuth();
+  const [open, setOpen] = useState<ReminderItem[]>([]);
+  const [done, setDone] = useState<ReminderItem[]>([]);
   const [templates, setTemplates] = useState<ReminderTemplateItem[]>([]);
-  const [channels, setChannels] = useState<
-    Array<{ channel: string; label: string; configured: boolean; provider: string; requiredEnv: string[]; note: string }>
-  >([]);
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [view, setView] = useState<View>('open');
+  const [kind, setKind] = useState<ReminderCategory | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [form, setForm] = useState<{ item: ReminderItem | null } | null>(null);
+  const [deleting, setDeleting] = useState<ReminderItem | null>(null);
+  const [sending, setSending] = useState<{ item: ReminderItem; channel: Channel } | null>(null);
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState('');
+  const latest = useRef(0);
+  const ready = !!token && !!activeTenantId;
 
-  // Form
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState<ReminderCategory>('GENERAL');
-  const [priority, setPriority] = useState<ReminderPriority>('MEDIUM');
-  const [visibility, setVisibility] = useState<'PRIVATE' | 'TEAM'>('PRIVATE');
-  const [dueAtLocal, setDueAtLocal] = useState(defaultDueLocal);
-  const [recurrence, setRecurrence] = useState<'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY'>('NONE');
-  const [saving, setSaving] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  const call = useCallback(<T,>(path: string, method?: string, body?: unknown) => reminderFetch<T>(token!, activeTenantId!, path, method, body), [token, activeTenantId]);
 
-  const loadData = useCallback(async () => {
-    if (!token || !activeTenantId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async () => {
+    if (!ready) return;
+    const turn = ++latest.current;
     try {
-      const [rows, tpls, chs] = await Promise.all([
-        reminderFetch<ReminderItem[]>(token, activeTenantId, `/reminders?filter=${filter}`),
-        reminderFetch<ReminderTemplateItem[]>(token, activeTenantId, '/reminders/templates').catch(() => []),
-        reminderFetch<any[]>(token, activeTenantId, '/reminders/channels').catch(() => []),
-      ]);
-      setItems(Array.isArray(rows) ? rows : []);
-      setTemplates(Array.isArray(tpls) ? tpls : []);
-      setChannels(Array.isArray(chs) ? chs : []);
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event('yogaos-reminders-changed'));
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load reminders.');
+      const [due, upcoming, closed] = await Promise.all(['due', 'upcoming', 'completed'].map((f) => call<ReminderItem[]>(`/reminders?filter=${f}`)));
+      if (turn !== latest.current) return;
+      // Both lists hold what is due within the next hour.
+      setOpen([...new Map([...due!, ...upcoming!].map((r) => [r.id, r])).values()].sort((a, b) => timeOf(a) - timeOf(b)));
+      setDone(closed!);
+      window.dispatchEvent(new Event('yogaos-reminders-changed'));
+    } catch (e) {
+      if (turn === latest.current) setError(e instanceof Error ? e.message : 'Could not load the reminders.');
     } finally {
-      setLoading(false);
+      if (turn === latest.current) setLoading(false);
     }
-  }, [token, activeTenantId, filter]);
-
+  }, [ready, call]);
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (!ready) return;
+    setLoading(true); setOpen([]); setDone([]); setError(''); setMessage('');
+    void load();
+    call<ReminderTemplateItem[]>('/reminders/templates').then(setTemplates, () => setTemplates([]));
+    call<Channel[]>('/reminders/channels').then((list) => setChannels(list.filter((c) => c.configured && c.channel !== 'IN_APP')), () => setChannels([]));
+    // Moves reminders to "Late" when their time comes.
+    const id = setInterval(() => void load(), 60_000);
+    return () => clearInterval(id);
+  }, [ready, load, call]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token || !activeTenantId || title.trim().length < 2) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await reminderFetch(token, activeTenantId, '/reminders', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: title.trim(),
-          description: description.trim() || null,
-          category,
-          priority,
-          visibility,
-          dueAt: new Date(dueAtLocal).toISOString(),
-          advanceMinutes: [15],
-          recurrenceRule: recurrence,
-        }),
-      });
-      setTitle('');
-      setDescription('');
-      setDueAtLocal(defaultDueLocal());
-      setShowCreate(false);
-      setMessage('Reminder scheduled.');
-      await loadData();
-    } catch (err: any) {
-      setError(err?.message || 'Could not create reminder.');
-    } finally {
-      setSaving(false);
-    }
+  /** Runs one change, says how it went and shows the new list. */
+  const run = async (key: string, work: () => Promise<string>) => {
+    setBusy(key); setError(''); setMessage('');
+    try { setMessage(await work()); await load(); return true; } catch (e) { setError(e instanceof Error ? e.message : 'That did not work. Please try again.'); return false; } finally { setBusy(''); }
+  };
+  const act = (r: ReminderItem, action: 'COMPLETE' | 'CANCEL') => run(r.id, async () => {
+    await call(`/reminders/${r.id}/action`, 'POST', { action });
+    if (action === 'CANCEL') return `“${r.title}” was removed from your list.`;
+    return r.recurrenceRule ? `“${r.title}” is done. The next one is in your list.` : `“${r.title}” is done.`;
+  });
+  const snooze = (r: ReminderItem, until: Date) => run(r.id, async () => {
+    await call(`/reminders/${r.id}/action`, 'POST', { action: 'SNOOZE', snoozeMinutes: Math.min(10_080, Math.max(5, Math.round((until.getTime() - Date.now()) / 60_000))) });
+    return `We will remind you again: ${whenText(until.getTime())}.`;
+  });
+  const findNew = () => run('sync', async () => {
+    const { created } = await call<{ created: { total: number } }>('/reminders/sync', 'POST');
+    return created.total ? `${created.total} new ${created.total === 1 ? 'reminder' : 'reminders'} added.` : 'Nothing new. Your list is up to date.';
+  });
+  const save = async (input: CreateReminderInput) => {
+    const item = form?.item;
+    // A new time also ends a snooze, so it is sent only when it changed.
+    const { dueAt, ...rest } = input;
+    await call(item ? `/reminders/${item.id}` : '/reminders', item ? 'PATCH' : 'POST', item && dueAt === item.dueAt ? rest : input);
+    setForm(null); setError(''); setMessage(item ? 'Changes saved.' : 'Reminder added.');
+    await load();
   };
 
-  const handleAction = async (
-    id: string,
-    action: 'ACKNOWLEDGE' | 'SNOOZE' | 'COMPLETE' | 'CANCEL',
-    snoozeMinutes = 15
-  ) => {
-    if (!token || !activeTenantId) return;
-    setError(null);
-    try {
-      await reminderFetch(token, activeTenantId, `/reminders/${id}/action`, {
-        method: 'POST',
-        body: JSON.stringify({ action, snoozeMinutes }),
-      });
-      setMessage(`Reminder updated (${action.toLowerCase()}).`);
-      await loadData();
-    } catch (err: any) {
-      setError(err?.message || 'Could not update reminder.');
-    }
-  };
+  if (isLoading) return <div className="space-y-3 py-4">{[1, 2, 3].map((k) => <SkeletonCard key={k} lines={2} />)}</div>;
+  if (!ready) return <Card className="mx-auto mt-10 max-w-lg"><CardHeader><CardTitle>Sign in required</CardTitle><CardDescription>Sign in to see your reminders.</CardDescription></CardHeader></Card>;
 
-  const handleDelete = async (id: string) => {
-    if (!token || !activeTenantId) return;
-    setError(null);
-    try {
-      await reminderFetch(token, activeTenantId, `/reminders/${id}`, { method: 'DELETE' });
-      setMessage('Reminder deleted.');
-      await loadData();
-    } catch (err: any) {
-      setError(err?.message || 'Could not delete reminder.');
-    }
-  };
+  const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
+  const counts = { late: 0, today: 0, later: 0, done: done.length };
+  for (const r of open) counts[groupOf(r)] += 1;
+  const list = view === 'done' ? done : open.filter((r) => view === 'open' || groupOf(r) === view);
+  const kinds = [...new Set(list.map((r) => r.category))];
+  const chosen = kind && kinds.includes(kind) ? kind : null;
+  const shown = chosen ? list.filter((r) => r.category === chosen) : list;
+  const sections = view === 'done' ? [{ id: 'done' as const, items: shown }] : (['late', 'today', 'later'] as const).map((id) => ({ id, items: shown.filter((r) => groupOf(r) === id) })).filter((s) => s.items.length);
+  const chip = (on: boolean) => `shrink-0 rounded-full border px-3 py-1.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${on ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-200 bg-white text-stone-700 hover:border-emerald-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300'}`;
 
-  const handleSync = async () => {
-    if (!token || !activeTenantId || syncing) return;
-    setSyncing(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await reminderFetch<{
-        created: { classes: number; leads: number; finance: number; registrations: number; total: number };
-        skippedExisting: number;
-      }>(token, activeTenantId, '/reminders/sync', { method: 'POST' });
-      setMessage(
-        `Sync complete: ${res.created.total} new reminder(s) added (Classes: ${res.created.classes}, Leads: ${res.created.leads}, Finance: ${res.created.finance}, Registrations: ${res.created.registrations}; skipped ${res.skippedExisting} existing).`
-      );
-      await loadData();
-    } catch (err: any) {
-      setError(err?.message || 'Could not sync studio reminders.');
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleDispatch = async (id: string, channel: 'EMAIL' | 'WHATSAPP' | 'TELEGRAM') => {
-    if (!token || !activeTenantId) return;
-    const label = channel === 'EMAIL' ? 'email address' : channel === 'WHATSAPP' ? 'E.164 phone number (+91...)' : 'Telegram chat ID';
-    const target = window.prompt(`Enter destination ${label}:`);
-    if (target === null) return;
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await reminderFetch<{ sent: boolean; message: string }>(
-        token,
-        activeTenantId,
-        `/reminders/${id}/dispatch`,
-        { method: 'POST', body: JSON.stringify({ channel, target }) }
-      );
-      if (res.sent) setMessage(res.message);
-      else setError(res.message);
-      await loadData();
-    } catch (err: any) {
-      setError(err?.message || 'Dispatch failed.');
-    }
-  };
-
-  const applyTemplate = (t: ReminderTemplateItem) => {
-    setTitle(t.title);
-    setDescription(t.description || '');
-    setCategory(t.category);
-    setPriority(t.priority);
-    setRecurrence((t.recurrenceRule as any) || 'NONE');
-    setShowCreate(true);
-  };
-
-  if (isLoading) return <p className="p-6 text-sm text-stone-500">Loading reminders…</p>;
-  if (!token || !activeTenantId) {
-    return (
-      <Card className="mx-auto mt-10 max-w-lg">
-        <CardHeader>
-          <CardTitle>Sign in required</CardTitle>
-          <CardDescription>Sign in to manage your studio reminders.</CardDescription>
-        </CardHeader>
-      </Card>
-    );
-  }
-
-  const overdueCount = items.filter((r) => r.effectiveStatus === 'OVERDUE').length;
-  const activeCount = items.filter((r) => !['COMPLETED', 'CANCELLED'].includes(r.status)).length;
-  const completedCount = items.filter((r) => r.status === 'COMPLETED').length;
-
-  return (
-    <div className="space-y-6 pb-16">
-      <div className="flex flex-col gap-3 border-b border-stone-200 pb-4 dark:border-stone-800 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
-            <Bell className="h-6 w-6 text-emerald-700" />
-            Reminders
-          </h1>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            Stage 1 In-App Reminders · Connected with Leo AI lookup. External WhatsApp/Email/Telegram channels can be added in Stage 3.
+  const row = (r: ReminderItem) => {
+    const { label, Icon, color } = REMINDER_KINDS[r.category] ?? REMINDER_KINDS.GENERAL;
+    const closed = r.status === 'COMPLETED' || r.status === 'CANCELLED', late = !closed && groupOf(r) === 'late', page = pageOf(r, activeRole), phone = phoneOf(r);
+    const mayEdit = activeRole === 'OWNER' || r.createdByActorId === user?.id || r.recipientActorId === user?.id;
+    return <li key={r.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-1 gap-3">
+        <span title={label} style={tint(color)} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"><Icon size={18} aria-hidden="true" /></span>
+        <div className="min-w-0 flex-1">
+          <p className={`break-words text-sm font-bold ${closed ? 'text-stone-500 dark:text-stone-400' : 'text-stone-900 dark:text-stone-100'}`}>{r.title}</p>
+          {r.description && <p className="mt-0.5 break-words text-xs text-stone-600 dark:text-stone-400">{r.description}</p>}
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 dark:text-stone-400">
+            <span className={`inline-flex items-center gap-1 font-semibold ${late ? 'text-rose-700 dark:text-rose-400' : 'text-stone-700 dark:text-stone-300'}`}><Clock size={13} aria-hidden="true" />{closed ? `${r.status === 'COMPLETED' ? 'Done' : 'Not needed'}: ${whenText(new Date(r.completedAt ?? r.updatedAt).getTime())}` : whenText(timeOf(r))}</span>
+            {!closed && (r.priority === 'HIGH' || r.priority === 'URGENT') && <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-950 dark:text-rose-300">Important</span>}
+            {r.recurrenceRule && <span className="inline-flex items-center gap-1"><Repeat size={13} aria-hidden="true" />{REPEATS[r.recurrenceRule] ?? r.recurrenceRule}</span>}
+            {r.visibility === 'TEAM' && <span className="inline-flex items-center gap-1"><Users size={13} aria-hidden="true" />All staff</span>}
+            {r.recipientName && r.recipientActorId !== user?.id && <span>For {r.recipientName}</span>}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => void handleSync()} disabled={syncing}>
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? 'Syncing…' : 'Sync Studio Triggers'}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => void loadData()}>
-            Refresh
-          </Button>
-          <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
-            New Reminder
-          </Button>
-        </div>
       </div>
+      {closed ? (activeRole === 'OWNER' || r.createdByActorId === user?.id) && <button type="button" aria-label={`Delete ${r.title}`} title="Delete" onClick={() => setDeleting(r)} className={`${ICON_BUTTON} self-end sm:self-auto`}><Trash2 size={16} /></button>
+        : <div className="flex items-center gap-2">
+          {phone && <><a href={`tel:+${phone}`} aria-label={`Call about ${r.title}`} title="Call" className={ICON_BUTTON}><Phone size={16} /></a>
+            <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp about ${r.title}`} title="Open WhatsApp chat" className={ICON_BUTTON}><MessageCircle size={16} /></a></>}
+          <span className="flex-1 sm:hidden" />
+          <Menu label={`Remind me later about ${r.title}`} className="h-9 rounded-xl border border-stone-200 px-3 text-xs font-bold text-stone-700 hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800" trigger="Later">
+            {([['In 15 minutes', () => new Date(Date.now() + 900_000)], ['In 1 hour', () => new Date(Date.now() + 3_600_000)], ['Tomorrow 9 am', () => dayAt(1, 9)]] as const).map(([text, at]) => <button key={text} type="button" onClick={() => void snooze(r, at())} className={MENU_ITEM}>{text}</button>)}
+          </Menu>
+          <button type="button" disabled={busy === r.id} onClick={() => void act(r, 'COMPLETE')} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60">{busy === r.id ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}Done</button>
+          <Menu label={`More for ${r.title}`} className={ICON_BUTTON} trigger={<MoreVertical size={16} />}>
+            {page && (page.startsWith('/instructor') || (canOpenStaffPath(activeRole, access, page.split('?')[0]!) && (page !== '/website/registrations' || activeRole === 'OWNER'))) && <Link href={page} className={MENU_ITEM}><ExternalLink size={15} />Open details</Link>}
+            {mayEdit && <button type="button" onClick={() => setForm({ item: r })} className={MENU_ITEM}><Pencil size={15} />Change</button>}
+            {channels.map((c) => <button key={c.channel} type="button" onClick={() => { setTarget(''); setSending({ item: r, channel: c }); }} className={MENU_ITEM}><Send size={15} />Send by {c.label}</button>)}
+            <button type="button" onClick={() => void act(r, 'CANCEL')} className={MENU_ITEM}><XCircle size={15} />Not needed</button>
+          </Menu>
+        </div>}
+    </li>;
+  };
 
-      {/* Summary Counters */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Card>
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs text-stone-500">Active</p>
-              <p className="text-2xl font-bold text-stone-900 dark:text-stone-100">{activeCount}</p>
-            </div>
-            <Clock className="h-6 w-6 text-emerald-600" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs text-stone-500">Overdue</p>
-              <p className="text-2xl font-bold text-rose-600">{overdueCount}</p>
-            </div>
-            <AlarmClock className="h-6 w-6 text-rose-600" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs text-stone-500">Completed</p>
-              <p className="text-2xl font-bold text-emerald-700">{completedCount}</p>
-            </div>
-            <CheckCircle2 className="h-6 w-6 text-emerald-700" />
-          </CardContent>
-        </Card>
+  return <div className="space-y-5 pb-16">
+    <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h1 className="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-100">Reminders</h1>
+        <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">Calls, fees and tasks that need you.</p>
       </div>
-
-      {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
-          {error}
-        </div>
-      )}
-      {message && (
-        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-          {message}
-        </div>
-      )}
-
-      {/* External Channels (Stage 3) */}
-      {channels.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold">Delivery Channels (Stage 3)</CardTitle>
-            <CardDescription className="text-xs">
-              Live provider configuration status. External sends are never simulated when credentials are missing.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {channels.map((ch) => (
-              <div
-                key={ch.channel}
-                className="rounded-xl border border-stone-200 bg-stone-50/70 p-3 text-xs dark:border-stone-800 dark:bg-stone-900/60"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-stone-900 dark:text-stone-100">{ch.label}</span>
-                  <Badge variant={ch.configured ? 'success' : 'outline'} className="text-[10px]">
-                    {ch.configured ? 'Configured' : 'Setup Required'}
-                  </Badge>
-                </div>
-                <p className="mt-1 text-[11px] text-stone-500">{ch.provider}</p>
-                <p className="mt-1 text-[10px] text-stone-500 dark:text-stone-400">{ch.note}</p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Filter Pills */}
-      <div className="flex flex-wrap gap-1.5 text-xs font-medium">
-        {(['all', 'upcoming', 'due', 'team', 'completed'] as const).map((f) => (
-          <button
-            key={f}
-            type="button"
-            onClick={() => setFilter(f)}
-            className={`rounded-full border px-3 py-1.5 capitalize transition-colors ${
-              filter === f
-                ? 'border-emerald-700 bg-emerald-700 text-white'
-                : 'border-stone-200 bg-white text-stone-700 hover:border-emerald-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300'
-            }`}
-          >
-            {f}
-          </button>
-        ))}
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1 sm:flex-none" title="Adds classes, fees, enquiries and join requests that need you" disabled={busy === 'sync'} onClick={() => void findNew()}><RefreshCw size={16} className={`mr-1.5 ${busy === 'sync' ? 'animate-spin' : ''}`} />Check studio</Button>
+        <Button variant="primary" className="flex-1 sm:flex-none" onClick={() => setForm({ item: null })}><Plus size={16} className="mr-1.5" />New reminder</Button>
       </div>
+    </header>
 
-      {templates.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-semibold text-stone-500">Templates:</span>
-          {templates.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => applyTemplate(t)}
-              className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-stone-700 hover:border-emerald-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
-            >
-              + {t.name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Reminders List */}
-      {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((k) => <SkeletonCard key={k} lines={2} />)}
-        </div>
-      ) : items.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center space-y-2">
-            <Bell className="mx-auto h-8 w-8 text-stone-300 dark:text-stone-700" />
-            <p className="text-sm font-medium text-stone-700 dark:text-stone-300">No reminders here yet</p>
-            <p className="text-xs text-stone-500">Create a reminder for a class, fee follow-up, lead call, or personal task.</p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {items.map((r) => {
-            const isOverdue = r.effectiveStatus === 'OVERDUE';
-            const isClosed = r.status === 'COMPLETED' || r.status === 'CANCELLED';
-            return (
-              <Card
-                key={r.id}
-                className={isOverdue ? 'border-rose-300 dark:border-rose-900' : ''}
-              >
-                <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={`text-sm font-semibold ${isClosed ? 'line-through text-stone-400' : 'text-stone-900 dark:text-stone-100'}`}>
-                        {r.title}
-                      </span>
-                      <Badge variant={isOverdue ? 'destructive' : r.status === 'COMPLETED' ? 'success' : 'outline'} className="text-[10px]">
-                        {r.effectiveStatus}
-                      </Badge>
-                      <Badge variant="outline" className="text-[10px]">{r.category}</Badge>
-                      <Badge
-                        variant={r.priority === 'URGENT' || r.priority === 'HIGH' ? 'destructive' : 'outline'}
-                        className="text-[10px]"
-                      >
-                        {r.priority}
-                      </Badge>
-                      {r.visibility === 'TEAM' && (
-                        <Badge variant="default" className="text-[10px]">TEAM</Badge>
-                      )}
-                    </div>
-                    {r.description && (
-                      <p className="text-xs text-stone-600 dark:text-stone-400">{r.description}</p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-500">
-                      <span>Due: {new Date(r.snoozedUntil || r.dueAt).toLocaleString()}</span>
-                      {r.recipientName && <span>For: {r.recipientName}</span>}
-                      {r.recurrenceRule && <span>Repeats: {r.recurrenceRule}</span>}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {!isClosed && (
-                      <>
-                        {r.status !== 'ACKNOWLEDGED' && (
-                          <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => void handleAction(r.id, 'ACKNOWLEDGE')}>
-                            Acknowledge
-                          </Button>
-                        )}
-                        <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => void handleAction(r.id, 'SNOOZE', 15)}>
-                          Snooze 15m
-                        </Button>
-                        <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => void handleDispatch(r.id, 'WHATSAPP')}>
-                          WhatsApp
-                        </Button>
-                        <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => void handleDispatch(r.id, 'EMAIL')}>
-                          Email
-                        </Button>
-                        <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => void handleDispatch(r.id, 'TELEGRAM')}>
-                          Telegram
-                        </Button>
-                        <Button variant="primary" size="sm" className="h-7 text-[11px]" onClick={() => void handleAction(r.id, 'COMPLETE')}>
-                          <CheckCircle2 className="mr-1 h-3 w-3" />
-                          Done
-                        </Button>
-                        <Button variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => void handleAction(r.id, 'CANCEL')}>
-                          <XCircle className="mr-1 h-3 w-3" />
-                          Cancel
-                        </Button>
-                      </>
-                    )}
-                    {(activeRole === 'OWNER' || isClosed) && (
-                      <Button variant="outline" size="sm" className="h-7 px-2 text-rose-600" onClick={() => void handleDelete(r.id)} title="Delete reminder">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Create Reminder Modal */}
-      {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl dark:bg-stone-900">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">New Reminder</h2>
-              <button type="button" onClick={() => setShowCreate(false)} className="rounded p-1 text-stone-500 hover:bg-stone-100">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={(e) => void handleCreate(e)} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Follow up with evening batch students"
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-950"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Notes (optional)</label>
-                <textarea
-                  rows={2}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-950"
-                />
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Due Date &amp; Time *</label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={dueAtLocal}
-                    onChange={(e) => setDueAtLocal(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-950"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Category</label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as ReminderCategory)}
-                    className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-950"
-                  >
-                    {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Priority</label>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as ReminderPriority)}
-                    className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-950"
-                  >
-                    {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Visibility</label>
-                  <select
-                    value={visibility}
-                    onChange={(e) => setVisibility(e.target.value as 'PRIVATE' | 'TEAM')}
-                    className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-950"
-                  >
-                    <option value="PRIVATE">Private (Only me &amp; Owner)</option>
-                    <option value="TEAM">Team (All studio staff)</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">Repeat</label>
-                <select
-                  value={recurrence}
-                  onChange={(e) => setRecurrence(e.target.value as any)}
-                  className="mt-1 w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-950"
-                >
-                  <option value="NONE">One-time</option>
-                  <option value="DAILY">Daily</option>
-                  <option value="WEEKLY">Weekly</option>
-                  <option value="MONTHLY">Monthly</option>
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 border-t border-stone-200 pt-3 dark:border-stone-800">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowCreate(false)}>Cancel</Button>
-                <Button type="submit" variant="primary" size="sm" disabled={saving}>
-                  {saving ? 'Saving…' : 'Schedule Reminder'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {VIEWS.map(({ id, label, Icon, color }) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(view === id ? 'open' : id)}
+        className={`flex items-center justify-between rounded-2xl border bg-white p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:bg-stone-900 ${view === id ? 'border-emerald-600 ring-1 ring-emerald-600' : 'border-stone-200 hover:border-stone-300 dark:border-stone-800 dark:hover:border-stone-700'}`}>
+        <span><span className="block text-sm text-stone-600 dark:text-stone-400">{label}</span><span className="mt-0.5 block text-2xl font-extrabold text-stone-900 dark:text-stone-100">{loading ? '–' : id === 'done' && counts.done >= 150 ? '150+' : counts[id]}</span></span>
+        <span style={tint(color)} className="grid h-10 w-10 place-items-center rounded-xl"><Icon size={20} aria-hidden="true" /></span>
+      </button>)}
     </div>
-  );
+
+    {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
+    {message && <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{message}</p>}
+
+    {kinds.length > 1 && <div className="flex flex-wrap gap-2">
+      <button type="button" aria-pressed={!chosen} onClick={() => setKind(null)} className={chip(!chosen)}>All</button>
+      {kinds.map((k) => <button key={k} type="button" aria-pressed={chosen === k} onClick={() => setKind(k)} className={chip(chosen === k)}>{(REMINDER_KINDS[k] ?? REMINDER_KINDS.GENERAL).label} ({list.filter((r) => r.category === k).length})</button>)}
+    </div>}
+
+    {loading ? <div className="space-y-3">{[1, 2, 3].map((k) => <SkeletonCard key={k} lines={2} />)}</div>
+      : shown.length ? sections.map((s) => <section key={s.id} aria-label={VIEWS.find((v) => v.id === s.id)!.label}>
+        <h2 className={`mb-2 text-sm font-bold ${s.id === 'late' ? 'text-rose-700 dark:text-rose-400' : 'text-stone-700 dark:text-stone-300'}`}>{VIEWS.find((v) => v.id === s.id)!.label}</h2>
+        <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">{s.items.map(row)}</ul>
+      </section>)
+        : <div className="rounded-2xl border border-dashed border-stone-300 px-6 py-14 text-center dark:border-stone-700">
+          <span style={tint('green')} className="mx-auto grid h-12 w-12 place-items-center rounded-2xl"><Bell size={22} aria-hidden="true" /></span>
+          <p className="mt-3 text-base font-bold text-stone-900 dark:text-stone-100">{view === 'done' ? 'Nothing done yet' : view === 'late' ? 'Nothing is late' : view === 'today' ? 'Nothing else today' : view === 'later' ? 'Nothing coming up' : 'You are all caught up'}</p>
+          <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">{view === 'done' ? 'Reminders you finish show here.' : 'Add a reminder for a call, a fee or anything you should not forget.'}</p>
+        </div>}
+
+    {form && <ReminderForm item={form.item} templates={templates} onClose={() => setForm(null)} onSave={save} />}
+    {deleting && <FormModal size="sm" title="Delete this reminder?" subtitle={deleting.title} onClose={() => setDeleting(null)}>
+      <p className="text-sm text-stone-600 dark:text-stone-400">It cannot be brought back.</p>
+      <div className="mt-4 flex justify-end gap-2"><Button variant="outline" onClick={() => setDeleting(null)}>Keep it</Button><Button variant="danger" disabled={busy === deleting.id} onClick={() => { const r = deleting; setDeleting(null); void run(r.id, async () => { await call(`/reminders/${r.id}`, 'DELETE'); return 'Reminder deleted.'; }); }}>Delete</Button></div>
+    </FormModal>}
+    {sending && <FormModal size="sm" title={`Send by ${sending.channel.label}`} subtitle={sending.item.title} onClose={() => setSending(null)} error={error}>
+      <form onSubmit={(e) => { e.preventDefault(); const { item, channel } = sending; void run(item.id, async () => {
+        const res = await call<{ sent: boolean; message: string }>(`/reminders/${item.id}/dispatch`, 'POST', { channel: channel.channel, target: target.trim() });
+        if (!res.sent) throw new Error(res.message);
+        return res.message;
+      }).then((ok) => { if (ok) setSending(null); }); }}>
+        <label className="block text-sm font-semibold">{sending.channel.channel === 'EMAIL' ? 'Email address' : sending.channel.channel === 'WHATSAPP' ? 'Phone number with country code' : 'Telegram chat ID'}
+          <input required type={sending.channel.channel === 'EMAIL' ? 'email' : 'text'} value={target} onChange={(e) => setTarget(e.target.value)} className="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm font-normal dark:border-stone-700 dark:bg-stone-950" /></label>
+        <div className="mt-4 flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setSending(null)}>Close</Button><Button type="submit" variant="primary" disabled={busy === sending.item.id}>Send</Button></div>
+      </form>
+    </FormModal>}
+  </div>;
 }

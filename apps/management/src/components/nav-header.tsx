@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/auth-context';
 import { useTheme } from '../context/theme-context';
+import { NotificationBell } from '@yogaos/ui';
 import {
   Menu,
   X,
@@ -29,6 +30,7 @@ import {
   ShoppingBag,
   ScanFace,
 } from 'lucide-react';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1').replace(/\/$/, '');
 const operations = [
   ['Dashboard', '/dashboard', LayoutDashboard],
   ['Chats', '/chats', MessageSquare],
@@ -54,7 +56,7 @@ const operations = [
   ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
   ['Website Builder', '/website', Building2],
-  ['Reports & Ops', '/reports', LayoutDashboard],
+  ['Reports', '/reports', LayoutDashboard],
   ['Studio Settings', '/settings', Settings],
 ] as const;
 const teaching = [
@@ -114,7 +116,7 @@ export function NavHeader() {
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
           const d = j?.data ?? j;
-          const cnt = Number(d?.dueCount ?? 0) + Number(d?.overdueCount ?? 0);
+          const cnt = Number(d?.dueCount ?? 0);
           if (Number.isFinite(cnt)) setDueReminders(cnt);
         })
         .catch(() => {});
@@ -237,7 +239,7 @@ export function NavHeader() {
         {user && memberships.length > 0 && (
           <select
             aria-label="Institute"
-            className="h-9 min-w-0 max-w-36 rounded-xl border border-stone-200/90 bg-stone-50/80 px-2.5 text-xs font-medium text-stone-800 transition-colors hover:border-stone-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/35 sm:max-w-64 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 cursor-pointer"
+            className={`${memberships.length > 1 ? '' : 'hidden sm:block '}h-9 min-w-0 max-w-36 rounded-xl border border-stone-200/90 bg-stone-50/80 px-2.5 text-xs font-medium text-stone-800 transition-colors hover:border-stone-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/35 sm:max-w-64 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 cursor-pointer`}
             value={activeTenantId || ''}
             onChange={async (e) => {
               setError('');
@@ -277,6 +279,7 @@ export function NavHeader() {
             )}
           </Link>
         )}
+        {token && activeTenantId && <NotificationBell apiBase={API_BASE} token={token} tenantId={activeTenantId} onOpen={(href) => router.push(href)} />}
         <button
           aria-label="Toggle theme"
           onClick={toggleTheme}

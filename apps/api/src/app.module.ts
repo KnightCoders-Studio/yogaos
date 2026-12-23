@@ -27,6 +27,7 @@ import { ChatsModule } from './modules/chats/chats.module.js';
 import { TeacherAttendanceModule } from './modules/teacher-attendance/teacher-attendance.module.js';
 import { FaceAttendanceModule } from './modules/face-attendance/face-attendance.module.js';
 import { RemindersModule } from './modules/reminders/reminders.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { RemindersModule } from './modules/reminders/reminders.module.js';
     ReportsModule,
     ChatsModule,
     RemindersModule,
+    NotificationsModule,
     FaceAttendanceModule,
     TeacherAttendanceModule,
   ],

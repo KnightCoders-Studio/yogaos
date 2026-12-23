@@ -3,6 +3,7 @@ import { prisma } from '@yogaos/database';
 import { AuditService } from '../src/common/services/audit.service.js';
 import { BatchFeesService } from '../src/modules/classes/batch-fees.service.js';
 import { analyticsPeriod, DashboardAnalyticsService } from '../src/modules/dashboard/dashboard-analytics.service.js';
+import { ReportsService } from '../src/modules/reports/reports.service.js';
 import { FinanceService } from '../src/modules/finance/finance.service.js';
 
 describe('dashboard analytics', () => {
@@ -75,5 +76,52 @@ describe('dashboard analytics', () => {
     expect(desk.buckets.every((b) => b.moneyIn === null)).toBe(true);
     expect((await get('month', undefined, user({ activeRole: 'MANAGER' }))).sources).toBeNull();
     expect((await get('month', undefined, user({ activeRole: 'MANAGER', effectivePermissions: ['billing:view_financials'], allBranches: false, allowedBranchIds: [main] }))).totals).toMatchObject({ moneyIn: 2000, moneyOut: null });
+  });
+
+  describe('reports', () => {
+    const reports = new ReportsService(new BatchFeesService(audit)), november = { dateFrom: '2026-11-01', dateTo: '2026-11-30' };
+    const stats = async (query: any = november, u = user()) => Object.fromEntries((await reports.overview(u, query)).cards.map((c) => [c.key, { ...Object.fromEntries(c.stats.map((s) => [s.label, s.value])), rows: c.rows }]));
+    const lines = (csv: string) => csv.replace('\uFEFF', '').split('\r\n');
+
+    it('agrees with the Finance summary and counts in studio days', async () => {
+      const s = await stats(), { totals } = await finance.getDashboard(tenantId, november);
+      expect(s.payments).toEqual({ Received: 11000, Refunded: 1000, 'After refunds': 10000, rows: 3 });
+      expect(s.payments!['After refunds']).toBe(totals.netCollectedRevenue);
+      expect(s.expenses).toMatchObject({ Spent: totals.studioExpensesTotal, rows: 1 });
+      expect(s.salary).toMatchObject({ Paid: totals.teacherPayoutsPaid, 'Still to pay': 0 });
+      expect(s['fees-due']!['To collect']).toBe(totals.outstandingDuesAmount);
+      expect(s.attendance).toMatchObject({ Attendance: 67, Present: 2, Absent: 1, rows: 4 });
+      expect(s.classes).toMatchObject({ Done: 4, rows: 4 });
+      expect(s.students).toMatchObject({ Active: 2, 'New in these dates': 1, rows: 2 });
+      expect(s.enquiries).toMatchObject({ Received: 1, rows: 1 });
+      expect((await stats({})).payments).toMatchObject({ Received: 15700, rows: 5 });
+    });
+
+    it('writes the same rows to the CSV files, with refunds as negative numbers', async () => {
+      const csv = await reports.export(user(), 'payments', november), rows = lines(csv);
+      expect(csv.startsWith('\uFEFFDate,Entry,')).toBe(true);
+      expect(rows).toHaveLength(4);
+      expect(rows[1]).toContain('2026-11-12,Refund,');
+      expect(rows[1]).toContain(',YTTC course,-1000,');
+      expect(rows[3]).toContain('2026-11-01,Payment,');
+      expect(csv).not.toContain("'+");
+      const all = await reports.exportAll(user(), november);
+      for (const c of (await reports.overview(user(), november)).cards) if (c.rows) expect(all).toContain((await reports.export(user(), c.key, november)).slice(1));
+      expect(all).toContain('PAYMENTS RECEIVED,2026-11-01 to 2026-11-30');
+    });
+
+    it('leaves out what the user may not see', async () => {
+      const at = async (query: any, u?: any) => (await reports.overview(u ?? user(), query)).cards.map((c) => c.key);
+      expect(await at({})).toHaveLength(12);
+      expect(await at({ branchId: main })).toEqual(['students', 'attendance', 'classes', 'yttc', 'enquiries', 'payments', 'fees-due', 'teachers']);
+      expect((await stats({ ...november, branchId: main })).payments).toMatchObject({ Received: 2000, Refunded: 0 });
+      const manager = user({ activeRole: 'MANAGER' }), local = user({ activeRole: 'MANAGER', effectivePermissions: ['billing:view_financials', 'payroll:view'], allBranches: false, allowedBranchIds: [main] });
+      expect(await at({}, manager)).toEqual(['students', 'attendance', 'classes', 'yttc', 'enquiries', 'teachers', 'stock']);
+      await expect(reports.export(manager, 'payments')).rejects.toThrow('You cannot see this report');
+      expect(await reports.exportAll(manager)).not.toContain('PAYMENTS RECEIVED');
+      expect((await stats(november, local)).payments).toMatchObject({ Received: 2000 });
+      await expect(reports.export(local, 'expenses')).rejects.toThrow('whole studio');
+      await expect(reports.overview(local, { branchId: other })).rejects.toThrow('branch');
+    });
   });
 });

@@ -14,3 +14,4 @@ export * from './student-v2-dashboard.js';
 export * from './shared-conductor-display.js';
 export * from './studio-website-renderer.js';
 export * from './chats-workspace.js';
+export * from './notification-bell.js';

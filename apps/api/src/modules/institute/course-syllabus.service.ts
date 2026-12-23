@@ -275,6 +275,39 @@ export class CourseSyllabusService {
     });
   }
 
+  /** Today's timed YTTC classes of every studio, with the trainees expected in them. Used for reminders. */
+  async lessonsToday(now: Date) {
+    const rows = await prisma.instituteEnrollment.findMany({
+      where: { status: 'ACTIVE', InstituteCertificate_enrollmentId_back: null, organization: { deletedAt: null }, rel_courseId: { kind: 'YTTC', lessons: { some: { startTime: { not: null } } } }, rel_studentId: { status: 'ACTIVE', deletedAt: null } },
+      select: {
+        id: true, tenantId: true, courseId: true, batchId: true, studentId: true, organization: { select: { timezone: true } },
+        rel_courseId: { select: { rel_instructorId: { select: { userId: true } } } }, rel_batchId: { select: { startDate: true, instructorId: true } },
+      },
+    });
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const today = dayKey(now, r.organization.timezone);
+      if (isSunday(today) || (r.rel_batchId && dayKey(r.rel_batchId.startDate, r.organization.timezone) > today)) continue;
+      const key = `${r.courseId}/${r.batchId}`;
+      groups.set(key, [...(groups.get(key) ?? []), r]);
+    }
+    const out: { tenantId: string; timezone: string; lessonId: string; batchId: string | null; day: string; title: string; startsAt: Date; endsAt: Date; teacherId: string | null; trainees: { studentId: string; marked: boolean }[] }[] = [];
+    for (const group of groups.values()) {
+      const { tenantId, courseId, batchId, organization: { timezone }, rel_batchId, rel_courseId } = group[0]!, today = dayKey(now, timezone);
+      const lessons = await this.classesToday(prisma, tenantId, courseId, batchId, today);
+      const marks = await prisma.courseLessonProgress.findMany({ where: { tenantId, lessonId: { in: lessons.map((l) => l.id) }, attendance: { not: null } }, select: { lessonId: true, enrollmentId: true } });
+      const marked = new Set(marks.map((m) => `${m.lessonId}/${m.enrollmentId}`));
+      for (const l of lessons) {
+        const startsAt = studioInstant(today, l.startTime!, timezone);
+        out.push({
+          tenantId, timezone, lessonId: l.id, batchId, day: today, title: `${l.title} (day ${l.dayNumber})`, startsAt, endsAt: new Date(startsAt.getTime() + l.minutes * 60_000),
+          teacherId: rel_batchId?.instructorId ?? rel_courseId.rel_instructorId?.userId ?? null, trainees: group.map((e) => ({ studentId: e.studentId, marked: marked.has(`${l.id}/${e.id}`) })),
+        });
+      }
+    }
+    return out;
+  }
+
   /**
    * Today's classes that are over: trainees with a registered face whom the camera did not see become absent.
    * A course has no dates, so a class counts as held only when at least one trainee of the group was present.

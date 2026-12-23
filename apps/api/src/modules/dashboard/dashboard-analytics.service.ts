@@ -23,10 +23,17 @@ export function analyticsPeriod(range: Range, today: string) {
   return { from, to, prevFrom: `${addMonths(month, 1 - 2 * count)}-01`, prevTo, keys };
 }
 
-const PAYMENT = {
+export const PAYMENT_SOURCE = {
   batchEnrollmentId: true, gatewayResponse: true,
   invoice: { select: { academyCourseApplicationId: true, lineItems: { select: { metadata: true } } } },
 } satisfies Prisma.PaymentTransactionSelect;
+
+/** What a payment was for. `registered` holds the payments of batch registrations from the website. */
+export function paymentSource(p: { id: string } & Prisma.PaymentTransactionGetPayload<{ select: typeof PAYMENT_SOURCE }>, registered: Set<string | null>): Source {
+  if (p.batchEnrollmentId || registered.has(p.id)) return 'CLASSES';
+  const has = (json: unknown, key: string) => !!json && typeof json === 'object' && !!(json as Record<string, unknown>)[key];
+  return p.invoice?.academyCourseApplicationId || has(p.gatewayResponse, 'coursePurchase') || p.invoice?.lineItems.some((l) => has(l.metadata, 'courseId')) ? 'YTTC' : 'OTHER';
+}
 
 /** Numbers behind the dashboard charts. Money follows the same rules as the Finance summary. */
 @Injectable()
@@ -58,11 +65,11 @@ export class DashboardAnalyticsService {
       prisma.lead.groupBy({ by: ['status'], where: { tenantId, createdAt: { ...at, gte: studioInstant(period.from, '00:00', zone) }, ...branch }, _count: { _all: true } }),
       seesMoney ? prisma.paymentTransaction.findMany({
         where: { tenantId, status: { in: [PaymentStatus.COMPLETED, PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REFUNDED] }, paidAt: at, ...branch },
-        select: { id: true, amount: true, paidAt: true, ...PAYMENT },
+        select: { id: true, amount: true, paidAt: true, ...PAYMENT_SOURCE },
       }) : [],
       seesMoney ? prisma.refundRecord.findMany({
         where: { tenantId, status: RefundStatus.COMPLETED, createdAt: at, ...(Object.keys(branch).length ? { payment: branch } : {}) },
-        select: { amount: true, createdAt: true, payment: { select: { id: true, ...PAYMENT } } },
+        select: { amount: true, createdAt: true, payment: { select: { id: true, ...PAYMENT_SOURCE } } },
       }) : [],
       seesMoney ? prisma.publicBatchRegistration.findMany({ where: { tenantId, paymentTransactionId: { not: null } }, select: { paymentTransactionId: true } }) : [],
       seesMoney && wholeStudio ? prisma.instituteStoreOrder.findMany({ where: { tenantId, status: { in: ['CONFIRMED', 'HANDED_OVER'] }, paidAt: at }, select: { totalMinor: true, paidAt: true } }) : [],
@@ -86,13 +93,8 @@ export class DashboardAnalyticsService {
     const dayOf = (d: Date) => studioLocalDate(d, zone);
 
     const registered = new Set(registrations.map((r) => r.paymentTransactionId)), sources: Record<Source, number> = { CLASSES: 0, YTTC: 0, SHOP: 0, OTHER: 0 };
-    const sourceOf = (p: { id: string } & Pick<(typeof payments)[number], keyof typeof PAYMENT>): Source => {
-      if (p.batchEnrollmentId || registered.has(p.id)) return 'CLASSES';
-      const has = (json: unknown, key: string) => !!json && typeof json === 'object' && !!(json as Record<string, unknown>)[key];
-      return p.invoice?.academyCourseApplicationId || has(p.gatewayResponse, 'coursePurchase') || p.invoice?.lineItems.some((l) => has(l.metadata, 'courseId')) ? 'YTTC' : 'OTHER';
-    };
-    for (const p of payments) if (add(dayOf(p.paidAt), 'moneyIn', Number(p.amount))) sources[sourceOf(p)] += Number(p.amount);
-    for (const r of refunds) if (add(dayOf(r.createdAt), 'moneyIn', -Number(r.amount))) sources[sourceOf(r.payment)] -= Number(r.amount);
+    for (const p of payments) if (add(dayOf(p.paidAt), 'moneyIn', Number(p.amount))) sources[paymentSource(p, registered)] += Number(p.amount);
+    for (const r of refunds) if (add(dayOf(r.createdAt), 'moneyIn', -Number(r.amount))) sources[paymentSource(r.payment, registered)] -= Number(r.amount);
     for (const o of orders) if (add(dayOf(o.paidAt!), 'moneyIn', o.totalMinor / 100)) sources.SHOP += o.totalMinor / 100;
     for (const p of payslips) add(dayOf(p.paidAt!), 'moneyOut', Number(p.netAmount));
     for (const e of expenses) add(e.expenseDate, 'moneyOut', e.amountMinor / 100);

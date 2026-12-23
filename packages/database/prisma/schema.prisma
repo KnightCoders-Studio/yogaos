@@ -312,6 +312,8 @@ model Organization {
   cameraRuns        CameraRun[]
   staffFaces        StaffFace[]
   teacherAttendance TeacherAttendance[]
+  notifications     Notification[]
+  pushDevices       PushDevice[]
 
   @@index([slug])
 }
@@ -3301,4 +3303,41 @@ model CourseLessonProgress {
 
   @@unique([lessonId, enrollmentId])
   @@index([tenantId, enrollmentId])
+}
+
+/// An alert for one student (Student.id) or staff member (User.id). `key` makes sure each event is told only once.
+model Notification {
+  id            String    @id @default(uuid())
+  tenantId      String
+  recipientType String // STAFF | STUDENT
+  recipientId   String
+  key           String
+  title         String
+  body          String
+  href          String
+  readAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, recipientType, recipientId, key])
+  @@index([tenantId, recipientType, recipientId, createdAt])
+  @@index([createdAt])
+}
+
+/// A phone or browser that shows alerts even when the app is closed.
+model PushDevice {
+  id            String   @id @default(uuid())
+  tenantId      String
+  recipientType String
+  recipientId   String
+  endpoint      String   @unique
+  p256dh        String
+  auth          String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, recipientType, recipientId])
 }

@@ -437,6 +437,9 @@ export class RemindersService {
     const tenantId = user.activeTenantId;
     if (!tenantId) throw new BadRequestException('Organization context required.');
 
+    const org = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true, currency: true } });
+    const tz = org?.timezone || 'Asia/Kolkata';
+    const money = (value: unknown, currency?: string | null) => Number(value).toLocaleString('en-IN', { style: 'currency', currency: currency || org?.currency || 'INR', maximumFractionDigits: Number.isInteger(Number(value)) ? 0 : 2 });
     const now = new Date();
     const next24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     const next48h = new Date(now.getTime() + 48 * 60 * 60 * 1000);
@@ -538,8 +541,8 @@ export class RemindersService {
         visibility: 'PRIVATE',
         recipientActorId: s.instructorId || defaultStaffId,
         recipientName: s.instructor?.fullName || s.instructor?.email || defaultStaffName,
-        title: `Upcoming class: ${className}`,
-        description: `Starts at ${s.startTimestamp.toLocaleString()}. Prepare sequence & attendance roster.`,
+        title: `Class: ${className}`,
+        description: `Starts at ${new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(s.startTimestamp)}.`,
         dueAt,
       });
       if (added) created.classes += 1;
@@ -565,8 +568,8 @@ export class RemindersService {
         visibility: 'TEAM',
         recipientActorId: defaultStaffId,
         recipientName: defaultStaffName,
-        title: `Lead follow-up: ${l.fullName}`,
-        description: `Phone: ${l.phone}${l.interestedProgram ? ` · Program: ${l.interestedProgram}` : ''}`,
+        title: `Call ${l.fullName} about their enquiry`,
+        description: `Phone: ${l.phone}${l.interestedProgram ? ` · Wants: ${l.interestedProgram}` : ''}`,
         dueAt,
       });
       if (added) created.leads += 1;
@@ -593,8 +596,8 @@ export class RemindersService {
         visibility: 'PRIVATE',
         recipientActorId: defaultStaffId,
         recipientName: defaultStaffName,
-        title: `Fee due: ${inv.customerName} (${inv.currency} ${Number(inv.balanceDue).toFixed(2)})`,
-        description: `Invoice ${inv.invoiceNumber} has an unpaid balance.`,
+        title: `Fee due: ${inv.customerName} (${money(inv.balanceDue, inv.currency)})`,
+        description: `Invoice ${inv.invoiceNumber} is not fully paid.`,
         dueAt,
       });
       if (added) created.finance += 1;
@@ -618,16 +621,14 @@ export class RemindersService {
         visibility: 'PRIVATE',
         recipientActorId: defaultStaffId,
         recipientName: defaultStaffName,
-        title: `Pending approval: ${reg.registrationReference}`,
-        description: `Website registration awaiting Owner review (${reg.currency} ${Number(reg.expectedAmount).toFixed(2)}).`,
+        title: `Join request to check: ${reg.registrationReference}`,
+        description: `Someone wants to join from the website (${money(reg.expectedAmount, reg.currency)}).`,
         dueAt: reg.createdAt,
       });
       if (added) created.registrations += 1;
     }
 
     // 5. Class fees (regular monthly / fixed batches): "paid until" ends within 3 days or has passed.
-    const org = await prisma.organization.findUnique({ where: { id: tenantId }, select: { timezone: true, currency: true } });
-    const tz = org?.timezone || 'Asia/Kolkata';
     const todayLocal = localDay(now, tz);
     const feeEnrollments = await prisma.batchEnrollment.findMany({
       where: {
@@ -652,7 +653,7 @@ export class RemindersService {
       const batchEnd = storedDay(e.batch.endDate);
       if (batchEnd && paidUntil >= batchEnd) continue; // fixed batch fully paid
       const overdue = paidUntil < todayLocal;
-      const fee = e.pricingPackage ? ` (${e.pricingPackage.currency} ${Number(e.pricingPackage.effectivePrice).toFixed(0)})` : '';
+      const fee = e.pricingPackage ? ` (${money(e.pricingPackage.effectivePrice, e.pricingPackage.currency)})` : '';
       const added = await createOne({
         sourceModule: 'FINANCE',
         // One reminder per fee period: a renewal moves paidUntil and creates a fresh key.
@@ -663,7 +664,7 @@ export class RemindersService {
         recipientActorId: defaultStaffId,
         recipientName: defaultStaffName,
         title: `${overdue ? 'Fee overdue' : 'Fee due'}: ${e.student.fullName} · ${e.batch.name}${fee}`,
-        description: `Paid until ${paidUntil}. Phone: ${e.student.mobilePhone}. Renew from the batch's Fees tab.`,
+        description: `Paid until ${new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${paidUntil}T00:00:00Z`))}. Phone: ${e.student.mobilePhone}.`,
         dueAt: overdue ? now : new Date(`${addDays(paidUntil, 1)}T04:30:00Z`),
       });
       if (added) created.finance += 1;

@@ -4,11 +4,14 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
+import { NotificationBell, stopAlertsOnThisDevice } from '@yogaos/ui';
 import { ChevronDown, Flower2, LogOut, Menu, MessageSquare, Moon, Sun, UserRound, X } from 'lucide-react';
 import { useAuth } from '../context/auth-context';
 import { useTheme } from '../context/theme-context';
 import { useAcademyAccess } from './academy-access';
 import { workspaceNavigation } from '../lib/workspace-policy';
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1').replace(/\/$/, '');
 
 /** Top bar of the signed-in student/trainee dashboards (/student, /training, /chats, ...). */
 export function WorkspaceHeader() {
@@ -21,6 +24,7 @@ export function WorkspaceHeader() {
   const [activeHref, setActiveHref] = useState('');
   const [unreadChats, setUnreadChats] = useState(0);
   const [studentName, setStudentName] = useState('');
+  const [studentToken, setStudentToken] = useState('');
   const navRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const links = workspaceNavigation(role, !!user, mobile);
@@ -82,6 +86,7 @@ export function WorkspaceHeader() {
   }, [activeHref, ready]);
 
   useEffect(() => {
+    setStudentToken(localStorage.getItem('yogaos_student_token') ?? '');
     try {
       const profile = JSON.parse(localStorage.getItem('yogaos_student_profile') || 'null') as { fullName?: string } | null;
       setStudentName(profile?.fullName ?? '');
@@ -112,6 +117,7 @@ export function WorkspaceHeader() {
   };
 
   const signOut = async () => {
+    await stopAlertsOnThisDevice();
     const studentToken = localStorage.getItem('yogaos_student_token');
     if (studentToken) await getApiClient().logoutStudentPortal(studentToken).catch(() => {});
     localStorage.removeItem('yogaos_student_token');
@@ -144,6 +150,7 @@ export function WorkspaceHeader() {
           )}
         </Link>
       )}
+      {ready && studentToken && <NotificationBell apiBase={API_BASE} token={studentToken} onOpen={navigate} />}
       <button aria-label="Toggle theme" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-200/90 bg-white/80 text-stone-600 transition-all hover:bg-stone-100 hover:text-stone-900 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-stone-800 cursor-pointer" onClick={toggleTheme}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
       {ready && (isAuthenticated ? <button aria-label="Sign out" className="inline-flex lg:hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-200/90 bg-white/80 text-stone-600 transition-all hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/35 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300 dark:hover:bg-rose-950/50 cursor-pointer" onClick={() => void signOut()}><LogOut size={17} /></button> : <Link className="inline-flex h-9 items-center whitespace-nowrap rounded-xl bg-emerald-700 px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800" href="/login">Sign in</Link>)}
       {ready && isAuthenticated && <button type="button" aria-label="Profile menu" aria-expanded={open} aria-controls="academy-menu" onClick={() => setOpen(!open)} className="hidden h-9 max-w-60 shrink-0 items-center gap-2 rounded-xl border border-stone-200/90 bg-white/80 pl-1.5 pr-2.5 text-xs font-semibold text-stone-700 transition-all hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800 cursor-pointer lg:inline-flex"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-600 to-emerald-800 text-[10px] font-bold text-white">{initials}</span><span className="truncate">{displayName}</span><ChevronDown size={14} aria-hidden="true" className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} /></button>}

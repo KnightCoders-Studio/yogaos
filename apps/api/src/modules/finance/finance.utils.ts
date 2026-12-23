@@ -26,8 +26,9 @@ export function computeDueStatus(params: {
   return params.isPastDue ? 'OVERDUE' : 'PENDING';
 }
 
-/** Escapes CSV cell values and neutralizes spreadsheet formula injection (=, +, -, @, tab, CR). */
+/** Escapes CSV cell values and neutralizes spreadsheet formula injection (=, +, -, @, tab, CR). Numbers stay numbers. */
 export function escapeCsvCell(raw: unknown): string {
+  if (typeof raw === 'number') return String(raw);
   const str = String(raw ?? '');
   const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   if (/[",\r\n]/.test(neutralized)) {

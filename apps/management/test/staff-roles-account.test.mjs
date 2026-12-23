@@ -36,3 +36,10 @@ test('Studio Settings removes confusing Base role selector, adds Quick Permissio
   assert.match(src, /handleEditProfessionTags/);
   assert.match(src, /tags describe work duties only/i);
 });
+
+test('Popups open in the middle of the screen, and the role popup has no scrolling list inside it', () => {
+  for (const app of ['management', 'academy']) assert.match(readRepo(`apps/${app}/src/app/globals.css`), /animation: pageEnter [^;]* backwards;/);
+  const src = readRepo('apps/management/src/app/settings/page.tsx');
+  assert.doesNotMatch(src, /fixed inset-0|overflow-y-auto|window\.prompt/);
+  assert.equal(src.match(/<FormModal/g).length, 5);
+});

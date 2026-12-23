@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { UserProfile, MembershipSummary } from '@yogaos/contracts';
 import { getApiClient, retryTransient, isTransientFailure } from '@yogaos/api-client';
+import { stopAlertsOnThisDevice } from '@yogaos/ui';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -109,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    await stopAlertsOnThisDevice();
     const revokePromise = client.logout().catch((err) => {
       console.warn('Error during logout:', err);
     });

@@ -1,305 +1,158 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BarChart3, Bell, Download, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Boxes, CalendarCheck, CalendarDays, ChevronRight, Download, GraduationCap, HandCoins, Loader2, MessageCircleQuestion, Receipt, RefreshCw, ShieldAlert, ShoppingBag, UserCheck, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
-import type { ReportsOverviewResponse } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
+import type { ReportCard, ReportKey, ReportsOverviewResponse } from '@yogaos/contracts';
+import { Button, Card, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
+import { CHART, type ChartColor } from '../../components/dashboard-charts';
 
-function money(amount: number, currency = 'INR') {
-  try {
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount);
-  } catch {
-    return `${currency} ${amount}`;
-  }
-}
+const REPORTS: Record<ReportKey, { title: string; about: string; href: string; Icon: LucideIcon; color: ChartColor }> = {
+  students: { title: 'Students', about: 'Everyone, regular and YTTC', href: '/students', Icon: Users, color: 'green' },
+  attendance: { title: 'Student attendance', about: 'Who came to which class', href: '/classes/schedule', Icon: CalendarCheck, color: 'green' },
+  classes: { title: 'Classes', about: 'Every class with its teacher', href: '/classes/schedule', Icon: CalendarDays, color: 'green' },
+  yttc: { title: 'YTTC trainees', about: 'Training hours and certificates', href: '/yttc', Icon: GraduationCap, color: 'violet' },
+  enquiries: { title: 'Enquiries', about: 'People who asked about a class', href: '/leads', Icon: MessageCircleQuestion, color: 'blue' },
+  payments: { title: 'Payments received', about: 'Class and YTTC fees, and refunds', href: '/billing/invoices', Icon: Wallet, color: 'green' },
+  'fees-due': { title: 'Fees due', about: 'Who still has to pay', href: '/billing/invoices?status=due', Icon: Receipt, color: 'orange' },
+  expenses: { title: 'Expenses', about: 'Rent, bills and other costs', href: '/institute', Icon: HandCoins, color: 'orange' },
+  salary: { title: 'Teacher salary', about: 'Payslips, paid and unpaid', href: '/payroll', Icon: Wallet, color: 'violet' },
+  teachers: { title: 'Teacher attendance', about: 'Classes each teacher took', href: '/payroll/attendance', Icon: UserCheck, color: 'violet' },
+  'shop-orders': { title: 'Shop orders', about: 'What was sold, and to whom', href: '/inventory?tab=orders', Icon: ShoppingBag, color: 'blue' },
+  stock: { title: 'Stock', about: 'Products and units left', href: '/inventory?tab=stock', Icon: Boxes, color: 'blue' },
+};
+const NOTICE = { CRITICAL: 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200', WARNING: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200', INFO: 'border-stone-200 bg-white text-stone-700 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300' };
+const FIELD = 'rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300';
 
-export default function ReportsAndOperationsPage() {
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** First and last day of a month; `back` = 1 is last month. */
+const monthDays = (back: number) => {
+  const now = new Date();
+  return { dateFrom: localDay(new Date(now.getFullYear(), now.getMonth() - back, 1)), dateTo: localDay(new Date(now.getFullYear(), now.getMonth() - back + 1, 0)) };
+};
+const PERIODS = [['this', 'This month'], ['last', 'Last month'], ['all', 'All time'], ['custom', 'Choose dates']] as const;
+type Period = (typeof PERIODS)[number][0];
+
+export default function ReportsPage() {
   const { activeRole, activeTenantId, token, isLoading } = useAuth();
-  const [data, setData] = useState<ReportsOverviewResponse | null>(null);
-  const [branches, setBranches] = useState<any[]>([]);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [period, setPeriod] = useState<Period>('this');
+  const [dates, setDates] = useState<{ dateFrom: string; dateTo: string }>(() => monthDays(0));
   const [branchId, setBranchId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const allowed = ['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(activeRole || '');
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [data, setData] = useState<ReportsOverviewResponse | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [saving, setSaving] = useState<ReportKey | 'all' | null>(null);
+  const latest = useRef(0);
+  const allowed = ['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(activeRole || ''), ready = !!token && !!activeTenantId && allowed;
 
   const load = useCallback(async () => {
-    if (!token || !activeTenantId || !allowed) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
+    if (!ready) return;
+    const turn = ++latest.current;
+    setBusy(true); setError('');
     try {
-      const client = getApiClient();
-      client.setAuthToken(token);
-      client.setTenantId(activeTenantId);
-      const [overview, brs] = await Promise.all([
-        client.getReportsOverview({
-          dateFrom: dateFrom || undefined,
-          dateTo: dateTo || undefined,
-          branchId: branchId || undefined,
-        }),
-        client.getBranches().catch(() => []),
-      ]);
-      setData(overview);
-      setBranches(Array.isArray(brs) ? brs : []);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load reports.');
+      const overview = await getApiClient().getReportsOverview({ dateFrom: dates.dateFrom || undefined, dateTo: dates.dateTo || undefined, branchId: branchId || undefined });
+      if (turn === latest.current) setData(overview);
+    } catch (e) {
+      if (turn === latest.current) { setData(null); setError(e instanceof Error ? e.message : 'Could not load the reports.'); }
     } finally {
-      setLoading(false);
+      if (turn === latest.current) setBusy(false);
     }
-  }, [token, activeTenantId, allowed, dateFrom, dateTo, branchId]);
-
+  }, [ready, dates, branchId, activeTenantId]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!ready) return;
+    setBranchId('');
+    getApiClient().getBranches().then((list: { id: string; name: string }[]) => setBranches(Array.isArray(list) ? list : []), () => setBranches([]));
+  }, [ready, activeTenantId]);
 
-  const handleExportCsv = async () => {
-    if (!token || !activeTenantId) return;
+  const choose = (next: Period) => {
+    setPeriod(next);
+    if (next !== 'custom') setDates(next === 'all' ? { dateFrom: '', dateTo: '' } : monthDays(next === 'this' ? 0 : 1));
+  };
+
+  const download = async (key: ReportKey | 'all', dated: boolean) => {
+    setSaving(key); setError('');
     try {
-      const params = new URLSearchParams();
-      if (dateFrom) params.append('dateFrom', dateFrom);
-      if (dateTo) params.append('dateTo', dateTo);
-      if (branchId) params.append('branchId', branchId);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const base = getApiClient().getBaseUrl();
-      const res = await fetch(`${base}/reports/export/overview.csv${qs}`, {
-        headers: { Authorization: `Bearer ${token}`, 'X-Tenant-ID': activeTenantId },
-      });
-      if (!res.ok) throw new Error('CSV export failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'yogaos-reports-overview.csv';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const blob = await getApiClient().getReportCsv(key, { dateFrom: dates.dateFrom || undefined, dateTo: dates.dateTo || undefined, branchId: branchId || undefined });
+      const span = !dated ? localDay(new Date()) : dates.dateFrom || dates.dateTo ? `${dates.dateFrom || 'start'}-to-${dates.dateTo || localDay(new Date())}` : 'all-time';
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = `${key === 'all' ? 'all-reports' : key}-${span}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to export CSV.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The file could not be downloaded.');
+    } finally {
+      setSaving(null);
     }
   };
 
-  if (isLoading || loading) {
-    return (
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 py-4">
-        {[1, 2, 3, 4, 5, 6].map((k) => <SkeletonCard key={k} lines={4} />)}
-      </div>
-    );
+  if (!isLoading && !allowed) {
+    return <Card className="mx-auto mt-10 max-w-xl"><CardHeader>
+      <CardTitle className="flex items-center gap-2 text-rose-700"><ShieldAlert className="h-5 w-5" />You cannot open reports</CardTitle>
+      <CardDescription>Only the owner, a manager or the accountant can see them.</CardDescription>
+    </CardHeader></Card>;
   }
 
-  if (!allowed) {
-    return (
-      <Card className="mx-auto max-w-xl mt-10">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-rose-700">
-            <ShieldAlert className="h-5 w-5" />
-            Authorized Access Required
-          </CardTitle>
-          <CardDescription>Owner, Manager, or Accountant permissions are required to view studio reports.</CardDescription>
-        </CardHeader>
-      </Card>
-    );
-  }
+  const show = ({ value, kind }: ReportCard['stats'][number]) => kind === 'money' ? value.toLocaleString('en-IN', { style: 'currency', currency: data!.currency, maximumFractionDigits: Number.isInteger(value) ? 0 : 2 })
+    : kind === 'percent' ? `${value}%` : kind === 'hours' ? `${value.toLocaleString('en-IN')} h` : value.toLocaleString('en-IN');
 
-  if (!data) {
-    return (
-      <Card className="mx-auto max-w-xl mt-10">
-        <CardContent className="py-8 text-center space-y-3">
-          <p className="text-sm text-rose-600">{error || 'Unable to load reports.'}</p>
-          <Button variant="outline" size="sm" onClick={() => void load()}>Retry</Button>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return (
-    <div className="space-y-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-stone-200 pb-4 dark:border-stone-800 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <BarChart3 className="h-6 w-6 text-emerald-700" />
-            Reports &amp; Operations Center
-          </h1>
-          <p className="text-xs text-stone-500">
-            Live multi-phase operational overview · {data.timezone} · {data.currency}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/settings"><Button variant="outline" size="sm">Studio Setup</Button></Link>
-          <Link href="/finance"><Button variant="outline" size="sm">Finance</Button></Link>
-          <Link href="/website"><Button variant="outline" size="sm">Website</Button></Link>
-          <Button variant="outline" size="sm" onClick={() => void handleExportCsv()}>
-            <Download className="h-3.5 w-3.5 mr-1" /> Export CSV
-          </Button>
-        </div>
+  return <div className="space-y-5 pb-16">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 className="text-2xl font-extrabold tracking-tight text-stone-900 sm:text-3xl dark:text-stone-100">Reports</h1>
+        <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">Download any list as a CSV file. It opens in Excel or Google Sheets.</p>
       </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-stone-200 bg-white p-3 text-xs dark:border-stone-800 dark:bg-stone-950">
-        <div>
-          <label className="block font-medium text-stone-500">From</label>
-          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="mt-1 rounded border border-stone-300 px-2.5 py-1.5 dark:border-stone-700 dark:bg-stone-900" />
-        </div>
-        <div>
-          <label className="block font-medium text-stone-500">To</label>
-          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="mt-1 rounded border border-stone-300 px-2.5 py-1.5 dark:border-stone-700 dark:bg-stone-900" />
-        </div>
-        <div>
-          <label className="block font-medium text-stone-500">Branch</label>
-          <select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="mt-1 rounded border border-stone-300 px-2.5 py-1.5 dark:border-stone-700 dark:bg-stone-900">
-            <option value="">All Branches</option>
-            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => void load()}>
-          <RefreshCw className="h-3.5 w-3.5 mr-1" /> Apply
-        </Button>
-      </div>
-
-      {/* Operational Notifications */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Bell className="h-4 w-4 text-emerald-700" />
-            Operational Alerts ({data.notifications.length})
-          </CardTitle>
-          <CardDescription className="text-xs">
-            In-app notification center. External delivery providers:
-            {' '}Email {data.externalProviders.emailConfigured ? 'configured' : 'not configured'} ·
-            {' '}SMS {data.externalProviders.smsConfigured ? 'configured' : 'not configured'} ·
-            {' '}WhatsApp {data.externalProviders.whatsappConfigured ? 'configured' : 'not configured'}.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2 text-xs">
-          {data.notifications.length === 0 ? (
-            <p className="text-stone-500 py-2">All clear — no open operational alerts.</p>
-          ) : (
-            data.notifications.map((n) => (
-              <Link
-                key={n.id}
-                href={n.href}
-                className="flex items-center justify-between gap-3 rounded-xl border border-stone-200/90 p-3 transition-all duration-150 hover:-translate-y-0.5 hover:border-emerald-500 hover:shadow-sm dark:border-stone-800"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant={n.severity === 'CRITICAL' ? 'destructive' : n.severity === 'WARNING' ? 'default' : 'outline'}>{n.severity}</Badge>
-                    <span className="font-semibold">{n.title}</span>
-                  </div>
-                  <p className="mt-0.5 text-stone-500">{n.detail}</p>
-                </div>
-                <span className="shrink-0 text-emerald-700 font-semibold">Open →</span>
-              </Link>
-            ))
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Report Domain Cards */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Students</CardTitle></CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between"><span>Active Students</span><strong>{data.students.totalActive}</strong></div>
-            <div className="flex justify-between"><span>New in Period</span><strong>{data.students.newInPeriod}</strong></div>
-            <div className="flex justify-between"><span>Active Enrollments</span><strong>{data.students.activeEnrollments}</strong></div>
-            <div className="flex justify-between"><span>Attendance Rate</span><strong>{data.students.attendanceRatePercent}%</strong></div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Classes &amp; Batches</CardTitle></CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between"><span>Active Batches</span><strong>{data.classes.activeBatches}</strong></div>
-            <div className="flex justify-between"><span>Upcoming Sessions</span><strong>{data.classes.upcomingSessions}</strong></div>
-            <div className="flex justify-between"><span>Completed / Cancelled</span><strong>{data.classes.completedSessions} / {data.classes.cancelledSessions}</strong></div>
-            <div className="flex justify-between"><span>Batch Occupancy</span><strong>{data.classes.occupancyPercent}%</strong></div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800"><div className="h-full rounded-full bg-emerald-600 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, data.classes.occupancyPercent))}%` }} /></div>
-            <div className="flex justify-between"><span>Teacher Coverage</span><strong>{data.classes.teacherCoveragePercent}%</strong></div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800"><div className="h-full rounded-full bg-teal-600 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, data.classes.teacherCoveragePercent))}%` }} /></div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Website &amp; Enrollment</CardTitle></CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between"><span>Website Status</span><strong>{data.website.isPublished ? `Live v${data.website.version}` : 'Draft Only'}</strong></div>
-            <div className="flex justify-between"><span>Public Registrations</span><strong>{data.website.totalRegistrations}</strong></div>
-            <div className="flex justify-between"><span>Approved &amp; Enrolled</span><strong>{data.website.approvedEnrolled}</strong></div>
-            <div className="flex justify-between"><span>Conversion Rate</span><strong>{data.website.conversionRatePercent}%</strong></div>
-            <div className="flex justify-between"><span>Website Inquiries</span><strong>{data.website.websiteInquiries}</strong></div>
-            <p className="pt-1 text-[10px] text-stone-400">Page-view traffic analytics are not tracked.</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Finance Snapshot</CardTitle></CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between"><span>Gross Collections</span><strong className="font-mono">{money(data.finance.grossCollections, data.currency)}</strong></div>
-            <div className="flex justify-between"><span>Refunds</span><strong className="font-mono text-rose-600">{money(data.finance.totalRefunds, data.currency)}</strong></div>
-            <div className="flex justify-between"><span>Net Collections</span><strong className="font-mono text-emerald-700">{money(data.finance.netCollections, data.currency)}</strong></div>
-            <div className="flex justify-between"><span>Unpaid invoices</span><strong className="font-mono text-amber-700">{money(data.finance.outstandingDues, data.currency)}</strong></div>
-            <div className="flex justify-between"><span>Studio Expenses</span><strong className="font-mono">{money(data.finance.studioExpenses, data.currency)}</strong></div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">Student Engagement</CardTitle></CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between"><span>Self-Practice Entries</span><strong>{data.engagement.selfPracticeEntries}</strong></div>
-            <div className="flex justify-between"><span>Self-Practice Minutes</span><strong>{data.engagement.selfPracticeMinutes} min</strong></div>
-            <div className="flex justify-between"><span>Badges Awarded</span><strong>{data.engagement.badgesAwarded}</strong></div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-base">External Integrations Status</CardTitle></CardHeader>
-          <CardContent className="space-y-1.5 text-xs">
-            <div className="flex justify-between"><span>Razorpay</span><Badge variant={data.externalProviders.razorpayConfigured ? 'success' : 'outline'}>{data.externalProviders.razorpayConfigured ? 'Configured' : 'Sandbox'}</Badge></div>
-            <div className="flex justify-between"><span>Stripe</span><Badge variant={data.externalProviders.stripeConfigured ? 'success' : 'outline'}>{data.externalProviders.stripeConfigured ? 'Configured' : 'Not Set'}</Badge></div>
-            <div className="flex justify-between"><span>Email / SMS / WA</span><Badge variant="outline">{[data.externalProviders.emailConfigured && 'Email', data.externalProviders.smsConfigured && 'SMS', data.externalProviders.whatsappConfigured && 'WA'].filter(Boolean).join(', ') || 'None'}</Badge></div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Teacher Workload Table */}
-      <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-base">Teacher Workload</CardTitle></CardHeader>
-        <CardContent className="overflow-x-auto">
-          {data.teachers.length === 0 ? (
-            <p className="text-xs text-stone-500 py-4 text-center">No active teacher profiles found.</p>
-          ) : (
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-stone-200 text-stone-500 dark:border-stone-800">
-                <tr>
-                  <th className="py-2 pr-3">Teacher</th>
-                  <th className="py-2 pr-3">Assigned Batches</th>
-                  <th className="py-2 pr-3">Scheduled</th>
-                  <th className="py-2">Completed</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                {data.teachers.map((t) => (
-                  <tr key={t.instructorId}>
-                    <td className="py-2 pr-3 font-medium">{t.name}</td>
-                    <td className="py-2 pr-3">{t.assignedBatches}</td>
-                    <td className="py-2 pr-3">{t.scheduledSessions}</td>
-                    <td className="py-2">{t.completedSessions}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </CardContent>
-      </Card>
+      <Button variant="primary" onClick={() => void download('all', true)} disabled={!data || !!saving} className="w-full sm:w-auto">
+        {saving === 'all' ? <Loader2 aria-hidden className="mr-2 h-4 w-4 animate-spin" /> : <Download aria-hidden className="mr-2 h-4 w-4" />}{saving === 'all' ? 'Preparing…' : 'Download all CSV'}
+      </Button>
     </div>
-  );
+
+    <div className="flex flex-wrap items-center gap-3">
+      <div role="group" aria-label="Period" className="flex flex-wrap gap-1 rounded-xl border border-stone-200 bg-white p-1 dark:border-stone-800 dark:bg-stone-900">
+        {PERIODS.map(([key, label]) => <button key={key} type="button" aria-pressed={period === key} onClick={() => choose(key)}
+          className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors sm:px-3 ${period === key ? 'bg-emerald-700 text-white' : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800'}`}>{label}</button>)}
+      </div>
+      {period === 'custom' && <div className="flex items-center gap-2 text-xs text-stone-500">
+        <input type="date" aria-label="From" value={dates.dateFrom} max={dates.dateTo || undefined} onChange={(e) => setDates((d) => ({ ...d, dateFrom: e.target.value }))} className={FIELD} />to
+        <input type="date" aria-label="To" value={dates.dateTo} min={dates.dateFrom || undefined} onChange={(e) => setDates((d) => ({ ...d, dateTo: e.target.value }))} className={FIELD} />
+      </div>}
+      {branches.length > 1 && <select aria-label="Branch" value={branchId} onChange={(e) => setBranchId(e.target.value)} className={`${FIELD} min-w-0 max-w-52`}>
+        <option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>}
+      <button type="button" onClick={() => void load()} aria-label="Refresh" title="Refresh" className={FIELD}><RefreshCw aria-hidden className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /></button>
+    </div>
+
+    {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</p>}
+
+    {!!data?.notifications.length && <section aria-label="Needs your attention" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      {data.notifications.map((n) => <Link key={n.id} href={n.href} className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm transition-colors hover:border-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${NOTICE[n.severity]}`}>
+        <span className="min-w-0"><strong className="block">{n.title}</strong><span className="text-xs opacity-80">{n.detail}</span></span><ChevronRight aria-hidden className="h-4 w-4 shrink-0" />
+      </Link>)}
+    </section>}
+
+    {!data ? !error && <div role="status" aria-label="Loading reports" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">{Array.from({ length: 12 }, (_, i) => <div key={i} className="h-60 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-900" />)}</div>
+      : <div aria-busy={busy} className={`grid grid-cols-2 gap-3 transition-opacity sm:gap-4 lg:grid-cols-3 xl:grid-cols-4 ${busy ? 'opacity-60' : ''}`}>
+        {data.cards.map((card) => {
+          const { title, about, href, Icon, color } = REPORTS[card.key], [main, ...rest] = card.stats;
+          return <section key={card.key} aria-label={title} className="flex min-w-0 flex-col rounded-2xl border border-stone-200 bg-white p-3 sm:p-5 dark:border-stone-800 dark:bg-stone-900">
+            <div className="flex items-start gap-2.5 sm:gap-3">
+              <span className="shrink-0 rounded-xl p-2 text-white" style={{ background: CHART[color] }}><Icon aria-hidden className="h-4 w-4 sm:h-5 sm:w-5" /></span>
+              <div className="min-w-0"><h2 className="text-sm font-bold leading-tight text-stone-900 sm:text-base dark:text-stone-100"><Link href={href} className="hover:text-emerald-700 hover:underline dark:hover:text-emerald-400">{title}</Link></h2>
+                <p className="mt-0.5 hidden text-xs text-stone-500 sm:block dark:text-stone-400">{about}</p></div>
+            </div>
+            <p className="mt-4 truncate text-xl font-extrabold tracking-tight tabular-nums text-stone-900 sm:text-3xl dark:text-stone-100" title={show(main!)}>{show(main!)}</p>
+            <p className="text-xs text-stone-500 dark:text-stone-400">{main!.label}</p>
+            <dl className="mt-3 flex-1 space-y-1.5 border-t border-stone-100 pt-3 text-xs dark:border-stone-800">{rest.map((s) => <div key={s.label} className="flex items-baseline justify-between gap-2"><dt className="min-w-0 text-stone-600 dark:text-stone-400">{s.label}</dt><dd className="shrink-0 font-bold tabular-nums text-stone-900 dark:text-stone-100">{show(s)}</dd></div>)}</dl>
+            <button type="button" onClick={() => void download(card.key, card.period)} disabled={!card.rows || !!saving} aria-label={`Download ${title} as CSV`}
+              className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-700/30 bg-emerald-50 px-2 py-2.5 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950">
+              {saving === card.key ? <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" /> : <Download aria-hidden className="h-3.5 w-3.5" />}{card.rows ? 'Download CSV' : 'No records'}
+            </button>
+            <p className="mt-2 text-center text-[11px] text-stone-500 dark:text-stone-400">{card.rows.toLocaleString('en-IN')} {card.rows === 1 ? 'row' : 'rows'} · {card.period ? PERIODS.find(([key]) => key === period)![1].replace('Choose dates', 'Chosen dates') : 'As of today'}</p>
+          </section>;
+        })}
+      </div>}
+  </div>;
 }

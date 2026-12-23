@@ -43,6 +43,7 @@ import {
   FinanceQuery,
   FinanceDashboardResponse,
   RecordOfflinePaymentRequest,
+  ReportKey,
   ReportsQuery,
   ReportsOverviewResponse,
   CreateBranchRequest,
@@ -1994,14 +1995,24 @@ export class ApiClient {
     });
   }
 
-  // Phase 10: Owner Reports & Operational Alerts
+  // Reports
+  private reportsPath(path: string, query?: ReportsQuery) {
+    const params = new URLSearchParams(Object.entries(query ?? {}).filter((e): e is [string, string] => !!e[1]));
+    return `/reports/${path}${params.size ? `?${params}` : ''}`;
+  }
+
   async getReportsOverview(query?: ReportsQuery): Promise<ReportsOverviewResponse> {
-    const params = new URLSearchParams();
-    if (query?.dateFrom) params.append('dateFrom', query.dateFrom);
-    if (query?.dateTo) params.append('dateTo', query.dateTo);
-    if (query?.branchId) params.append('branchId', query.branchId);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    return this.request<ReportsOverviewResponse>(`/reports/overview${qs}`);
+    return this.request<ReportsOverviewResponse>(this.reportsPath('overview', query));
+  }
+
+  /** CSV file of one report, or of all reports together. */
+  async getReportCsv(key: ReportKey | 'all', query?: ReportsQuery): Promise<Blob> {
+    const headers: Record<string, string> = {};
+    if (this.authToken) headers['Authorization'] = `Bearer ${this.authToken}`;
+    if (this.tenantId) headers['X-Tenant-ID'] = this.tenantId;
+    const res = await fetch(`${this.baseUrl}${this.reportsPath(`export/${key}`, query)}`, { headers, cache: 'no-store' });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message || 'The file could not be downloaded.');
+    return res.blob();
   }
 }
 

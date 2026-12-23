@@ -1,85 +1,36 @@
 import { z } from 'zod';
 
+export const REPORT_KEYS = ['students', 'attendance', 'classes', 'yttc', 'enquiries', 'payments', 'fees-due', 'expenses', 'salary', 'teachers', 'shop-orders', 'stock'] as const;
+export type ReportKey = (typeof REPORT_KEYS)[number];
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d)), 'Choose a valid date');
 export const ReportsQuerySchema = z.object({
-  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateFrom: day.optional(),
+  dateTo: day.optional(),
   branchId: z.string().uuid().optional(),
-});
+}).refine((q) => !q.dateFrom || !q.dateTo || q.dateFrom <= q.dateTo, 'The end date is before the start date');
 export type ReportsQuery = z.infer<typeof ReportsQuerySchema>;
 
 export interface OperationalNotificationItem {
   id: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
-  category:
-    | 'REGISTRATION'
-    | 'PAYMENT'
-    | 'ATTENDANCE'
-    | 'WEBSITE'
-    | 'ENGAGEMENT'
-    | 'SETUP';
   title: string;
   detail: string;
   href: string;
-  createdAt: string;
 }
 
+/** One report: a few key figures and the number of lines its CSV file has. */
+export interface ReportCard {
+  key: ReportKey;
+  /** Whether the dates of the filter apply; the others show how things stand today. */
+  period: boolean;
+  stats: Array<{ label: string; value: number; kind: 'count' | 'money' | 'percent' | 'hours' }>;
+  rows: number;
+}
+
+/** Reports the user may not see, or that do not exist for a single branch, are left out. */
 export interface ReportsOverviewResponse {
   currency: string;
-  timezone: string;
-  generatedAt: string;
-  students: {
-    totalActive: number;
-    newInPeriod: number;
-    activeEnrollments: number;
-    attendanceRatePercent: number;
-    byBatch: Array<{ batchId: string; batchName: string; studentCount: number; capacity: number | null }>;
-  };
-  classes: {
-    activeBatches: number;
-    upcomingSessions: number;
-    completedSessions: number;
-    cancelledSessions: number;
-    occupancyPercent: number;
-    teacherCoveragePercent: number;
-  };
-  teachers: Array<{
-    instructorId: string;
-    name: string;
-    assignedBatches: number;
-    scheduledSessions: number;
-    completedSessions: number;
-  }>;
-  website: {
-    isPublished: boolean;
-    version: number;
-    publishedAt: string | null;
-    totalRegistrations: number;
-    approvedEnrolled: number;
-    pendingApproval: number;
-    pendingPayment: number;
-    failedPayments: number;
-    conversionRatePercent: number;
-    websiteInquiries: number;
-    trafficAnalyticsAvailable: false;
-  };
-  finance: {
-    grossCollections: number;
-    totalRefunds: number;
-    netCollections: number;
-    outstandingDues: number;
-    studioExpenses: number;
-  };
-  engagement: {
-    selfPracticeEntries: number;
-    selfPracticeMinutes: number;
-    badgesAwarded: number;
-  };
-  externalProviders: {
-    razorpayConfigured: boolean;
-    stripeConfigured: boolean;
-    emailConfigured: boolean;
-    smsConfigured: boolean;
-    whatsappConfigured: boolean;
-  };
+  cards: ReportCard[];
   notifications: OperationalNotificationItem[];
 }
