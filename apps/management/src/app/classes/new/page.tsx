@@ -134,7 +134,7 @@ export default function NewBatchPage() {
           currency={orgCurrency}
           cancelHref="/classes"
           onCancel={() => router.push('/classes')}
-          onSaved={(created) => router.push(`/classes/batches/${created.id}?saved=created`)}
+          onSaved={(created) => router.push(created.category === 'YTTC' ? `/classes/batches/${created.id}?saved=published` : `/classes/batches/${created.id}?saved=created`)}
         />
       )}
     </div>

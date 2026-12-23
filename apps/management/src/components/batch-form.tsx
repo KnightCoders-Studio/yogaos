@@ -141,7 +141,11 @@ export function BatchForm({
     mode === 'edit' && initialBatch ? initialBatch.description ?? '' : ''
   );
   const [category, setCategory] = useState<BatchCategoryType>(() =>
-    mode === 'edit' && initialBatch ? initialBatch.category : 'PRACTICING'
+    mode === 'edit' && initialBatch
+      ? initialBatch.category
+      : typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('category') === 'YTTC'
+        ? 'YTTC'
+        : 'PRACTICING'
   );
   const [customCategoryLabel, setCustomCategoryLabel] = useState(() =>
     mode === 'edit' && initialBatch ? initialBatch.customCategoryLabel ?? '' : ''
@@ -283,6 +287,12 @@ export function BatchForm({
     };
   }, []);
 
+  const isYttc = category === 'YTTC';
+  /** A YTTC batch follows its course: no dates, prices or schedule. Older ones that already have them stay editable. */
+  const hideDates = isYttc && !(mode === 'edit' && initialBatch?.endDate);
+  const hideExtras = isYttc && !packages.some((p) => p.id);
+  const createLabel = submitting ? (isYttc ? 'Publishing…' : 'Saving Draft…') : isYttc ? 'Create & Publish' : 'Save Draft';
+
   const updatePkg = (index: number, patch: Partial<PricingPackageDraft>) => {
     setPackages((prev) =>
       prev.map((item, idx) => {
@@ -327,18 +337,18 @@ export function BatchForm({
     if (!branchId) {
       errors.branchId = 'Please select a branch.';
     }
-    if (!startDate) {
+    if (!hideDates && !startDate) {
       errors.startDate = 'Start date is required.';
     }
-    if (runType === 'FIXED' && !endDate) {
+    if (!hideDates && runType === 'FIXED' && !endDate) {
       errors.endDate = 'Fixed-duration classes need an end date.';
     }
-    if (startDate && endDate && endDate < startDate) {
+    if (!hideDates && startDate && endDate && endDate < startDate) {
       errors.endDate = 'End date cannot be earlier than start date.';
     }
 
     const builtPackages = [];
-    for (let i = 0; i < packages.length; i++) {
+    for (let i = 0; i < (hideExtras ? 0 : packages.length); i++) {
       const pkg = packages[i];
       const rowError: PackageFieldError = {};
       const price = Number(pkg.price);
@@ -406,11 +416,11 @@ export function BatchForm({
           customCategoryLabel: category === 'OTHER' ? customCategoryLabel.trim() || null : null,
           deliveryMode,
           meetingUrl: deliveryMode !== 'OFFLINE' ? meetingUrl.trim() || null : null,
-          startDate: new Date(`${startDate}T00:00:00.000Z`).toISOString(),
-          endDate: endDate ? new Date(`${endDate}T23:59:59.000Z`).toISOString() : null,
+          startDate: hideDates ? undefined : new Date(`${startDate}T00:00:00.000Z`).toISOString(),
+          endDate: !hideDates && endDate ? new Date(`${endDate}T23:59:59.000Z`).toISOString() : null,
           instructorId: instructorId || null,
-          defaultSequenceVersionId: defaultSequenceVersionId || null,
-          status: 'DRAFT',
+          defaultSequenceVersionId: (!hideExtras && defaultSequenceVersionId) || null,
+          status: isYttc ? 'PUBLISHED' : 'DRAFT',
           pricingPackages: builtPackages,
         });
         onSaved(created);
@@ -423,8 +433,8 @@ export function BatchForm({
           customCategoryLabel: category === 'OTHER' ? customCategoryLabel.trim() || null : null,
           deliveryMode,
           meetingUrl: deliveryMode !== 'OFFLINE' ? meetingUrl.trim() || null : null,
-          startDate: new Date(`${startDate}T00:00:00.000Z`).toISOString(),
-          endDate: endDate ? new Date(`${endDate}T23:59:59.000Z`).toISOString() : null,
+          startDate: hideDates ? undefined : new Date(`${startDate}T00:00:00.000Z`).toISOString(),
+          endDate: !hideDates && endDate ? new Date(`${endDate}T23:59:59.000Z`).toISOString() : null,
           instructorId: instructorId || null,
           defaultSequenceVersionId: defaultSequenceVersionId || null,
           pricingPackages: builtPackages,
@@ -482,11 +492,13 @@ export function BatchForm({
                 {STATUS_LABELS[initialBatch.status] ?? initialBatch.status}
               </Badge>
             ) : (
-              <Badge variant="warning">Draft</Badge>
+              <Badge variant={isYttc ? 'success' : 'warning'}>{isYttc ? 'Publishes on create' : 'Draft'}</Badge>
             )}
           </div>
           <p className="text-sm text-stone-500 dark:text-stone-400">
-            Configure batch identity, delivery schedule dates, optional defaults, and batch-owned pricing packages.
+            {isYttc
+              ? 'A YTTC batch needs no dates or weekly schedule. Create it, then assign it to a YTTC course.'
+              : 'Configure batch identity, delivery schedule dates, optional defaults, and batch-owned pricing packages.'}
           </p>
         </div>
 
@@ -495,13 +507,7 @@ export function BatchForm({
             Cancel
           </Button>
           <Button type="submit" disabled={submitting || branches.length === 0}>
-            {submitting
-              ? mode === 'create'
-                ? 'Saving Draft…'
-                : 'Saving Changes…'
-              : mode === 'create'
-                ? 'Save Draft'
-                : 'Save Changes'}
+            {mode === 'create' ? createLabel : submitting ? 'Saving Changes…' : 'Save Changes'}
           </Button>
         </div>
       </div>
@@ -664,9 +670,9 @@ export function BatchForm({
           {/* Section 2: Delivery & Dates */}
           <Card>
             <CardHeader className="pb-4">
-              <CardTitle className="text-base">Delivery &amp; Dates</CardTitle>
+              <CardTitle className="text-base">{hideDates ? 'Delivery' : <>Delivery &amp; Dates</>}</CardTitle>
               <CardDescription>
-                Choose how students attend and define the active cohort date window.
+                {hideDates ? 'Choose how trainees attend. The course sets the days and timings.' : 'Choose how students attend and define the active cohort date window.'}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -749,6 +755,7 @@ export function BatchForm({
                 </div>
               )}
 
+              {!hideDates && <>
               <fieldset>
                 <legend className="mb-1.5 text-sm font-medium text-stone-800 dark:text-stone-200">How does this class run?</legend>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -851,6 +858,7 @@ export function BatchForm({
                   </div>
                 )}
               </div>
+              </>}
             </CardContent>
           </Card>
 
@@ -859,7 +867,7 @@ export function BatchForm({
             <CardHeader className="pb-4">
               <CardTitle className="text-base">Default Assignments</CardTitle>
               <CardDescription>
-                Assign a default teacher or published Studio V3 Sequence now, or configure them later.
+                {hideExtras ? 'Choose the teacher who takes attendance for this batch, or add one later.' : 'Assign a default teacher or published Studio V3 Sequence now, or configure them later.'}
               </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -886,7 +894,7 @@ export function BatchForm({
                 </select>
               </div>
 
-              <div>
+              {!hideExtras && <div>
                 <label
                   htmlFor="batch-sequence"
                   className="mb-1.5 flex items-center justify-between text-sm font-medium text-stone-800 dark:text-stone-200"
@@ -910,12 +918,12 @@ export function BatchForm({
                     </option>
                   ))}
                 </select>
-              </div>
+              </div>}
             </CardContent>
           </Card>
 
-          {/* Section 4: Pricing Packages */}
-          <Card>
+          {/* Section 4: Pricing Packages (a YTTC fee is set on the course) */}
+          {!hideExtras && <Card>
             <CardHeader className="pb-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -1134,7 +1142,7 @@ export function BatchForm({
                 </div>
               )}
             </CardContent>
-          </Card>
+          </Card>}
         </div>
 
         {/* Sticky Summary & Actions Sidebar */}
@@ -1154,7 +1162,7 @@ export function BatchForm({
                         {STATUS_LABELS[initialBatch.status] ?? initialBatch.status}
                       </Badge>
                     ) : (
-                      <Badge variant="warning">Draft</Badge>
+                      <Badge variant={isYttc ? 'success' : 'warning'}>{isYttc ? 'Publishes on create' : 'Draft'}</Badge>
                     )}
                   </dd>
                 </div>
@@ -1187,7 +1195,7 @@ export function BatchForm({
                     Schedule Window
                   </dt>
                   <dd className="text-right font-medium text-stone-900 dark:text-stone-100">
-                    {startDate || '—'} → {endDate || 'Ongoing'}
+                    {hideDates ? 'Follows the course' : `${startDate || '—'} → ${endDate || 'Ongoing'}`}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-2.5">
@@ -1196,7 +1204,7 @@ export function BatchForm({
                     {selectedTeacherName}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-2.5">
+                {!hideExtras && <><div className="flex items-center justify-between gap-2 pt-2.5">
                   <dt className="text-xs text-stone-500 dark:text-stone-400">Default Sequence</dt>
                   <dd className="text-right font-medium text-stone-900 dark:text-stone-100 truncate max-w-[190px]">
                     {selectedSequenceLabel}
@@ -1207,28 +1215,24 @@ export function BatchForm({
                   <dd className="text-right font-medium text-stone-900 dark:text-stone-100">
                     {activePackagesCount} {activePackagesCount === 1 ? 'package' : 'packages'}
                   </dd>
-                </div>
+                </div></>}
               </dl>
 
               <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs text-stone-600 dark:border-stone-800 dark:bg-stone-900/60 dark:text-stone-400 space-y-1">
                 <div className="flex items-center gap-1.5 font-medium text-stone-800 dark:text-stone-200">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  Draft-safe configuration
+                  {isYttc ? 'Ready for a YTTC course' : 'Draft-safe configuration'}
                 </div>
                 <p>
-                  No rooms, class types, or weekly slots are required yet. Weekly schedule setup will arrive in the next implementation phase.
+                  {isYttc
+                    ? 'No dates or weekly schedule needed. Only YTTC courses can use this batch, and regular students never see it.'
+                    : 'No rooms, class types, or weekly slots are required yet. Add the weekly schedule after saving, then publish.'}
                 </p>
               </div>
 
               <div className="flex flex-col gap-2 pt-1">
                 <Button type="submit" disabled={submitting || branches.length === 0} className="w-full">
-                  {submitting
-                    ? mode === 'create'
-                      ? 'Saving Draft…'
-                      : 'Saving Changes…'
-                    : mode === 'create'
-                      ? 'Save Draft'
-                      : 'Save Changes'}
+                  {mode === 'create' ? createLabel : submitting ? 'Saving Changes…' : 'Save Changes'}
                 </Button>
                 <Button
                   type="button"

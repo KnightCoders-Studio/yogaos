@@ -278,7 +278,7 @@ export class StudentPortalService {
   private async learningSessionFilter(tenantId:string,studentId:string,journey:string):Promise<Prisma.ClassSessionInstanceWhereInput>{
     const training=journey!=='student';
     if(training){const rows=await prisma.instituteEnrollment.findMany({where:{tenantId,studentId,status:{in:['ACTIVE','COMPLETED']},batchId:{not:null},rel_courseId:{kind:'YTTC'}},select:{batchId:true}});return {batchId:{in:rows.flatMap(r=>r.batchId?[r.batchId]:[])}};}
-    return {OR:[{batchId:null},{batch:{courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}]};
+    return {OR:[{batchId:null},{batch:{OR:[{category:{not:'YTTC'}},{enrollments:{some:{studentId}}}],courseOfferings:{none:{course:{kind:'YTTC'}}},InstituteEnrollment_batchId_back:{none:{rel_courseId:{kind:'YTTC'}}}}}]};
   }
   async resolvePortalSession(rawToken?: string) {
     return this.authenticatePortalToken(rawToken);

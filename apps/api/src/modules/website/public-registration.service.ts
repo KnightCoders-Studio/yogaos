@@ -174,7 +174,7 @@ export class PublicRegistrationService {
     }
 
     const batch = await prisma.classBatch.findFirst({
-      where: { id: batchId, tenantId: org.id, status: { in: ['ACTIVE', 'PUBLISHED'] }, deletedAt: null },
+      where: { id: batchId, tenantId: org.id, status: { in: ['ACTIVE', 'PUBLISHED'] }, category: { not: 'YTTC' }, deletedAt: null },
       include: {
         pricingPackages: {
           where: { isActive: true },

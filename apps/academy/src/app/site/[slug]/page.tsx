@@ -110,7 +110,7 @@ export default function Site() {
                     {o.batch.name} · {o.batch.branch.name} · {o.batch.deliveryMode}
                   </p>
                   <p className="text-sm">
-                    Starts {new Date(o.batch.startDate).toLocaleDateString('en-IN')} · Apply by{' '}
+                    {new Date(o.batch.startDate) > new Date() ? `Starts ${new Date(o.batch.startDate).toLocaleDateString('en-IN')}` : 'Admissions open'} · Apply by{' '}
                     {new Date(o.closesAt).toLocaleDateString('en-IN')}
                   </p>
                   <p className="whitespace-pre-line text-sm text-stone-500">{o.course.syllabus}</p>

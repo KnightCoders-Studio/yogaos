@@ -163,3 +163,12 @@ test('Batch display helpers compute effective prices and format categories accur
   assert.equal(formatBatchCategory({ category: 'YTTC', customCategoryLabel: null }), 'YTTC');
   assert.equal(formatCurrencyAmount(2700, 'INR'), 'INR 2,700');
 });
+
+test('A YTTC batch is created without dates or schedule and only offered to YTTC courses', () => {
+  const form = fs.readFileSync(path.join(mgmtSrc, 'components/batch-form.tsx'), 'utf8');
+  assert.match(form, /status: isYttc \? 'PUBLISHED' : 'DRAFT'/);
+  assert.match(form, /startDate: hideDates \? undefined/);
+  const yttc = fs.readFileSync(path.join(mgmtSrc, 'app/yttc/page.tsx'), 'utf8');
+  assert.match(yttc, /batch\.category === 'YTTC' && !batch\.assignedTo/);
+  assert.doesNotMatch(yttc, /name="opensAt"|name="closesAt"/);
+});

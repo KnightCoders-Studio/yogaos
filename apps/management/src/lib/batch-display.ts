@@ -91,6 +91,12 @@ export function formatBatchCategory(batch: Pick<BatchDetails, 'category' | 'cust
   return base;
 }
 
+/** A YTTC batch without an end date follows its course, so it shows no dates. */
+export function formatBatchDates(batch: Pick<BatchDetails, 'category' | 'startDate' | 'endDate'>): string {
+  if (batch.category === 'YTTC' && !batch.endDate) return 'Follows the course';
+  return `${formatDateShort(batch.startDate)} – ${formatDateShort(batch.endDate)}`;
+}
+
 export function formatDateShort(iso: string | null | undefined): string {
   if (!iso) return 'Ongoing';
   return new Date(iso).toLocaleDateString(undefined, {

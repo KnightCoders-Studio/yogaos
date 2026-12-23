@@ -64,7 +64,7 @@ import {
   computeEffectivePrice,
   formatBatchCategory,
   formatCurrencyAmount,
-  formatDateShort,
+  formatBatchDates,
 } from '../../../../lib/batch-display';
 
 type WorkspaceTab = 'overview' | 'calendar' | 'students' | 'fees' | 'pricing' | 'settings';
@@ -147,7 +147,9 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const saved = params.get('saved');
-    if (saved === 'created') {
+    if (saved === 'published') {
+      setActionSuccess('YTTC batch created and published.');
+    } else if (saved === 'created') {
       setActionSuccess('Batch saved as Draft. Configure details, default assignments, or pricing packages below.');
     } else if (saved === 'updated') {
       setActionSuccess('Batch changes saved.');
@@ -488,7 +490,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5" />
-                {formatDateShort(batch.startDate)} – {formatDateShort(batch.endDate)}
+                {formatBatchDates(batch)}
               </span>
               <span
                 className={`inline-flex items-center rounded-full px-2 py-0.5 font-semibold ${
@@ -497,7 +499,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                     : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                 }`}
               >
-                {batch.endDate ? 'Fixed duration' : 'Regular class · monthly fees'}
+                {batch.endDate ? 'Fixed duration' : batch.category === 'YTTC' ? 'Teacher training batch' : 'Regular class · monthly fees'}
               </span>
             </div>
           </div>
@@ -553,6 +555,25 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           })}
         </nav>
       </div>
+
+      {isEditable && batch.category === 'YTTC' && (batch.status === 'DRAFT' || batch.status === 'PUBLISHED') && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
+          <p>
+            {batch.status === 'DRAFT'
+              ? 'This YTTC batch is a draft. Publish it (no weekly schedule needed) to use it in a YTTC course.'
+              : 'Next: assign this batch to its YTTC course. Skip this if it is already assigned.'}
+          </p>
+          {batch.status === 'DRAFT' ? (
+            <Button size="sm" disabled={updatingStatus} onClick={() => executeStatusTransition('PUBLISHED')}>
+              {updatingStatus ? 'Publishing…' : 'Publish Batch'}
+            </Button>
+          ) : (
+            <Link href={`/yttc?batch=${batch.id}`}>
+              <Button size="sm">Assign to YTTC course</Button>
+            </Link>
+          )}
+        </div>
+      )}
 
       {isArchived && (
         <div className="rounded-lg border border-stone-300 bg-stone-100 px-4 py-3 text-sm text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300">
@@ -641,7 +662,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                       Cohort Dates
                     </dt>
                     <dd className="mt-1 font-medium text-stone-900 dark:text-stone-100">
-                      {formatDateShort(batch.startDate)} – {formatDateShort(batch.endDate)}
+                      {formatBatchDates(batch)}
                     </dd>
                   </div>
                   {batch.meetingUrl && (
@@ -1237,7 +1258,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
                 </Badge>
               </div>
 
-              {batch.batchModelVersion >= 2 && batch.status === 'DRAFT' && (
+              {batch.batchModelVersion >= 2 && batch.status === 'DRAFT' && batch.category !== 'YTTC' && (
                 <div className="rounded-lg border border-stone-200 bg-stone-50 p-3.5 text-xs text-stone-700 dark:border-stone-800 dark:bg-stone-900/50 dark:text-stone-300 space-y-1.5">
                   <p className="font-semibold text-stone-900 dark:text-stone-100">Publish Readiness</p>
                   <p>

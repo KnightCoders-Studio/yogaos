@@ -428,7 +428,8 @@ export class BatchesService {
   private assertValidV2StatusTransition(
     currentStatus: BatchStatus,
     nextStatus: BatchStatus,
-    hasActiveWeeklySlots = false
+    hasActiveWeeklySlots = false,
+    category: BatchCategory = 'PRACTICING'
   ) {
     if (nextStatus === 'ACTIVE') {
       throw new BadRequestException('V2 batches use PUBLISHED status instead of legacy ACTIVE.');
@@ -440,7 +441,8 @@ export class BatchesService {
     if (!allowed.includes(nextStatus)) {
       throw new BadRequestException(`Cannot transition batch from ${currentStatus} to ${nextStatus}.`);
     }
-    if (nextStatus === 'PUBLISHED' && !hasActiveWeeklySlots) {
+    // A YTTC batch follows the course syllabus, so it needs no weekly schedule.
+    if (nextStatus === 'PUBLISHED' && !hasActiveWeeklySlots && category !== 'YTTC') {
       throw new BadRequestException(
         'Cannot publish batch without at least one active weekly class slot. Add a class slot in the Weekly Schedule first.'
       );
@@ -652,12 +654,6 @@ export class BatchesService {
   ): Promise<BatchDetails> {
     assertBranchAllowed(data.branchId, branchScope);
 
-    const startDate = new Date(data.startDate);
-    const endDate = data.endDate ? new Date(data.endDate) : null;
-    if (endDate && startDate > endDate) {
-      throw new BadRequestException('Start date cannot be after end date.');
-    }
-
     const isLegacyV1Payload = Boolean(
       data.classTypeId &&
         Array.isArray(data.daysOfWeek) &&
@@ -678,11 +674,26 @@ export class BatchesService {
       throw new NotFoundException('Organization not found.');
     }
 
+    const isYttc = data.category === 'YTTC';
+    if (!data.startDate && !isYttc) {
+      throw new BadRequestException('Start date is required.');
+    }
+    const startDate = data.startDate
+      ? new Date(data.startDate)
+      : studioCalendarDate(new Date(), organization.timezone || 'Asia/Kolkata');
+    const endDate = data.endDate ? new Date(data.endDate) : null;
+    if (endDate && startDate > endDate) {
+      throw new BadRequestException('Start date cannot be after end date.');
+    }
+
     const branch = await prisma.branch.findUnique({
       where: { id: data.branchId },
     });
     if (!branch || branch.tenantId !== tenantId || branch.deletedAt) {
       throw new BadRequestException('Selected branch does not exist in this organization.');
+    }
+    if (isYttc && data.status === 'PUBLISHED' && !branch.isActive) {
+      throw new BadRequestException('Cannot publish batch in an inactive or deleted branch.');
     }
 
     let classType: { deliveryMode: DeliveryMode; dropInPrice: Prisma.Decimal | null } | null = null;
@@ -740,7 +751,7 @@ export class BatchesService {
       ? ((data.status as BatchStatus | undefined) ?? 'ACTIVE')
       : ((data.status as BatchStatus | undefined) ?? 'DRAFT');
 
-    if (batchModelVersion === 2 && requestedStatus !== 'DRAFT') {
+    if (batchModelVersion === 2 && requestedStatus !== 'DRAFT' && !(isYttc && requestedStatus === 'PUBLISHED')) {
       if (requestedStatus === 'PUBLISHED') {
         throw new BadRequestException(
           'Cannot publish a batch without at least one active weekly class slot. Save as Draft and configure the Weekly Schedule first.'
@@ -932,7 +943,7 @@ export class BatchesService {
     const activeWeeklySlots = batch.weeklySlots.filter((s) => s.isActive);
 
     if (batch.batchModelVersion >= 2) {
-      this.assertValidV2StatusTransition(batch.status, nextStatus, activeWeeklySlots.length > 0);
+      this.assertValidV2StatusTransition(batch.status, nextStatus, activeWeeklySlots.length > 0, category);
     }
 
     // Validate V2 weekly slot teacher requirements & conflicts when publishing OR updating defaults of a published V2 batch
@@ -1492,7 +1503,7 @@ export class BatchesService {
     }
 
     const nextIsActive = data.isActive ?? existing.isActive;
-    if (batch.status === 'PUBLISHED' && existing.isActive && !nextIsActive) {
+    if (batch.status === 'PUBLISHED' && batch.category !== 'YTTC' && existing.isActive && !nextIsActive) {
       const remainingActive = batch.weeklySlots.filter((s) => s.isActive && s.id !== slotId);
       if (remainingActive.length === 0) {
         throw new BadRequestException(
@@ -1650,7 +1661,7 @@ export class BatchesService {
       throw new NotFoundException('Weekly slot not found on this batch.');
     }
 
-    if (batch.status === 'PUBLISHED' && existing.isActive) {
+    if (batch.status === 'PUBLISHED' && batch.category !== 'YTTC' && existing.isActive) {
       const remainingActive = batch.weeklySlots.filter((s) => s.isActive && s.id !== slotId);
       if (remainingActive.length === 0) {
         throw new BadRequestException(
@@ -1740,7 +1751,7 @@ export class BatchesService {
     }
 
     const activeIncoming = data.slots.filter((s) => s.isActive !== false);
-    if (batch.status === 'PUBLISHED' && activeIncoming.length === 0) {
+    if (batch.status === 'PUBLISHED' && batch.category !== 'YTTC' && activeIncoming.length === 0) {
       throw new BadRequestException(
         'A published batch must keep at least one active weekly class slot. Pause or archive the batch first.'
       );

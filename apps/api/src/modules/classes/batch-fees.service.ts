@@ -354,7 +354,8 @@ export class BatchFeesService {
     const today = localDay(new Date(), timezone);
     const [batches, enrollments, payments] = await Promise.all([
       prisma.classBatch.findMany({
-        where: { tenantId, status: { in: ['ACTIVE', 'PUBLISHED'] }, deletedAt: null },
+        // YTTC batches belong to a course, so only someone already in one sees it here.
+        where: { tenantId, status: { in: ['ACTIVE', 'PUBLISHED'] }, deletedAt: null, OR: [{ category: { not: 'YTTC' } }, { enrollments: { some: { studentId, status: { in: ['ACTIVE', 'PAUSED'] } } } }] },
         include: {
           branch: { select: { name: true, city: true, streetAddress: true } },
           instructor: { select: { fullName: true, instructorProfiles: { where: { tenantId, isActive: true }, select: { displayName: true, bio: true }, take: 1 } } },

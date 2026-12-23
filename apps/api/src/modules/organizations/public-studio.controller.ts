@@ -33,6 +33,7 @@ const publicSessionFilter: Prisma.ClassSessionInstanceWhereInput = {
     { batchId: null },
     {
       batch: {
+        category: { not: 'YTTC' },
         courseOfferings: { none: { course: { kind: 'YTTC' } } },
         InstituteEnrollment_batchId_back: { none: { rel_courseId: { kind: 'YTTC' } } },
       },

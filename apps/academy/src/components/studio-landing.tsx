@@ -57,7 +57,7 @@ function Heading({ kicker, title, text, center = true }: { kicker: string; title
 }
 
 type CourseCard = { id: string; title: string; tag: string; text: string; price: string; seats: number | null; imageUrl: string; href: string | null };
-const startsAt = (c: Preview['courses'][number]) => `${c.batch.branch.name} · starts ${new Date(c.batch.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+const startsAt = (c: Preview['courses'][number]) => `${c.batch.branch.name} · ${new Date(c.batch.startDate) > new Date() ? `starts ${new Date(c.batch.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'admissions open'}`;
 
 async function fetchStudios(): Promise<Studio[]> {
   const res = await fetch(`${API}/public/studios`, { cache: 'no-store' });

@@ -37,7 +37,7 @@ import {
   STATUS_LABELS,
   formatBatchCategory,
   formatCurrencyAmount,
-  formatDateShort,
+  formatBatchDates,
 } from '../../lib/batch-display';
 
 const CONTROL_CLASS =
@@ -451,7 +451,7 @@ export default function ClassesAndBatchesPage() {
                             {batch.branchName || 'Unknown branch'}
                           </div>
                           <div className="mt-0.5 text-xs text-stone-500 dark:text-stone-400 whitespace-nowrap">
-                            {formatDateShort(batch.startDate)} – {formatDateShort(batch.endDate)}
+                            {formatBatchDates(batch)}
                           </div>
                         </td>
 
@@ -552,8 +552,7 @@ export default function ClassesAndBatchesPage() {
                           {batch.name}
                         </Link>
                         <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                          {batch.branchName || 'Unknown branch'} · {formatDateShort(batch.startDate)} –{' '}
-                          {formatDateShort(batch.endDate)}
+                          {batch.branchName || 'Unknown branch'} · {formatBatchDates(batch)}
                         </p>
                       </div>
                       <Badge variant={STATUS_BADGE_VARIANT[batch.status] ?? 'default'}>

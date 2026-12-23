@@ -242,7 +242,7 @@ export const CreateBatchSchema = z.object({
   category: BatchCategoryEnum.default('PRACTICING'),
   customCategoryLabel: z.string().trim().max(100).optional().nullable(),
   deliveryMode: DeliveryModeEnum.default('OFFLINE'),
-  startDate: z.string().datetime(), // ISO string
+  startDate: z.string().datetime().optional(), // ISO string; only a YTTC batch may leave it out (it starts today)
   endDate: z.string().datetime().optional().nullable(),
   instructorId: z.string().uuid('Valid Instructor ID is required').optional().nullable(),
   defaultSequenceVersionId: z.string().uuid('Valid Sequence Version ID is required').optional().nullable(),
@@ -265,7 +265,10 @@ export type CreateBatchRequest = z.input<typeof CreateBatchSchema>;
 
 /** Create-batch input with cross-field checks (end after start). Use this for parsing requests. */
 export const CreateBatchRequestSchema = CreateBatchSchema.superRefine((batch, ctx) => {
-  if (batch.endDate && Date.parse(batch.endDate) < Date.parse(batch.startDate)) {
+  if (!batch.startDate && batch.category !== 'YTTC') {
+    ctx.addIssue({ code: 'custom', path: ['startDate'], message: 'Start date is required' });
+  }
+  if (batch.endDate && batch.startDate && Date.parse(batch.endDate) < Date.parse(batch.startDate)) {
     ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'End date must be on or after the start date' });
   }
   if (batch.startTime && batch.endTime && batch.endTime <= batch.startTime) {

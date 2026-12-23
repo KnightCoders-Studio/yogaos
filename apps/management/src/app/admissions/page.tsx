@@ -185,7 +185,7 @@ function AdmissionsView() {
                   <Link className="underline" href="/institute">
                     Institute Management
                   </Link>{' '}
-                  and an ACTIVE batch in{' '}
+                  and a published batch in{' '}
                   <Link className="underline" href="/classes">
                     Classes
                   </Link>
@@ -208,7 +208,7 @@ function AdmissionsView() {
                     <option value="">Select batch</option>
                     {data.batches.filter((b: any) => !b.assignedTo).map((b: any) => (
                       <option key={b.id} value={b.id}>
-                        {b.name}
+                        {b.name}{b.category === 'YTTC' ? ' · YTTC only' : ''}
                       </option>
                     ))}
                   </select>

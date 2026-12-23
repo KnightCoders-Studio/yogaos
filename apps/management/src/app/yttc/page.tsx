@@ -9,7 +9,7 @@ import { YttcSyllabusPanel } from '../../components/yttc-syllabus-panel';
 import { CoursePurchasesCard } from '../../components/course-purchases-card';
 
 type Course = { id: string; name: string; kind: string; feeMinor: number };
-type Batch = { id: string; name: string; startDate: string; endDate: string | null; assignedTo?: string | null };
+type Batch = { id: string; name: string; category: string; startDate: string; endDate: string | null; assignedTo?: string | null };
 type Offering = {
   id: string; status: string; opensAt: string; closesAt: string;
   course: { name: string; kind: string; hours: number }; batch: { name: string };
@@ -57,6 +57,7 @@ export default function YttcManagement() {
   const [trainingError, setTrainingError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [batchId, setBatchId] = useState('');
   const initializedView = useRef(false);
 
   const load = useCallback(async () => {
@@ -83,7 +84,13 @@ export default function YttcManagement() {
     if (!data || initializedView.current) return;
     initializedView.current = true;
     const applicationId = window.location.hash.match(/^#application-(.+)$/)?.[1];
-    if (applicationId) {
+    const pickedBatch = new URLSearchParams(window.location.search).get('batch');
+    if (pickedBatch) {
+      setView('setup');
+      const picked = data.batches.find(row => row.id === pickedBatch);
+      if (picked?.assignedTo) setMessage(`${picked.name} is already assigned to ${picked.assignedTo}.`);
+      else if (picked) { setBatchId(picked.id); setShowPublish(true); }
+    } else if (applicationId) {
       setView('admissions');
       setOpenApplicationId(applicationId);
       if (data.applications.find(row => row.id === applicationId)?.status === 'REJECTED') setShowRejected(true);
@@ -104,8 +111,8 @@ export default function YttcManagement() {
   const confirmedCount = allApplications.filter(row => row.status === 'CONFIRMED').length;
   const hasCourse = data?.courses.some(course => course.kind === 'YTTC') ?? false;
   // A class batch already running a course stays hidden until that course is closed and its trainees finish.
-  const freeBatches = useMemo(() => data?.batches.filter(batch => !batch.assignedTo) ?? [], [data]);
-  const busyBatches = (data?.batches.length ?? 0) - freeBatches.length;
+  const freeBatches = useMemo(() => data?.batches.filter(batch => batch.category === 'YTTC' && !batch.assignedTo) ?? [], [data]);
+  const busyBatches = data?.batches.filter(batch => batch.category === 'YTTC' && batch.assignedTo).length ?? 0;
   const hasBatch = freeBatches.length > 0;
 
   const update = async (path: string, method: 'POST' | 'PATCH', body: unknown, success: string): Promise<boolean> => {
@@ -130,11 +137,9 @@ export default function YttcManagement() {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const saved = await update('/management/admissions/offerings', 'POST', {
-      courseId: fields.get('courseId'), batchId: fields.get('batchId'),
-      opensAt: new Date(String(fields.get('opensAt'))).toISOString(),
-      closesAt: new Date(String(fields.get('closesAt'))).toISOString(), status: fields.get('status'),
-    }, 'YTTC offering saved.');
-    if (saved) setShowPublish(false);
+      courseId: fields.get('courseId'), batchId, status: 'PUBLISHED',
+    }, 'Batch assigned to the course. Its trainees are in this batch now.');
+    if (saved) { setShowPublish(false); setBatchId(''); }
   };
 
   if (isLoading) return <p>Verifying session…</p>;
@@ -169,17 +174,14 @@ export default function YttcManagement() {
     {message && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">{message}</p>}
     {!data ? <p>{error ? 'YTTC data unavailable. Refresh to retry.' : 'Loading YTTC records…'}</p> : <>
       {view === 'setup' && <section key="yttc-setup" className={`${cardStyle} space-y-5 animate-tab-enter`}>
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">YTTC batches</h2><p className="mt-1 text-sm text-stone-500">Choose a course and class batch, then open applications.</p></div><button type="button" onClick={() => setShowPublish(value => !value)} className={buttonStyle}>{showPublish ? 'Close form' : '+ Add YTTC batch'}</button></div>
-        {(!hasCourse || !hasBatch) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Before publishing: {!hasCourse && <><Link className="font-semibold underline" href={institute('courses')}>open a YTTC course for admissions</Link> (create one, or edit a draft course and set its Admission status to OPEN)</>}{!hasCourse && !hasBatch ? ' and ' : ''}{!hasBatch && <Link className="font-semibold underline" href="/classes">{busyBatches ? 'create a new class batch (all current batches are assigned to a running course)' : 'create an active class batch'}</Link>}.</div>}
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">YTTC batches</h2><p className="mt-1 text-sm text-stone-500">Assign a YTTC batch to its course. No dates needed.</p></div><button type="button" onClick={() => setShowPublish(value => !value)} className={buttonStyle}>{showPublish ? 'Close form' : '+ Assign batch to course'}</button></div>
+        {(showPublish || !offerings.length) && (!hasCourse || !hasBatch) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Before assigning: {!hasCourse && <><Link className="font-semibold underline" href={institute('courses')}>open a YTTC course for admissions</Link> (create one, or edit a draft course and set its Admission status to OPEN)</>}{!hasCourse && !hasBatch ? ' and ' : ''}{!hasBatch && <Link className="font-semibold underline" href="/classes/new?category=YTTC">{busyBatches ? 'create a new YTTC batch (the current ones are already assigned)' : 'create a YTTC batch'}</Link>}.</div>}
         {showPublish && <form onSubmit={event => void publish(event)} className="grid gap-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 sm:grid-cols-2 dark:border-emerald-900 dark:bg-emerald-950/20">
           <label className="text-sm font-medium">YTTC course<select name="courseId" className={`${inputStyle} mt-1`} required><option value="">Select course</option>{data.courses.filter(course => course.kind === 'YTTC').map(course => <option key={course.id} value={course.id}>{course.name} · {money(course.feeMinor)}</option>)}</select></label>
-          <label className="text-sm font-medium">Class batch<select name="batchId" className={`${inputStyle} mt-1`} required><option value="">Select batch</option>{freeBatches.map(batch => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select>{busyBatches > 0 && <span className="mt-1 block text-xs font-normal text-stone-500">{busyBatches} batch{busyBatches === 1 ? ' is' : 'es are'} hidden because {busyBatches === 1 ? 'it is' : 'they are'} assigned to a running course.</span>}</label>
-          <label className="text-sm font-medium">Applications open<input name="opensAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
-          <label className="text-sm font-medium">Applications close<input name="closesAt" type="datetime-local" className={`${inputStyle} mt-1`} required /></label>
-          <label className="text-sm font-medium">Save as<select name="status" className={`${inputStyle} mt-1`}><option value="PUBLISHED">Publish now</option><option value="DRAFT">Draft</option></select></label>
-          <button type="submit" className={`${buttonStyle} self-end`} disabled={busy || !hasCourse || !hasBatch}>Save batch</button>
+          <label className="text-sm font-medium">YTTC batch<select name="batchId" value={batchId} onChange={event => setBatchId(event.target.value)} className={`${inputStyle} mt-1`} required><option value="">Select batch</option>{freeBatches.map(batch => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</select>{busyBatches > 0 && <span className="mt-1 block text-xs font-normal text-stone-500">{busyBatches} batch{busyBatches === 1 ? ' is' : 'es are'} hidden because {busyBatches === 1 ? 'it is' : 'they are'} assigned to a running course.</span>}</label>
+          <button type="submit" className={`${buttonStyle} sm:col-span-2 sm:justify-self-start`} disabled={busy || !hasCourse || !hasBatch}>Assign batch</button>
         </form>}
-        {offerings.length ? <div className="divide-y divide-stone-200 dark:divide-stone-800">{offerings.map(offering => <article key={offering.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><h3 className="font-semibold">{offering.course.name} · {offering.batch.name}</h3><p className="text-xs text-stone-500">{offering.course.hours} hours · {new Date(offering.opensAt).toLocaleDateString('en-IN')}–{new Date(offering.closesAt).toLocaleDateString('en-IN')} · {offering.status.replaceAll('_', ' ')}</p></div><div className="flex flex-wrap gap-2">{offering.status === 'PUBLISHED' && slug && <a href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/site/${slug}/apply/course/${offering.id}`} target="_blank" rel="noreferrer" className={secondaryStyle}>Application link ↗</a>}<button type="button" disabled={busy} className={secondaryStyle} onClick={() => void update(`/management/admissions/offerings/${offering.id}`, 'PATCH', { status: offering.status === 'PUBLISHED' ? 'CLOSED' : 'PUBLISHED' }, 'Offering status updated.')}>{offering.status === 'PUBLISHED' ? 'Close admissions' : 'Publish'}</button></div></article>)}</div> : <p className="text-sm text-stone-500">No YTTC batches published yet.</p>}
+        {offerings.length ? <div className="divide-y divide-stone-200 dark:divide-stone-800">{offerings.map(offering => <article key={offering.id} className="flex flex-wrap items-center justify-between gap-3 py-4"><div><h3 className="font-semibold">{offering.course.name} · {offering.batch.name}</h3><p className="text-xs text-stone-500">{offering.course.hours} hours · {offering.status === 'PUBLISHED' ? 'Admissions open' : offering.status === 'DRAFT' ? 'Draft' : 'Admissions closed'}</p></div><div className="flex flex-wrap gap-2">{offering.status === 'PUBLISHED' && slug && <a href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/site/${slug}/apply/course/${offering.id}`} target="_blank" rel="noreferrer" className={secondaryStyle}>Application link ↗</a>}<button type="button" disabled={busy} className={secondaryStyle} onClick={() => void update(`/management/admissions/offerings/${offering.id}`, 'PATCH', { status: offering.status === 'PUBLISHED' ? 'CLOSED' : 'PUBLISHED' }, 'Offering status updated.')}>{offering.status === 'PUBLISHED' ? 'Close admissions' : 'Publish'}</button></div></article>)}</div> : <p className="text-sm text-stone-500">No batch assigned to a course yet.</p>}
       </section>}
 
       {view === 'admissions' && <section key="yttc-admissions" className={`${cardStyle} space-y-4 animate-tab-enter`}>

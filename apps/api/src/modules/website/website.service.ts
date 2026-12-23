@@ -98,6 +98,7 @@ export class WebsiteService {
         where: {
           tenantId,
           status: { in: ['ACTIVE', 'PUBLISHED'] },
+          category: { not: 'YTTC' }, // sold through its course, not as a class
           deletedAt: null,
         },
         include: {
@@ -462,6 +463,7 @@ export class WebsiteService {
         id: batchId,
         tenantId: org.id,
         status: { in: ['ACTIVE', 'PUBLISHED'] },
+        category: { not: 'YTTC' },
         deletedAt: null,
       },
       include: {
