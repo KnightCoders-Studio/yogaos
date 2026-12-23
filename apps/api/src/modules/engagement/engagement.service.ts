@@ -7,15 +7,11 @@ import {
 import {
   prisma,
   BatchEnrollmentStatus,
-  ClassRecordingStatus,
-  ClassRecordingVisibility,
   LocationCheckInOutcome,
   SessionAttendanceStatus,
 } from '@yogaos/database';
 import {
   EngagementSettingsSchema,
-  type ClassRecordingView,
-  type CreateClassRecordingRequest,
   type CreatePracticeLogRequest,
   type EngagementSettings,
   type LocationCheckInRequest,
@@ -26,14 +22,12 @@ import {
   type StudentPracticeSummary,
   type StudentRewardBadgeView,
   type UpdateBranchLocationSettingsRequest,
-  type UpdateClassRecordingRequest,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
 import {
   computePracticeStreaks,
   evaluateEligibleRewards,
   haversineDistanceMeters,
-  isLiveKitEgressConfigured,
 } from './engagement.utils.js';
 
 function toStudioDateKey(date: Date, timezone = 'Asia/Kolkata'): string {
@@ -98,247 +92,6 @@ export class EngagementService {
     });
 
     return settings;
-  }
-
-  // ---- 7A: Class Recordings ----
-  async listStaffRecordings(
-    tenantId: string,
-    sessionInstanceId?: string
-  ): Promise<ClassRecordingView[]> {
-    const rows = await prisma.classRecording.findMany({
-      where: {
-        tenantId,
-        deletedAt: null,
-        ...(sessionInstanceId ? { sessionInstanceId } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
-    return this.hydrateRecordings(tenantId, rows);
-  }
-
-  async listStudentRecordings(
-    tenantId: string,
-    studentId: string
-  ): Promise<ClassRecordingView[]> {
-    const settings = await this.getSettings(tenantId);
-    if (!settings.recordingsEnabled) return [];
-
-    const enrollments = await prisma.batchEnrollment.findMany({
-      where: {
-        tenantId,
-        studentId,
-        status: { in: [BatchEnrollmentStatus.ACTIVE, BatchEnrollmentStatus.COMPLETED] },
-      },
-      select: { batchId: true },
-    });
-    const batchIds = enrollments.map((e) => e.batchId);
-    if (batchIds.length === 0) return [];
-
-    const now = new Date();
-    const rows = await prisma.classRecording.findMany({
-      where: {
-        tenantId,
-        deletedAt: null,
-        batchId: { in: batchIds },
-        visibility: ClassRecordingVisibility.ENROLLED_STUDENTS,
-        status: { in: [ClassRecordingStatus.READY, ClassRecordingStatus.PROCESSING] },
-        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
-    return this.hydrateRecordings(tenantId, rows);
-  }
-
-  private async hydrateRecordings(
-    tenantId: string,
-    rows: Array<any>
-  ): Promise<ClassRecordingView[]> {
-    if (rows.length === 0) return [];
-    const sessionIds = [...new Set(rows.map((r) => r.sessionInstanceId))];
-    const sessions = await prisma.classSessionInstance.findMany({
-      where: { id: { in: sessionIds }, tenantId },
-      include: {
-        batch: { select: { name: true } },
-        classType: { select: { name: true } },
-        instructor: { select: { fullName: true } },
-      },
-    });
-    const sMap = new Map(sessions.map((s) => [s.id, s]));
-    const now = Date.now();
-    const providerConfigured = isLiveKitEgressConfigured();
-
-    return rows.map((r) => {
-      const s = sMap.get(r.sessionInstanceId);
-      const isExpired = Boolean(r.expiresAt && new Date(r.expiresAt).getTime() <= now);
-      return {
-        id: r.id,
-        sessionInstanceId: r.sessionInstanceId,
-        sessionTitle: s?.title || s?.classType?.name || 'Class Session',
-        batchId: r.batchId,
-        batchName: s?.batch?.name ?? null,
-        instructorName: s?.instructor?.fullName ?? null,
-        title: r.title,
-        description: r.description,
-        durationSeconds: r.durationSeconds,
-        mediaUrl: r.status === 'READY' && !isExpired ? r.mediaUrl : null,
-        status: r.status,
-        visibility: r.visibility,
-        consentAcknowledged: r.consentAcknowledged,
-        expiresAt: r.expiresAt ? new Date(r.expiresAt).toISOString() : null,
-        isExpired,
-        failureReason: r.failureReason,
-        createdAt: new Date(r.createdAt).toISOString(),
-        providerConfigured,
-      };
-    });
-  }
-
-  async createRecording(
-    tenantId: string,
-    actorUserId: string,
-    actorRole: string,
-    dto: CreateClassRecordingRequest
-  ): Promise<ClassRecordingView> {
-    if (!dto.consentAcknowledged) {
-      throw new BadRequestException(
-        'Recording consent acknowledgement is required before creating or starting a recording.'
-      );
-    }
-
-    const session = await prisma.classSessionInstance.findFirst({
-      where: { id: dto.sessionInstanceId, tenantId },
-      select: { id: true, branchId: true, batchId: true, instructorId: true },
-    });
-    if (!session) throw new NotFoundException('Class session not found.');
-
-    if (
-      (actorRole === 'INSTRUCTOR' || actorRole === 'THERAPIST') &&
-      session.instructorId !== actorUserId
-    ) {
-      throw new ForbiddenException('You can only manage recordings for your assigned classes.');
-    }
-
-    const hasMedia = Boolean(dto.mediaUrl);
-    const providerConfigured = isLiveKitEgressConfigured();
-    const initialStatus = hasMedia
-      ? ClassRecordingStatus.READY
-      : providerConfigured
-      ? ClassRecordingStatus.PROCESSING
-      : ClassRecordingStatus.FAILED;
-
-    const rec = await prisma.classRecording.create({
-      data: {
-        tenantId,
-        branchId: session.branchId,
-        batchId: session.batchId,
-        sessionInstanceId: session.id,
-        instructorId: session.instructorId,
-        title: dto.title.trim(),
-        description: dto.description?.trim() || null,
-        mediaUrl: dto.mediaUrl?.trim() || null,
-        durationSeconds: dto.durationSeconds ?? null,
-        visibility: dto.visibility as ClassRecordingVisibility,
-        consentAcknowledged: true,
-        consentAcknowledgedAt: new Date(),
-        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
-        status: initialStatus,
-        failureReason:
-          !hasMedia && !providerConfigured
-            ? 'LiveKit egress/recording storage is not configured in this environment. Attach a ready recording URL or configure LiveKit egress.'
-            : null,
-        createdByUserId: actorUserId,
-      },
-    });
-
-    await this.audit.log({
-      tenantId,
-      branchId: session.branchId,
-      userId: actorUserId,
-      action: 'CLASS_RECORDING_CREATED',
-      resourceType: 'ClassRecording',
-      resourceId: rec.id,
-      details: { sessionInstanceId: session.id, status: rec.status, visibility: rec.visibility },
-    });
-
-    const [view] = await this.hydrateRecordings(tenantId, [rec]);
-    return view;
-  }
-
-  async updateRecording(
-    tenantId: string,
-    recordingId: string,
-    actorUserId: string,
-    actorRole: string,
-    dto: UpdateClassRecordingRequest
-  ): Promise<ClassRecordingView> {
-    const existing = await prisma.classRecording.findFirst({
-      where: { id: recordingId, tenantId, deletedAt: null },
-    });
-    if (!existing) throw new NotFoundException('Recording not found.');
-    if (
-      (actorRole === 'INSTRUCTOR' || actorRole === 'THERAPIST') &&
-      existing.instructorId !== actorUserId
-    ) {
-      throw new ForbiddenException('You can only edit recordings for your assigned classes.');
-    }
-
-    const updated = await prisma.classRecording.update({
-      where: { id: existing.id },
-      data: {
-        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
-        ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
-        ...(dto.mediaUrl !== undefined ? { mediaUrl: dto.mediaUrl?.trim() || null } : {}),
-        ...(dto.durationSeconds !== undefined ? { durationSeconds: dto.durationSeconds } : {}),
-        ...(dto.status !== undefined ? { status: dto.status as ClassRecordingStatus } : {}),
-        ...(dto.visibility !== undefined
-          ? { visibility: dto.visibility as ClassRecordingVisibility }
-          : {}),
-        ...(dto.expiresAt !== undefined
-          ? { expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null }
-          : {}),
-        ...(dto.failureReason !== undefined
-          ? { failureReason: dto.failureReason?.trim() || null }
-          : {}),
-      },
-    });
-    const [view] = await this.hydrateRecordings(tenantId, [updated]);
-    return view;
-  }
-
-  async deleteRecording(
-    tenantId: string,
-    recordingId: string,
-    actorUserId: string,
-    actorRole: string
-  ) {
-    const existing = await prisma.classRecording.findFirst({
-      where: { id: recordingId, tenantId, deletedAt: null },
-    });
-    if (!existing) throw new NotFoundException('Recording not found.');
-    if (
-      (actorRole === 'INSTRUCTOR' || actorRole === 'THERAPIST') &&
-      existing.instructorId !== actorUserId
-    ) {
-      throw new ForbiddenException('You can only delete recordings for your assigned classes.');
-    }
-
-    await prisma.classRecording.update({
-      where: { id: existing.id },
-      data: { status: ClassRecordingStatus.DELETED, deletedAt: new Date(), mediaUrl: null },
-    });
-
-    await this.audit.log({
-      tenantId,
-      branchId: existing.branchId,
-      userId: actorUserId,
-      action: 'CLASS_RECORDING_DELETED',
-      resourceType: 'ClassRecording',
-      resourceId: existing.id,
-    });
-
-    return { deleted: true };
   }
 
   // ---- 7B: Student Practice Tracking ----
@@ -896,18 +649,15 @@ export class EngagementService {
   }
 
   async getStudentBundle(tenantId: string, studentId: string): Promise<StudentEngagementBundle> {
-    const [settings, recordings, practice, rewards] = await Promise.all([
+    const [settings, practice, rewards] = await Promise.all([
       this.getSettings(tenantId),
-      this.listStudentRecordings(tenantId, studentId),
       this.getStudentPracticeSummary(tenantId, studentId),
       this.syncStudentRewards(tenantId, studentId),
     ]);
     return {
       settings,
-      recordings,
       practice,
       rewards,
-      egressConfigured: isLiveKitEgressConfigured(),
     };
   }
 }

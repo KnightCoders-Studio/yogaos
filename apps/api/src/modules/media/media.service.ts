@@ -13,6 +13,8 @@ import {
   ReplaceMediaAssetInput,
   MediaListQuery,
 } from '@yogaos/contracts';
+import * as fs from 'fs';
+import * as path from 'path';
 import { AuditService } from '../../common/services/audit.service.js';
 
 const ALLOWED_MIME_TYPES: Record<MediaType, string[]> = {
@@ -98,6 +100,10 @@ export class MediaService {
       where.sourceKind = query.sourceKind as MediaSourceKind;
     }
 
+    if (query.purpose) {
+      where.purpose = query.purpose;
+    }
+
     if (query.search) {
       const search = query.search.trim();
       const searchCondition = [
@@ -165,6 +171,14 @@ export class MediaService {
     return media;
   }
 
+  /** PDFs have no public link: only signed-in staff of the studio get the file. */
+  async documentFile(tenantId: string | null, id: string) {
+    const media = await this.getMedia(tenantId, id);
+    const file = media.mediaType === MediaType.DOCUMENT && media.tenantId === tenantId ? path.join(path.resolve(process.cwd(), 'uploads'), path.basename(media.storageKey)) : '';
+    if (!file.endsWith('.pdf') || !fs.existsSync(file)) throw new NotFoundException('File not found');
+    return { file, size: fs.statSync(file).size };
+  }
+
   async createMedia(
     tenantId: string | null,
     data: CreateMediaAssetInput,
@@ -196,6 +210,7 @@ export class MediaService {
         sha256Hash: data.sha256Hash,
         metadata: data.metadata ?? {},
         sourceKind: (data.sourceKind as MediaSourceKind) ?? MediaSourceKind.UPLOAD,
+        purpose: data.purpose,
         ttsConfig: data.ttsConfig ?? undefined,
       },
       include: {
@@ -240,6 +255,7 @@ export class MediaService {
         description: data.description !== undefined ? data.description : existing.description,
         isArchived: data.isArchived !== undefined ? data.isArchived : existing.isArchived,
         mediaStatus: data.isArchived ? MediaStatus.ARCHIVED : existing.mediaStatus,
+        purpose: data.purpose,
       },
     });
 

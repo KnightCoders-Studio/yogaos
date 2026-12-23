@@ -20,7 +20,7 @@ export function TimelineInsertLibrary({allowAsanaImports,token,tenantId,onAsset,
  useEffect(()=>{chooseFolder(null);setAsanaFolders([])},[tab,tenantId]);
  useEffect(()=>{if(tab!=='ASANAS'||!allowAsanaImports||!token||!tenantId)return;let cancelled=false;const c=getApiClient();c.setAuthToken(token);c.setTenantId(tenantId);void c.getStudioFolders('ASANA').then(r=>{if(!cancelled)setAsanaFolders(r.data??r)}).catch(e=>{if(!cancelled)callbacks.current.onError(e.message)});return()=>{cancelled=true}},[tab,allowAsanaImports,token,tenantId]);
  useEffect(()=>{if(!token||!tenantId)return;let cancelled=false;setLoading(true);const c=getApiClient();c.setAuthToken(token);c.setTenantId(tenantId);const q={folderId:folderId??undefined,unfiledOnly:!folderId,search:filter||undefined,page,limit:100};
- const request=tab==='ASANAS'?c.getPracticeActivities(q):tab==='ELEMENTS'?c.getElementTemplates(q):c.getMediaAssets({...q,libraryCategory:tab});
+ const request=tab==='ASANAS'?c.getPracticeActivities(q):tab==='ELEMENTS'?c.getElementTemplates(q):c.getMediaAssets({...q,libraryCategory:tab,purpose:folderId?undefined:'TEACHING'});
  void request.then(r=>{if(cancelled)return;const result=r.data??r;setRows(result.items??[]);setTotalPages(result.totalPages??1);callbacks.current.onItemsLoaded?.(result.items??[],tab==='ASANAS'?'activity':tab==='ELEMENTS'?'element':'media')}).catch(e=>{if(!cancelled)callbacks.current.onError(e.message)}).finally(()=>{if(!cancelled)setLoading(false)});return()=>{cancelled=true}},[tab,folderId,filter,page,revision,token,tenantId]);
  const asanaFolder=asanaFolders.find(f=>f.id===folderId);
  const insert=(row:any)=>tab==='ASANAS'?onActivity(row):tab==='ELEMENTS'?onTemplate(row):onAsset(row,tab==='VISUALS'?'visuals':'voiceover');

@@ -235,6 +235,15 @@ function TeacherWorkspace({ token, tenant }: { token: string; tenant: string }) 
                         <p className="font-semibold">
                           {st?.fullName ?? e.studentId} · {e.status}
                         </p>
+                        {course.hasSyllabus ? (
+                          <p className="mt-2 text-sm text-stone-600 dark:text-stone-300">
+                            {Math.round(e.trainingMinutes / 6) / 10} h attended ·{' '}
+                            {e.attendancePercent}% attendance ·{' '}
+                            <Link href="/instructor/attendance" className="font-semibold underline">
+                              Take attendance
+                            </Link>
+                          </p>
+                        ) : (
                         <form
                           key={`${e.id}:${e.trainingMinutes}:${e.attendancePercent}`}
                           className="mt-3 flex flex-wrap items-end gap-3"
@@ -275,6 +284,7 @@ function TeacherWorkspace({ token, tenant }: { token: string; tenant: string }) 
                             Save progress
                           </button>
                         </form>
+                        )}
                         {(data.exams || [])
                           .filter((x: Row) => x.courseId === selected)
                           .map((x: Row) => {

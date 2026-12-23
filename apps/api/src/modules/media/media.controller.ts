@@ -13,8 +13,9 @@ import {
   HttpStatus,
   BadRequestException,
   Req,
+  Res,
 } from '@nestjs/common';
-import { FastifyRequest } from 'fastify';
+import { FastifyReply, FastifyRequest } from 'fastify';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -35,6 +36,12 @@ import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+
+function startsAsPdf(file: string) {
+  const head = Buffer.alloc(1024), fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+  return head.includes('%PDF-');
+}
 
 @Controller('media')
 @UseGuards(AuthGuard, RolesGuard)
@@ -68,6 +75,14 @@ export class MediaController {
       data: media,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  @Get(':id/file')
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST', 'RECEPTIONIST')
+  async document(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Res() res: FastifyReply) {
+    const { file, size } = await this.mediaService.documentFile(user.activeTenantId ?? null, id);
+    res.header('Content-Type', 'application/pdf').header('Content-Length', String(size)).header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff');
+    return res.send(fs.createReadStream(file));
   }
 
   @Post('upload')
@@ -164,11 +179,6 @@ export class MediaController {
             ? 'IMAGE'
             : 'DOCUMENT';
 
-    if (inferredType === 'DOCUMENT') {
-      part.file?.resume?.();
-      throw new BadRequestException('Private document storage is not configured');
-    }
-
     const originalName = part.filename || 'upload.bin';
     const mimeType = (part.mimetype || 'application/octet-stream').toLowerCase();
     // Validate MIME up-front with nominal size 1 before streaming bytes
@@ -176,8 +186,10 @@ export class MediaController {
 
     const uploadsDir = path.resolve(process.cwd(), 'uploads');
     fs.mkdirSync(uploadsDir, { recursive: true });
-    const safeBase = path.basename(originalName).replace(/[^a-zA-Z0-9._-]/g, '_');
-    const storedName = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeBase}`;
+    const isDocument = inferredType === 'DOCUMENT';
+    // The public file route never serves .pdf names, so a PDF must always be stored under one.
+    const safeBase = path.basename(originalName).replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.pdf$/i, '') + (isDocument || /\.pdf$/i.test(originalName) ? '.pdf' : '');
+    const storedName = `${Date.now()}-${isDocument ? crypto.randomUUID() : crypto.randomUUID().slice(0, 8)}-${safeBase}`;
     const targetPath = path.join(uploadsDir, storedName);
 
     let fileSize = 0;
@@ -199,6 +211,7 @@ export class MediaController {
         throw new BadRequestException('Uploaded file content is empty');
       }
       this.mediaService.validateMediaFile(inferredType, mimeType, fileSize);
+      if (isDocument && !startsAsPdf(targetPath)) throw new BadRequestException('This file is not a PDF');
     } catch (err) {
       fs.rmSync(targetPath, { force: true });
       throw err;

@@ -4,16 +4,24 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/auth-context';
 import {Clock3} from 'lucide-react';
 import {parseRecentLibraryIds,recentLibraryKey,rememberLibraryId} from '../../lib/recent-library-items';
-import { MediaAssetsPanel } from '../../components/media-library/MediaAssetsPanel';
+import { MediaAssetsPanel, type MediaCollection } from '../../components/media-library/MediaAssetsPanel';
 import { VoiceoverStudioPanel } from '../../components/media-library/VoiceoverStudioPanel';
 import { ElementTemplatesPanel } from '../../components/media-library/ElementTemplatesPanel';
 import { MediaFolderNavigator, type LibraryCategory } from '../../components/media-library/MediaFolderNavigator';
 
+/** Lists without folders. Product and website photos stay out of the teaching tabs, the syllabus and sequences. */
+const COLLECTIONS = {
+  documents: { purpose: 'TEACHING', mediaType: 'DOCUMENT' },
+  products: { purpose: 'PRODUCT', mediaType: 'IMAGE' },
+  website: { purpose: 'WEBSITE', mediaType: 'IMAGE' },
+} satisfies Record<string, MediaCollection>;
+type CollectionKey = keyof typeof COLLECTIONS;
 type LibrarySection = 'visuals' | 'voiceover' | 'elements' | 'supporting';
 
 export default function MediaLibraryPage() {
   const { user, activeTenantId, activeRole, token } = useAuth();
   const [section, setSection] = useState<LibrarySection>('visuals');
+  const [collection, setCollection] = useState<CollectionKey | null>(null);
   const [folderId,setFolderId]=useState<string|null>(null);
   const [unfiled,setUnfiled]=useState(false);
   const [refreshSignal, setRefreshSignal] = useState(0);
@@ -59,15 +67,18 @@ export default function MediaLibraryPage() {
           { key: 'voiceover' as const, label: 'Audio / Voiceovers' },
           { key: 'elements' as const, label: 'Functional Elements' },
           { key: 'supporting' as const, label: 'Supporting Audio' },
+          { key: 'documents' as const, label: 'PDFs' },
+          { key: 'products' as const, label: 'Product photos' },
+          { key: 'website' as const, label: 'Website photos' },
         ].map((tab) => (
           <button
             key={tab.key}
             role="tab"
-            aria-selected={section === tab.key}
+            aria-selected={(collection ?? section) === tab.key}
             type="button"
-            onClick={() => {if(section===tab.key)return;setSection(tab.key);setFolderId(null);setUnfiled(false)}}
+            onClick={() => {if((collection??section)===tab.key)return;if(tab.key in COLLECTIONS){setCollection(tab.key as CollectionKey);return}setCollection(null);setSection(tab.key as LibrarySection);setFolderId(null);setUnfiled(false)}}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-              section === tab.key
+              (collection ?? section) === tab.key
                 ? 'bg-emerald-700 text-white shadow-sm'
                 : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
             }`}
@@ -78,6 +89,7 @@ export default function MediaLibraryPage() {
       </div>
 
       {/* Active Section */}
+      {collection ? <MediaAssetsPanel key={collection} token={token} tenantId={activeTenantId ?? null} canManage={canManage} collection={COLLECTIONS[collection]} /> : <>
       <MediaFolderNavigator key={section+(activeTenantId??'')} category={({visuals:'VISUALS',voiceover:'VOICEOVERS',elements:'ELEMENTS',supporting:'SUPPORTING_AUDIO'} as Record<LibrarySection,LibraryCategory>)[section]} token={token} tenantId={activeTenantId??null} canManage={canManage} onFolderChange={id=>{setFolderId(id);setUnfiled(false)}} onUnfiled={()=>setUnfiled(true)} onChanged={()=>setRefreshSignal(n=>n+1)}/>
       {(folderId||unfiled)?<div key={section+(folderId??'unfiled')} className="space-y-6">
       {section === 'visuals' && (
@@ -114,6 +126,7 @@ export default function MediaLibraryPage() {
       )}
       {section === 'supporting' && <MediaAssetsPanel token={token} tenantId={activeTenantId??null} canManage={canManage} refreshSignal={refreshSignal} folderId={folderId} onOpened={opened} libraryCategory="SUPPORTING_AUDIO"/>}
       </div>:<section key={recentKey??category} className="space-y-4"><div className="flex items-center gap-2"><Clock3 size={17} className="text-stone-400"/><h2 className="text-sm font-semibold text-stone-800">Recently Opened</h2><span className="ml-auto text-xs text-stone-400">Most recent first</span></div>{category==='ELEMENTS'?<ElementTemplatesPanel token={token} tenantId={activeTenantId??null} canManage={canManage} recentIds={recentIds} onOpened={opened}/>:<MediaAssetsPanel token={token} tenantId={activeTenantId??null} canManage={canManage} libraryCategory={category} recentIds={recentIds} onOpened={opened}/>}</section>}
+      </>}
     </div>
   );
 }

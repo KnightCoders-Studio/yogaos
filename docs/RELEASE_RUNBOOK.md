@@ -18,7 +18,7 @@
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_URL` | Sessions, rate limits, queues | Use private VPC Redis |
 | `JWT_SECRET` | Auth token signing | Strong random 32+ byte secret |
 | `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | Live online classes | Required for live rooms |
-| `LIVEKIT_EGRESS_ENABLED` | Automated class recording | Set `true` only after configuring egress + object storage |
+| `FACE_MODEL_DIR` / `FACE_PYTHON_BIN` | Camera (face) attendance | Optional; the Docker image sets it up. Elsewhere run `python face/setup.py` in `apps/api` once |
 | `PUBLIC_PAYMENT_SANDBOX_ENABLED` | Local test checkout | **Set `false` in production** |
 | `PUBLIC_PAYMENT_SANDBOX_SECRET` | HMAC-SHA256 webhook signing secret | Required if sandbox enabled outside local dev |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Live Razorpay checkout | Point webhook to `/v1/billing/webhooks/razorpay` |

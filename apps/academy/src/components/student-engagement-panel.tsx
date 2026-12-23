@@ -1,25 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Award, Flame, MapPin, PlayCircle, Plus, RefreshCw } from 'lucide-react';
+import { Award, Flame, Plus, RefreshCw } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { StudentEngagementBundle } from '@yogaos/contracts';
 
-interface UpcomingSessionRef {
-  id: string;
-  title: string;
-  deliveryMode: 'OFFLINE' | 'ONLINE' | 'HYBRID';
-  status: string;
-}
-
 export function StudentEngagementPanel({
   studentToken,
-  upcomingSessions,
-  onAttendanceUpdated,
 }: {
   studentToken: string;
-  upcomingSessions: UpcomingSessionRef[];
-  onAttendanceUpdated?: () => void;
 }) {
   const [bundle, setBundle] = useState<StudentEngagementBundle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,11 +24,6 @@ export function StudentEngagementPanel({
   const [savingLog, setSavingLog] = useState(false);
   const [logMsg, setLogMsg] = useState<string | null>(null);
 
-  // GPS check-in state
-  const [checkingInSessionId, setCheckingInSessionId] = useState<string | null>(null);
-  const [checkInMessage, setCheckInMessage] = useState<string | null>(null);
-  const [checkInError, setCheckInError] = useState<string | null>(null);
-
   const loadBundle = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -47,7 +31,7 @@ export function StudentEngagementPanel({
       const data = await getApiClient().getStudentEngagementBundle(studentToken);
       setBundle(data);
     } catch (err: any) {
-      setError(err?.message || 'Unable to load recordings, practice tracking, and rewards.');
+      setError(err?.message || 'Unable to load practice tracking and rewards.');
     } finally {
       setLoading(false);
     }
@@ -83,57 +67,6 @@ export function StudentEngagementPanel({
     }
   };
 
-  const handleLocationCheckIn = (sessionId: string) => {
-    setCheckInError(null);
-    setCheckInMessage(null);
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setCheckInError('Your browser does not support GPS location check-in.');
-      return;
-    }
-    setCheckingInSessionId(sessionId);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const res = await getApiClient().performStudentLocationCheckIn(
-            studentToken,
-            sessionId,
-            {
-              latitude: pos.coords.latitude,
-              longitude: pos.coords.longitude,
-              accuracyMeters: pos.coords.accuracy,
-            }
-          );
-          if (res.attendanceMarked) {
-            setCheckInMessage(res.message);
-            onAttendanceUpdated?.();
-            await loadBundle();
-          } else {
-            setCheckInError(res.message);
-          }
-        } catch (err: any) {
-          setCheckInError(err?.message || 'Location check-in failed.');
-        } finally {
-          setCheckingInSessionId(null);
-        }
-      },
-      (geoErr) => {
-        setCheckingInSessionId(null);
-        if (geoErr.code === geoErr.PERMISSION_DENIED) {
-          setCheckInError('Location permission denied. Enable location access to check in, or ask your instructor.');
-        } else if (geoErr.code === geoErr.POSITION_UNAVAILABLE) {
-          setCheckInError('GPS position is currently unavailable on this device.');
-        } else {
-          setCheckInError('Location check-in timed out. Please try again.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  };
-
-  const physicalSessions = upcomingSessions.filter(
-    (s) => (s.deliveryMode === 'OFFLINE' || s.deliveryMode === 'HYBRID') && s.status !== 'CANCELLED' && s.status !== 'COMPLETED'
-  );
-
   if (loading && !bundle) {
     return (
       <section className="rounded-2xl border border-stone-200/90 bg-white p-5 space-y-3 dark:border-stone-800 dark:bg-stone-900">
@@ -147,10 +80,10 @@ export function StudentEngagementPanel({
   }
 
   return (
-    <section aria-label="Practice tracking, recordings and rewards" className="space-y-6">
+    <section aria-label="Practice tracking and rewards" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-          Practice, Recordings &amp; Rewards
+          Practice &amp; Rewards
         </h2>
         <button
           type="button"
@@ -170,35 +103,6 @@ export function StudentEngagementPanel({
       {logMsg && (
         <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
           {logMsg}
-        </div>
-      )}
-
-      {/* Location-Assisted Check-In (explicit one-time permission only) */}
-      {physicalSessions.length > 0 && (
-        <div className="rounded-2xl border border-stone-200 bg-white p-5 space-y-3 dark:border-stone-800 dark:bg-stone-900">
-          <div className="flex items-center gap-2">
-            <MapPin className="h-4 w-4 text-emerald-700" />
-            <h3 className="text-sm font-semibold">Studio Location Check-In (Optional)</h3>
-          </div>
-          <p className="text-xs text-stone-500">
-            One-time GPS check-in for physical classes when enabled by your studio. No background location tracking is used.
-          </p>
-          {checkInError && <p role="alert" className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{checkInError}</p>}
-          {checkInMessage && <p role="status" className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{checkInMessage}</p>}
-          <div className="flex flex-wrap gap-2">
-            {physicalSessions.slice(0, 4).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                disabled={checkingInSessionId === s.id}
-                onClick={() => handleLocationCheckIn(s.id)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60"
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                {checkingInSessionId === s.id ? 'Checking GPS…' : `Check in: ${s.title}`}
-              </button>
-            ))}
-          </div>
         </div>
       )}
 
@@ -324,48 +228,8 @@ export function StudentEngagementPanel({
             )}
           </div>
 
-          {/* Class Recordings + Rewards */}
+          {/* Rewards */}
           <div className="space-y-6">
-            <div className="rounded-2xl border border-stone-200 bg-white p-5 space-y-3 dark:border-stone-800 dark:bg-stone-900">
-              <div className="flex items-center gap-2">
-                <PlayCircle className="h-4 w-4 text-emerald-700" />
-                <h3 className="text-sm font-semibold">Class Recordings</h3>
-              </div>
-              {!bundle.settings.recordingsEnabled ? (
-                <p className="text-xs text-stone-500">Class recordings are disabled by your studio.</p>
-              ) : bundle.recordings.length === 0 ? (
-                <p className="text-xs text-stone-500">
-                  No class recordings are available for your enrolled batches yet.
-                  {!bundle.egressConfigured && ' (Automatic LiveKit recording storage is not configured in this environment.)'}
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {bundle.recordings.map((r) => (
-                    <div key={r.id} className="rounded-xl border border-stone-200 p-3 text-xs space-y-1.5 dark:border-stone-700">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold">{r.title}</span>
-                        <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold dark:bg-stone-800">
-                          {r.status}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-stone-500">
-                        {r.batchName ? `${r.batchName} · ` : ''}
-                        {r.instructorName ? `${r.instructorName} · ` : ''}
-                        {r.durationSeconds ? `${Math.round(r.durationSeconds / 60)} min` : 'Duration N/A'}
-                      </p>
-                      {r.status === 'READY' && r.mediaUrl ? (
-                        <video controls className="mt-1 w-full rounded-lg bg-black max-h-48" src={r.mediaUrl} />
-                      ) : r.status === 'PROCESSING' ? (
-                        <p className="text-[11px] text-amber-700">Recording is processing…</p>
-                      ) : (
-                        <p className="text-[11px] text-rose-600">{r.failureReason || 'Recording unavailable.'}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
             <div className="rounded-2xl border border-stone-200 bg-white p-5 space-y-3 dark:border-stone-800 dark:bg-stone-900">
               <div className="flex items-center gap-2">
                 <Award className="h-4 w-4 text-amber-600" />

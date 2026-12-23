@@ -33,9 +33,6 @@ import {
   OwnerReviewRegistrationRequest,
   OwnerRefundRegistrationRequest,
   EngagementSettings,
-  ClassRecordingView,
-  CreateClassRecordingRequest,
-  UpdateClassRecordingRequest,
   CreatePracticeLogRequest,
   LocationCheckInRequest,
   LocationCheckInResult,
@@ -1350,6 +1347,7 @@ export class ApiClient {
     if (query?.mediaType) params.append('mediaType', query.mediaType);
     if (query?.mediaStatus) params.append('mediaStatus', query.mediaStatus);
     if (query?.sourceKind) params.append('sourceKind', query.sourceKind);
+    if (query?.purpose) params.append('purpose', query.purpose);
     if (query?.includeArchived !== undefined) params.append('includeArchived', String(query.includeArchived));
     if (query?.includeShared !== undefined) params.append('includeShared', String(query.includeShared));
     if (query?.page) params.append('page', String(query.page));
@@ -1360,6 +1358,16 @@ export class ApiClient {
 
   async getMediaAsset(id: string): Promise<any> {
     return this.request<any>(`/media/${id}`);
+  }
+
+  /** A PDF of the library; it has no public link. */
+  async getMediaDocument(id: string): Promise<Blob> {
+    const headers: Record<string, string> = {};
+    if (this.authToken) headers['Authorization'] = `Bearer ${this.authToken}`;
+    if (this.tenantId) headers['X-Tenant-ID'] = this.tenantId;
+    const res = await fetch(`${this.baseUrl}/media/${encodeURIComponent(id)}/file`, { headers, cache: 'no-store' });
+    if (!res.ok) throw new Error('This file could not be opened.');
+    return res.blob();
   }
 
   async uploadMediaFile(data: UploadMediaFileInput): Promise<{
@@ -1892,34 +1900,6 @@ export class ApiClient {
     return this.request<EngagementSettings>('/engagement/settings', {
       method: 'PUT',
       body: JSON.stringify(payload),
-    });
-  }
-
-  async listStaffRecordings(sessionInstanceId?: string): Promise<ClassRecordingView[]> {
-    const qs = sessionInstanceId ? `?sessionInstanceId=${encodeURIComponent(sessionInstanceId)}` : '';
-    return this.request<ClassRecordingView[]>(`/engagement/recordings${qs}`);
-  }
-
-  async createClassRecording(payload: CreateClassRecordingRequest): Promise<ClassRecordingView> {
-    return this.request<ClassRecordingView>('/engagement/recordings', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  }
-
-  async updateClassRecording(
-    id: string,
-    payload: UpdateClassRecordingRequest
-  ): Promise<ClassRecordingView> {
-    return this.request<ClassRecordingView>(`/engagement/recordings/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
-  }
-
-  async deleteClassRecording(id: string): Promise<{ deleted: boolean }> {
-    return this.request<{ deleted: boolean }>(`/engagement/recordings/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
     });
   }
 

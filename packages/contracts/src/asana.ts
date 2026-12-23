@@ -19,6 +19,9 @@ export const MediaStatusEnum = z.enum([
 export type MediaStatus = z.infer<typeof MediaStatusEnum>;
 
 // Media Asset Schemas
+export const MediaPurposeEnum = z.enum(['TEACHING', 'PRODUCT', 'WEBSITE']);
+export type MediaPurpose = z.infer<typeof MediaPurposeEnum>;
+
 export const CreateMediaAssetSchema = z.object({
   folderId: z.string().uuid().nullable().optional(),
   title: z.string().trim().min(2).max(200),
@@ -34,6 +37,8 @@ export const CreateMediaAssetSchema = z.object({
   sha256Hash: z.string().max(64).optional(),
   metadata: z.record(z.string(), z.any()).optional(),
   sourceKind: MediaSourceKindEnum.default('UPLOAD').optional(),
+  /** Left out: TEACHING */
+  purpose: MediaPurposeEnum.optional(),
   ttsConfig: TtsConfigMetadataSchema.optional(),
   isSharedReference: z.boolean().default(false).optional(),
 });
@@ -43,6 +48,7 @@ export const UpdateMediaAssetSchema = z.object({
   title: z.string().trim().min(2).max(200).optional(),
   description: z.string().trim().max(1000).optional(),
   isArchived: z.boolean().optional(),
+  purpose: MediaPurposeEnum.optional(),
 });
 export type UpdateMediaAssetInput = z.infer<typeof UpdateMediaAssetSchema>;
 
@@ -65,6 +71,7 @@ export const MediaListQuerySchema = z.object({
   mediaType: MediaTypeEnum.optional(),
   mediaStatus: MediaStatusEnum.optional(),
   sourceKind: MediaSourceKindEnum.optional(),
+  purpose: MediaPurposeEnum.optional(),
   includeArchived: z.coerce.boolean<boolean>().default(false).optional(),
   includeShared: z.coerce.boolean<boolean>().default(true).optional(),
   page: z.coerce.number<number>().int().min(1).default(1).optional(),

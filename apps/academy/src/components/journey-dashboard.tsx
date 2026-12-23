@@ -138,7 +138,7 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
    onOpenSequence={id=>void openSequenceViewer(id)}
    onOpenLivePresentation={id=>{setLivePresSessionId(id);}}
    onTabChange={setActiveV2Tab}
-   practiceSlot={<StudentEngagementPanel studentToken={studentToken} upcomingSessions={v2Dashboard?.upcomingSessions ?? []} onAttendanceUpdated={()=>void loadV2Dashboard(studentToken)}/>}
+   practiceSlot={<StudentEngagementPanel studentToken={studentToken}/>}
    paymentsSlot={user&&token?<AcademyPaymentHistory key={`payments-${token}`} token={token}/>:<div className={cardStyle}><p className="text-sm text-stone-600 dark:text-stone-300">Payment history and receipts are available when signed in with an Academy account.</p></div>}
    admissionsSlot={admissionsContent}
    classesSlot={<StudentClassesPanel studentToken={studentToken}/>}

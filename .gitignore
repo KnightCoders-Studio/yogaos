@@ -62,3 +62,7 @@ tts-runtime/
 tts-python312.zip
 backups/
 infrastructure/vps/livekit.yaml
+face-venv/
+face-models/
+face-tmp/
+__pycache__/

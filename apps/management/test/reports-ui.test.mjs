@@ -33,6 +33,6 @@ test('Release runbook documents env vars, backup/restore, migrations, and extern
   assert.match(doc, /pg_dump/);
   assert.match(doc, /prisma migrate deploy/);
   assert.match(doc, /PUBLIC_PAYMENT_SANDBOX_ENABLED/);
-  assert.match(doc, /LIVEKIT_EGRESS_ENABLED/);
+  assert.match(doc, /FACE_MODEL_DIR/);
   assert.match(doc, /never touch port 5432/);
 });

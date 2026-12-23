@@ -72,16 +72,11 @@ export interface ReportsOverviewResponse {
   engagement: {
     selfPracticeEntries: number;
     selfPracticeMinutes: number;
-    readyRecordings: number;
-    processingRecordings: number;
-    failedRecordings: number;
     badgesAwarded: number;
-    gpsExceptionsOpen: number;
   };
   externalProviders: {
     razorpayConfigured: boolean;
     stripeConfigured: boolean;
-    livekitEgressConfigured: boolean;
     emailConfigured: boolean;
     smsConfigured: boolean;
     whatsappConfigured: boolean;

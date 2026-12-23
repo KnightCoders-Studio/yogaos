@@ -148,6 +148,8 @@ model User {
   conductorV2Sessions        ConductorV2Session[]      @relation("ConductorV2Instructor")
   conductorSessionsConducted ConductorSession[]        @relation("ConductorSessionsConducted")
   teacherPayouts             TeacherPayout[]           @relation("InstructorPayouts")
+  staffFaces                 StaffFace[]
+  teacherAttendance          TeacherAttendance[]
 
   @@index([email])
   @@index([phone])
@@ -306,6 +308,11 @@ model Organization {
   courseLessons               CourseLesson[]
   courseLessonProgress        CourseLessonProgress[]
 
+  studentFaces      StudentFace[]
+  cameraRuns        CameraRun[]
+  staffFaces        StaffFace[]
+  teacherAttendance TeacherAttendance[]
+
   @@index([slug])
 }
 
@@ -460,6 +467,8 @@ model Branch {
   memberAccesses     OrganizationMemberBranch[]
   auditLogs          AuditLog[]
 
+  teacherAttendance TeacherAttendance[]
+
   @@unique([tenantId, slug])
   @@unique([tenantId, id])
   @@index([tenantId, stateCode])
@@ -514,6 +523,7 @@ model Student {
   homeBranch          Branch                   @relation(fields: [homeBranchId], references: [id], onDelete: Restrict)
   healthDisclaimer    StudentHealthDisclaimer?
   consents            StudentConsent[]
+  face                StudentFace?
   activities          StudentActivity[]
   convertedFromLead   Lead?                    @relation("ConvertedLeadStudent")
   bookings            Booking[]
@@ -621,11 +631,93 @@ model StudentHealthDisclaimer {
   @@index([tenantId, studentId])
 }
 
+/// Face of a student for camera attendance. Only numbers calculated from the face are kept, encrypted; no photo.
+model StudentFace {
+  id              String   @id @default(uuid())
+  tenantId        String
+  studentId       String   @unique
+  modelId         String
+  encrypted       Json
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, modelId])
+}
+
+/// Face of a teacher or manager for camera attendance; encrypted numbers only, no photo. Registered with consent.
+model StaffFace {
+  id              String   @id @default(uuid())
+  tenantId        String
+  userId          String
+  modelId         String
+  encrypted       Json
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+}
+
+/// Was the teacher there for one class. Payroll does not pay ABSENT classes.
+model TeacherAttendance {
+  id                String    @id @default(uuid())
+  tenantId          String
+  teacherId         String
+  branchId          String
+  /// A dated class, or a YTTC lesson on `date`
+  sessionInstanceId String?
+  lessonId          String?
+  /// Studio calendar day (YYYY-MM-DD)
+  date              String
+  title             String
+  startsAt          DateTime
+  minutes           Int
+  /// PRESENT, LATE, ABSENT or LEAVE (paid leave)
+  status            String
+  byCamera          Boolean   @default(false)
+  seenAt            DateTime?
+  recordedByUserId  String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  organization Organization          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  teacher      User                  @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  branch       Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  session      ClassSessionInstance? @relation(fields: [sessionInstanceId], references: [id], onDelete: Cascade)
+  lesson       CourseLesson?         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, sessionInstanceId])
+  @@unique([teacherId, lessonId, date])
+  @@index([tenantId, startsAt])
+}
+
+/// Time an attendance camera was running without a break. Students are marked absent only for classes it covered.
+model CameraRun {
+  id         String   @id @default(uuid())
+  tenantId   String
+  branchId   String
+  /// Set when a teacher runs the camera: it then marks only their own classes
+  teacherId  String?
+  startedAt  DateTime
+  lastSeenAt DateTime
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, branchId, lastSeenAt])
+}
+
 model StudentConsent {
   id          String   @id @default(uuid())
   tenantId    String
   studentId   String
-  consentType String // LIABILITY_WAIVER, GENERAL_TERMS, PHOTO_VIDEO_RELEASE
+  consentType String // LIABILITY_WAIVER, GENERAL_TERMS, PHOTO_VIDEO_RELEASE, FACE_ATTENDANCE
   version     String   @default("1.0")
   isAgreed    Boolean  @default(true)
   agreedAt    DateTime @default(now())
@@ -940,6 +1032,7 @@ model ClassSessionInstance {
   makeupSessions          ClassSessionInstance[] @relation("MakeupOriginalSession")
   bookings                Booking[]
   sessionAttendances      SessionAttendance[]
+  teacherAttendance       TeacherAttendance[]
   waitlistEntries         WaitlistEntry[]
   conductorSession        ConductorSession?
   conductorV2Session      ConductorV2Session?    @relation("ClassSessionConductorV2")
@@ -1090,6 +1183,7 @@ enum SessionAttendanceSource {
   ROSTER
   ADMIN_CORRECTION
   LEGACY_MIGRATION
+  FACE
 }
 
 model BatchEnrollment {
@@ -1756,6 +1850,13 @@ model Asana {
   @@index([englishName, sanskritName])
 }
 
+/// What a library file is for: only TEACHING files are offered in the syllabus and sequences
+enum MediaPurpose {
+  TEACHING
+  PRODUCT
+  WEBSITE
+}
+
 model MediaAsset {
   id               String          @id @default(uuid())
   tenantId         String?
@@ -1775,6 +1876,7 @@ model MediaAsset {
   sha256Hash       String?
   metadata         Json?
   sourceKind       MediaSourceKind @default(UPLOAD)
+  purpose          MediaPurpose    @default(TEACHING)
   ttsConfig        Json?
   isArchived       Boolean         @default(false)
   createdAt        DateTime        @default(now())
@@ -1795,6 +1897,7 @@ model MediaAsset {
   courseLessons       CourseLesson[]
 
   @@index([tenantId, mediaType, isArchived])
+  @@index([tenantId, purpose, isArchived])
   @@index([tenantId, folderId])
   @@index([tenantId, sourceKind, isArchived])
   @@index([tenantId, createdAt])
@@ -3164,11 +3267,12 @@ model CourseLesson {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  organization Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  course       InstituteCourse        @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  sequence     Sequence?              @relation(fields: [sequenceId], references: [id], onDelete: SetNull)
-  mediaAsset   MediaAsset?            @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
-  progress     CourseLessonProgress[]
+  organization      Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  course            InstituteCourse        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  sequence          Sequence?              @relation(fields: [sequenceId], references: [id], onDelete: SetNull)
+  mediaAsset        MediaAsset?            @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
+  progress          CourseLessonProgress[]
+  teacherAttendance TeacherAttendance[]
 
   @@index([tenantId, courseId, dayNumber])
 }
@@ -3179,6 +3283,11 @@ model CourseLessonProgress {
   tenantId         String
   lessonId         String
   enrollmentId     String
+  /// PRESENT or ABSENT, recorded by a teacher or the studio; null = attendance not taken
+  attendance       String?
+  /// Date of the class (YYYY-MM-DD)
+  attendedOn       String?
+  /// No longer used: trainees used to mark lessons done themselves
   doneAt           DateTime?
   verifiedAt       DateTime?
   verifiedByUserId String?

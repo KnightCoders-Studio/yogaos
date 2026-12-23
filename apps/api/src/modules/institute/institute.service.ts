@@ -392,7 +392,7 @@ export class InstituteService {
     const tenantId=this.context(user,'courses');
     const [progress]=await yttcProgress(tenantId,id);
     if(!progress)throw new NotFoundException('Active YTTC enrollment not found');
-    if(progress.hasSyllabus)bad('This course has a syllabus: hours are counted from the lessons you verify');
+    if(progress.hasSyllabus)bad('This course has a syllabus: hours are counted from the attendance of each class');
     if(!progress.hasClassEvidence)bad('No completed classes are available to sync yet');
     const existing=await prisma.instituteEnrollment.findFirst({where:{id,tenantId},include:{InstituteCertificate_enrollmentId_back:{select:{id:true}}}});
     if(!existing)throw new NotFoundException('Enrollment not found');
@@ -466,6 +466,7 @@ export class InstituteService {
       if(previous&&previous.invoiceId!==data.invoiceId&&previous.status!=='WITHDRAWN')bad('Active enrollment invoice cannot be changed; contact finance');
       if(previous&&previous.status==='COMPLETED'&&data.status!=='COMPLETED')bad('Completed enrollment cannot be reopened');
       if(previous&&await table(db,'certificates').count({where:{tenantId,enrollmentId:previous.id}}))bad('Certified enrollments cannot be edited');
+      if(previous&&(data.trainingMinutes!==previous.trainingMinutes||data.attendancePercent!==previous.attendancePercent)&&await db.courseLesson.count({where:{tenantId,courseId:c.id}}))bad('This course has a syllabus: hours and attendance come from the class attendance, so they cannot be typed in');
       if(data.status!=='WITHDRAWN'&&await table(db,'enrollments').count({where:{tenantId,courseId:c.id,status:{not:'WITHDRAWN'},...(previous?{id:{not:previous.id}}:{})}})>=c.capacity)bad('Course is full');
       if(data.batchId){const batch=await this.byId(db,tenantId,'batches',data.batchId);const student=await this.byId(db,tenantId,'students',data.studentId);if(batch.branchId!==student.homeBranchId)bad('Batch and student must share a branch');if(data.status!=='WITHDRAWN'&&await table(db,'enrollments').count({where:{tenantId,batchId:data.batchId,status:{not:'WITHDRAWN'},...(previous?{id:{not:previous.id}}:{})}})>=batch.capacity)bad('Batch is full');}
     }
@@ -636,10 +637,11 @@ export class InstituteService {
       return {canManageCourses:hasTeachPerm && Boolean(profile),batches,courses:[],enrollments:[],students:[],assignments:[],exams:[],submissions:[],results:[]};
     }
     const courses=await table(prisma,'courses').findMany({where:{tenantId,instructorId:profile.id}});const ids=courses.map((c:any)=>c.id);
+    const withSyllabus=new Set((await prisma.courseLesson.findMany({where:{tenantId,courseId:{in:ids}},distinct:['courseId'],select:{courseId:true}})).map(l=>l.courseId));
     const enrollments=await table(prisma,'enrollments').findMany({where:{tenantId,courseId:{in:ids},status:{not:'WITHDRAWN'},rel_studentId:{deletedAt:null,...(scope.allBranches?{}:{homeBranchId:{in:scope.allowedBranchIds}})}}});
     const studentIds=enrollments.map((e:any)=>e.studentId),enrollmentIds=enrollments.map((e:any)=>e.id);
     const [students,assignments,exams,submissions,results]=await Promise.all([prisma.student.findMany({where:{tenantId,id:{in:studentIds}},select:{id:true,fullName:true}}),table(prisma,'assignments').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'exams').findMany({where:{tenantId,courseId:{in:ids}}}),table(prisma,'submissions').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}}),table(prisma,'results').findMany({where:{tenantId,enrollmentId:{in:enrollmentIds}}})]);
-    return {canManageCourses:true,batches,courses,enrollments,students,assignments,exams,submissions,results};
+    return {canManageCourses:true,batches,courses:courses.map((c:any)=>({...c,hasSyllabus:withSyllabus.has(c.id)})),enrollments,students,assignments,exams,submissions,results};
   }
   async teach(user:AuthenticatedUser,action:string,body:any){
     const {tenantId,profile,scope}=await this.teacherContext(user);if(!body||typeof body!=='object'||Array.isArray(body))bad('Expected an object');

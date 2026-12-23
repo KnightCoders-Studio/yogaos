@@ -24,6 +24,8 @@ import { EngagementModule } from './modules/engagement/engagement.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ChatsModule } from './modules/chats/chats.module.js';
+import { TeacherAttendanceModule } from './modules/teacher-attendance/teacher-attendance.module.js';
+import { FaceAttendanceModule } from './modules/face-attendance/face-attendance.module.js';
 import { RemindersModule } from './modules/reminders/reminders.module.js';
 
 @Module({
@@ -53,6 +55,8 @@ import { RemindersModule } from './modules/reminders/reminders.module.js';
     ReportsModule,
     ChatsModule,
     RemindersModule,
+    FaceAttendanceModule,
+    TeacherAttendanceModule,
   ],
 })
 export class AppModule {}

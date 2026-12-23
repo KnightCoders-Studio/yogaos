@@ -484,6 +484,9 @@ export default function PayrollAndFeesPage() {
         >
           Student Fees &amp; Dues ({overview?.studentFees.length ?? 0})
         </button>
+        <Link href="/payroll/attendance" className="rounded-lg bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300">
+          Teacher Attendance
+        </Link>
       </div>
 
       {/* TAB 1: TEACHER PAYROLL & RATES */}
@@ -553,9 +556,17 @@ export default function PayrollAndFeesPage() {
                             <span className="font-semibold">{t.periodSessionsCount}</span> classes (
                             {t.periodCompletedSessions} done) •{' '}
                             <span className="font-semibold">{t.periodTotalHours}</span> hrs
+                            {(t.absentClasses > 0 || t.lateClasses > 0 || t.unmarkedClasses > 0) && (
+                              <Link href="/payroll/attendance" className="mt-0.5 block text-stone-500 underline">
+                                {[t.absentClasses && `${t.absentClasses} absent`, t.lateClasses && `${t.lateClasses} late`, t.unmarkedClasses && `${t.unmarkedClasses} not marked`].filter(Boolean).join(', ')}
+                              </Link>
+                            )}
                           </td>
                           <td className="px-4 py-3 font-bold text-stone-900 dark:text-stone-100">
                             {formatInr(t.estimatedPayAmount)}
+                            {t.attendanceCut > 0 && (
+                              <span className="block text-xs font-medium text-rose-700 dark:text-rose-400">{formatInr(t.attendanceCut)} cut for absence</span>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-xs">
                             <div className="text-emerald-700 dark:text-emerald-400 font-medium">
@@ -915,6 +926,8 @@ export default function PayrollAndFeesPage() {
             </h2>
             <p className="text-xs text-stone-500 mt-1 mb-4">
               Period {selectedMonth} • {payoutTeacher.periodSessionsCount} classes ({payoutTeacher.periodTotalHours} hrs) • Base Pay {formatInr(payoutTeacher.estimatedPayAmount)}
+              {payoutTeacher.attendanceCut > 0 && ` (${formatInr(payoutTeacher.attendanceCut)} already cut for ${payoutTeacher.absentClasses} absent)`}
+              {payoutTeacher.unmarkedClasses > 0 && `. Classes without teacher attendance: ${payoutTeacher.unmarkedClasses}.`}
             </p>
             <form onSubmit={handleCreatePayout} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">

@@ -16,7 +16,7 @@ export type YttcProgress = {
   hasClassEvidence: boolean;
   pending: string[];
   readyToCertify: boolean;
-  /** Training hours come from verified syllabus lessons, not from class attendance. */
+  /** Training hours come from the attendance taken for syllabus classes, not from regular batch classes. */
   hasSyllabus: boolean;
   /** Every requirement is met, so the certificate can be issued. */
   canClaim: boolean;
@@ -86,9 +86,9 @@ export async function yttcProgress(tenantId: string, onlyEnrollmentId?: string, 
     const passedAssignments = assignments.filter((a) => submissions.some((x) => x.assignmentId === a.id && x.score >= course.passPercent)).length;
     const taught = approvedPractice > 0 || verifiedTeaching > 0;
     const checks = [
-      { key: 'HOURS', label: 'Training hours', done: enrollment.trainingMinutes >= course.hours * 60, detail: `${Math.round(enrollment.trainingMinutes / 6) / 10} of ${course.hours} hours verified` },
+      { key: 'HOURS', label: 'Training hours', done: enrollment.trainingMinutes >= course.hours * 60, detail: `${Math.round(enrollment.trainingMinutes / 6) / 10} of ${course.hours} hours attended` },
       { key: 'ATTENDANCE', label: 'Attendance', done: enrollment.attendancePercent >= course.requiredAttendance, detail: `${enrollment.attendancePercent}% of ${course.requiredAttendance}% needed` },
-      { key: 'TEACHING', label: 'Teaching practice', done: taught, detail: taught ? 'Verified by the studio' : 'Not verified yet' },
+      { key: 'TEACHING', label: 'Teaching practice', done: taught, detail: taught ? 'Done' : 'Not attended yet' },
       { key: 'ASSIGNMENTS', label: 'Assignments', done: passedAssignments === assignments.length, detail: assignments.length ? `${passedAssignments}/${assignments.length} passed` : 'None required' },
       examCheck('THEORY', 'Theory exam'),
       examCheck('PRACTICAL', 'Practical exam'),

@@ -143,7 +143,7 @@ export default function YttcManagement() {
   const views: { id: View; label: string; count: number; hint: string }[] = [
     { id: 'setup', label: '1 · Batches', count: offerings.length, hint: 'Publish training' },
     { id: 'admissions', label: '2 · Admissions', count: pendingCount, hint: 'Review and collect fees' },
-    { id: 'syllabus', label: '3 · Syllabus & progress', count: progress.length, hint: 'Plan lessons, verify hours' },
+    { id: 'syllabus', label: '3 · Syllabus & progress', count: progress.length, hint: 'Plan lessons, take attendance' },
     { id: 'training', label: '4 · Batch trainees', count: confirmedCount, hint: 'Track and certify' },
   ];
 
@@ -206,7 +206,7 @@ export default function YttcManagement() {
           const traineeProgress = progress.find(row => row.enrollmentId === application.enrollmentId);
           const needsSync = !traineeProgress?.hasSyllabus && traineeProgress?.hasClassEvidence && (traineeProgress.classMinutes !== traineeProgress.recordedMinutes || traineeProgress.classAttendance !== traineeProgress.recordedAttendance);
           return <article key={application.id} className="rounded-xl border border-stone-200 p-4 dark:border-stone-800"><div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{application.fullName}</h3><p className="text-xs text-stone-500">{application.offering.course.name} · {application.offering.batch.name}</p></div><span className={`rounded-full px-2 py-1 text-xs font-semibold ${traineeProgress?.readyToCertify ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>{traineeProgress?.readyToCertify ? 'Ready to certify' : 'In training'}</span></div>
-            <p className="mt-3 text-sm">{enrollment ? `${Math.round(enrollment.trainingMinutes / 60)} verified hours · ${enrollment.attendancePercent}% attendance` : 'Academic enrollment pending'}{traineeProgress && !traineeProgress.readyToCertify ? ` · Still needed: ${traineeProgress.pending.join(', ')}` : ''}</p>
+            <p className="mt-3 text-sm">{enrollment ? `${Math.round(enrollment.trainingMinutes / 60)} training hours · ${enrollment.attendancePercent}% attendance` : 'Academic enrollment pending'}{traineeProgress && !traineeProgress.readyToCertify ? ` · Still needed: ${traineeProgress.pending.join(', ')}` : ''}</p>
             {traineeProgress && traineeProgress.requiredMinutes > 0 && (
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
                 <div className="h-full rounded-full bg-emerald-600 transition-all duration-300" style={{ width: `${Math.min(100, Math.round((traineeProgress.recordedMinutes / traineeProgress.requiredMinutes) * 100))}%` }} />

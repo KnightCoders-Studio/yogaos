@@ -1,54 +1,5 @@
 import { z } from 'zod';
 
-// ---- 7A: Class Recordings ----
-export const ClassRecordingStatusSchema = z.enum(['PROCESSING', 'READY', 'FAILED', 'DELETED']);
-export const ClassRecordingVisibilitySchema = z.enum(['ENROLLED_STUDENTS', 'TEACHERS_ONLY', 'PRIVATE']);
-
-export const CreateClassRecordingSchema = z.object({
-  sessionInstanceId: z.string().uuid(),
-  title: z.string().trim().min(2).max(160),
-  description: z.string().trim().max(1000).optional().or(z.literal('')),
-  mediaUrl: z.string().trim().url().max(2048).optional().or(z.literal('')),
-  durationSeconds: z.number().int().min(1).max(36000).optional(),
-  visibility: ClassRecordingVisibilitySchema.default('ENROLLED_STUDENTS'),
-  consentAcknowledged: z.boolean(),
-  expiresAt: z.string().datetime().optional().or(z.literal('')),
-});
-export type CreateClassRecordingRequest = z.infer<typeof CreateClassRecordingSchema>;
-
-export const UpdateClassRecordingSchema = z.object({
-  title: z.string().trim().min(2).max(160).optional(),
-  description: z.string().trim().max(1000).optional().or(z.literal('')),
-  mediaUrl: z.string().trim().url().max(2048).optional().or(z.literal('')),
-  durationSeconds: z.number().int().min(1).max(36000).optional(),
-  status: ClassRecordingStatusSchema.optional(),
-  visibility: ClassRecordingVisibilitySchema.optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
-  failureReason: z.string().trim().max(500).optional().or(z.literal('')),
-});
-export type UpdateClassRecordingRequest = z.infer<typeof UpdateClassRecordingSchema>;
-
-export interface ClassRecordingView {
-  id: string;
-  sessionInstanceId: string;
-  sessionTitle: string;
-  batchId: string | null;
-  batchName: string | null;
-  instructorName: string | null;
-  title: string;
-  description: string | null;
-  durationSeconds: number | null;
-  mediaUrl: string | null;
-  status: 'PROCESSING' | 'READY' | 'FAILED' | 'DELETED';
-  visibility: 'ENROLLED_STUDENTS' | 'TEACHERS_ONLY' | 'PRIVATE';
-  consentAcknowledged: boolean;
-  expiresAt: string | null;
-  isExpired: boolean;
-  failureReason: string | null;
-  createdAt: string;
-  providerConfigured: boolean;
-}
-
 // ---- 7B: Student Practice Tracking ----
 export const CreatePracticeLogSchema = z.object({
   practiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
@@ -139,7 +90,6 @@ export interface LocationExceptionView {
 // ---- 7D: Rewards & Engagement ----
 export const EngagementSettingsSchema = z.object({
   rewardsEnabled: z.boolean().default(true),
-  recordingsEnabled: z.boolean().default(true),
   selfPracticeEnabled: z.boolean().default(true),
   locationRetentionDays: z.number().int().min(1).max(365).default(30),
   attendanceMilestones: z.array(z.number().int().min(1).max(1000)).default([1, 5, 10, 25, 50]),
@@ -159,8 +109,6 @@ export interface StudentRewardBadgeView {
 
 export interface StudentEngagementBundle {
   settings: EngagementSettings;
-  recordings: ClassRecordingView[];
   practice: StudentPracticeSummary;
   rewards: StudentRewardBadgeView[];
-  egressConfigured: boolean;
 }

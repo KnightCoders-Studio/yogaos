@@ -2,24 +2,19 @@ import {
   BadRequestException,
   Body,
   Controller,
-  Delete,
   Get,
   Param,
-  Patch,
   Post,
   Put,
-  Query,
   Req,
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import {
-  CreateClassRecordingSchema,
   CreatePracticeLogSchema,
   LocationCheckInSchema,
   ResolveLocationExceptionSchema,
   UpdateBranchLocationSettingsSchema,
-  UpdateClassRecordingSchema,
 } from '@yogaos/contracts';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
@@ -46,64 +41,6 @@ export class EngagementController {
   async updateSettings(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     if (!user.activeTenantId) throw new BadRequestException('No active organization context');
     const data = await this.engagement.updateSettings(user.activeTenantId, user.id, body);
-    return { success: true, data, timestamp: new Date().toISOString() };
-  }
-
-  // Recordings (Teacher/Owner)
-  @Get('recordings')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST')
-  async listRecordings(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query('sessionInstanceId') sessionInstanceId?: string
-  ) {
-    if (!user.activeTenantId) throw new BadRequestException('No active organization context');
-    const data = await this.engagement.listStaffRecordings(user.activeTenantId, sessionInstanceId);
-    return { success: true, data, timestamp: new Date().toISOString() };
-  }
-
-  @Post('recordings')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST')
-  async createRecording(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
-    if (!user.activeTenantId) throw new BadRequestException('No active organization context');
-    const dto = CreateClassRecordingSchema.parse(body);
-    const data = await this.engagement.createRecording(
-      user.activeTenantId,
-      user.id,
-      user.activeRole || 'INSTRUCTOR',
-      dto
-    );
-    return { success: true, data, timestamp: new Date().toISOString() };
-  }
-
-  @Patch('recordings/:id')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST')
-  async updateRecording(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id') id: string,
-    @Body() body: unknown
-  ) {
-    if (!user.activeTenantId) throw new BadRequestException('No active organization context');
-    const dto = UpdateClassRecordingSchema.parse(body);
-    const data = await this.engagement.updateRecording(
-      user.activeTenantId,
-      id,
-      user.id,
-      user.activeRole || 'INSTRUCTOR',
-      dto
-    );
-    return { success: true, data, timestamp: new Date().toISOString() };
-  }
-
-  @Delete('recordings/:id')
-  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST')
-  async deleteRecording(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    if (!user.activeTenantId) throw new BadRequestException('No active organization context');
-    const data = await this.engagement.deleteRecording(
-      user.activeTenantId,
-      id,
-      user.id,
-      user.activeRole || 'INSTRUCTOR'
-    );
     return { success: true, data, timestamp: new Date().toISOString() };
   }
 

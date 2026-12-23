@@ -2,7 +2,6 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   prisma,
   BatchEnrollmentStatus,
-  ClassRecordingStatus,
   LeadSource,
   PaymentStatus,
   PublicRegistrationStatus,
@@ -17,7 +16,6 @@ import type {
   ReportsQuery,
 } from '@yogaos/contracts';
 import { buildCsv, computeNetCollected, roundMoney, sumMoney } from '../finance/finance.utils.js';
-import { isLiveKitEgressConfigured } from '../engagement/engagement.utils.js';
 
 @Injectable()
 export class ReportsService {
@@ -61,9 +59,7 @@ export class ReportsService {
       invoices,
       expenses,
       practiceAgg,
-      recordings,
       badgesCount,
-      gpsExceptionsOpen,
     ] = await Promise.all([
       prisma.student.count({
         where: {
@@ -164,13 +160,7 @@ export class ReportsService {
         _count: { id: true },
         _sum: { durationMinutes: true },
       }),
-      prisma.classRecording.groupBy({
-        by: ['status'],
-        where: { tenantId, deletedAt: null },
-        _count: { id: true },
-      }),
       prisma.studentRewardAward.count({ where: { tenantId } }),
-      prisma.locationCheckInLog.count({ where: { tenantId, isException: true } }),
     ]);
 
     // Student & batch counts
@@ -237,7 +227,6 @@ export class ReportsService {
     });
     const studioExpenses = sumMoney(filteredExpenses.map((e) => e.amountMinor / 100));
 
-    const recMap = new Map(recordings.map((r) => [r.status, r._count.id]));
     const discrepancyCount = payments.filter(
       (p) => p.reconciliationStatus === ReconciliationStatus.DISCREPANCY
     ).length;
@@ -274,17 +263,6 @@ export class ReportsService {
         title: `${failedRegPayments} failed website payment${failedRegPayments === 1 ? '' : 's'}`,
         detail: 'Review failed checkout attempts and follow up if needed.',
         href: '/website/registrations',
-        createdAt: nowIso,
-      });
-    }
-    if (gpsExceptionsOpen > 0) {
-      notifications.push({
-        id: 'gps-exceptions',
-        severity: 'WARNING',
-        category: 'ATTENDANCE',
-        title: `${gpsExceptionsOpen} open GPS check-in exception${gpsExceptionsOpen === 1 ? '' : 's'}`,
-        detail: 'Review and manually override flagged check-ins.',
-        href: '/engagement',
         createdAt: nowIso,
       });
     }
@@ -365,16 +343,11 @@ export class ReportsService {
       engagement: {
         selfPracticeEntries: practiceAgg._count.id ?? 0,
         selfPracticeMinutes: practiceAgg._sum.durationMinutes ?? 0,
-        readyRecordings: recMap.get(ClassRecordingStatus.READY) ?? 0,
-        processingRecordings: recMap.get(ClassRecordingStatus.PROCESSING) ?? 0,
-        failedRecordings: recMap.get(ClassRecordingStatus.FAILED) ?? 0,
         badgesAwarded: badgesCount,
-        gpsExceptionsOpen,
       },
       externalProviders: {
         razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
         stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
-        livekitEgressConfigured: isLiveKitEgressConfigured(),
         emailConfigured: Boolean(process.env.SMTP_HOST || process.env.RESEND_API_KEY),
         smsConfigured: Boolean(process.env.SMS_API_KEY),
         whatsappConfigured: Boolean(process.env.WHATSAPP_API_TOKEN),
@@ -408,9 +381,7 @@ export class ReportsService {
         ['Finance', `Studio Expenses (${r.currency})`, r.finance.studioExpenses],
         ['Engagement', 'Self-Practice Entries', r.engagement.selfPracticeEntries],
         ['Engagement', 'Self-Practice Minutes', r.engagement.selfPracticeMinutes],
-        ['Engagement', 'Ready Recordings', r.engagement.readyRecordings],
         ['Engagement', 'Badges Awarded', r.engagement.badgesAwarded],
-        ['Engagement', 'Open GPS Exceptions', r.engagement.gpsExceptionsOpen],
       ]
     );
   }

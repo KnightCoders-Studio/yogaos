@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CreateClassRecordingSchema,
   CreatePracticeLogSchema,
   LocationCheckInSchema,
   UpdateBranchLocationSettingsSchema,
@@ -50,15 +49,7 @@ describe('Phase 7 — Student Experience & Engagement', () => {
     ]);
   });
 
-  it('validates recording, practice log, and branch GPS schemas', () => {
-    expect(
-      CreateClassRecordingSchema.safeParse({
-        sessionInstanceId: '11111111-1111-4111-8111-111111111111',
-        title: 'Morning Hatha Recording',
-        consentAcknowledged: true,
-      }).success
-    ).toBe(true);
-
+  it('validates practice log and branch GPS schemas', () => {
     expect(
       CreatePracticeLogSchema.safeParse({
         practiceDate: '2026-12-20',

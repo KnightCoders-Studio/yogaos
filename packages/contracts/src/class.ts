@@ -576,7 +576,7 @@ export type BatchEnrollmentStatusType = z.infer<typeof BatchEnrollmentStatusEnum
 export const SessionAttendanceStatusEnum = z.enum(['PRESENT', 'ABSENT', 'LATE', 'EXCUSED']);
 export type SessionAttendanceStatusType = z.infer<typeof SessionAttendanceStatusEnum>;
 
-export const SessionAttendanceSourceEnum = z.enum(['ROSTER', 'ADMIN_CORRECTION', 'LEGACY_MIGRATION']);
+export const SessionAttendanceSourceEnum = z.enum(['ROSTER', 'ADMIN_CORRECTION', 'LEGACY_MIGRATION', 'FACE']);
 export type SessionAttendanceSourceType = z.infer<typeof SessionAttendanceSourceEnum>;
 
 export const CreateBatchEnrollmentSchema = z.object({

@@ -24,6 +24,7 @@ import type {
   MyInstructorPayrollResponse,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import { loadTeacherClasses, studioTimezone, teacherPay } from '../teacher-attendance/teacher-classes.js';
 import { InvoicesService } from '../billing/invoices.service.js';
 import { PaymentsService } from '../billing/payments.service.js';
 import {
@@ -45,39 +46,6 @@ function getMonthRange(startStr?: string, endStr?: string): { start: Date; end: 
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999));
   return { start, end };
-}
-
-function computeRateAndBase(
-  payModel: InstructorPayModel,
-  profile: {
-    hourlyRate?: any;
-    perSessionRate?: any;
-    monthlySalary?: any;
-  } | null | undefined,
-  sessionsCount: number,
-  totalHours: number
-): { rate: number; baseAmount: number } {
-  const hourly = Number(profile?.hourlyRate ?? 0);
-  const perSession = Number(profile?.perSessionRate ?? 0);
-  const monthly = Number(profile?.monthlySalary ?? 0);
-
-  if (payModel === InstructorPayModel.HOURLY) {
-    return {
-      rate: hourly,
-      baseAmount: Math.round(totalHours * hourly * 100) / 100,
-    };
-  }
-  if (payModel === InstructorPayModel.FIXED_MONTHLY) {
-    return {
-      rate: monthly,
-      baseAmount: Math.round(monthly * 100) / 100,
-    };
-  }
-  // PER_SESSION default
-  return {
-    rate: perSession,
-    baseAmount: Math.round(sessionsCount * perSession * 100) / 100,
-  };
 }
 
 @Injectable()
@@ -139,7 +107,7 @@ export class PayrollService {
       ];
     }
 
-    const [members, profiles, sessions, payouts, students, invoices, payments] =
+    const [members, profiles, classes, payouts, students, invoices, payments] =
       await Promise.all([
         prisma.organizationMember.findMany({
           where: memberWhere,
@@ -151,21 +119,7 @@ export class PayrollService {
         prisma.instructorProfile.findMany({
           where: { tenantId },
         }),
-        prisma.classSessionInstance.findMany({
-          where: {
-            tenantId,
-            status: { not: 'CANCELLED' },
-            startTimestamp: { gte: start, lte: end },
-            ...sessionBranchFilter,
-          },
-          select: {
-            id: true,
-            instructorId: true,
-            status: true,
-            startTimestamp: true,
-            endTimestamp: true,
-          },
-        }),
+        loadTeacherClasses(tenantId, start, end, sessionBranchFilter),
         prisma.teacherPayout.findMany({
           where: { tenantId },
           include: {
@@ -198,31 +152,14 @@ export class PayrollService {
         ? payouts.filter((p) => scopedMemberIds.has(p.instructorId))
         : payouts;
 
+    const timezone = await studioTimezone(tenantId);
     const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
 
     const teachers: InstructorCompensationRow[] = members.map((m) => {
       const prof = profileByUser.get(m.userId);
-      const payModel = prof?.payModel ?? InstructorPayModel.PER_SESSION;
-      const teacherSessions = sessions.filter((s) => s.instructorId === m.userId);
-      const completedSessions = teacherSessions.filter(
-        (s) => s.status === 'COMPLETED' || s.endTimestamp <= new Date()
-      );
-      const countableSessions =
-        completedSessions.length > 0 ? completedSessions : teacherSessions;
-
-      const totalMinutes = countableSessions.reduce(
-        (acc, s) =>
-          acc + Math.max(0, (s.endTimestamp.getTime() - s.startTimestamp.getTime()) / 60000),
-        0
-      );
-      const totalHours = Math.round((totalMinutes / 60) * 100) / 100;
-
-      const { baseAmount } = computeRateAndBase(
-        payModel,
-        prof,
-        countableSessions.length,
-        totalHours
-      );
+      const teacherClasses = classes.filter((c) => c.teacherId === m.userId);
+      const pay = teacherPay(teacherClasses, prof, start, end, timezone);
+      const { payModel, baseAmount } = pay;
 
       const teacherPayoutsInPeriod = scopedPayouts.filter(
         (p) =>
@@ -255,9 +192,14 @@ export class PayrollService {
             ? Number(prof.monthlySalary)
             : null,
         bankAccountHint: prof?.bankAccountHint ?? null,
-        periodSessionsCount: teacherSessions.length,
-        periodCompletedSessions: completedSessions.length,
-        periodTotalHours: totalHours,
+        periodSessionsCount: teacherClasses.length,
+        periodCompletedSessions: teacherClasses.filter((c) => c.ended).length,
+        periodTotalHours: pay.totalHours,
+        lateClasses: pay.late,
+        absentClasses: pay.absent,
+        leaveClasses: pay.leave,
+        unmarkedClasses: pay.unmarked,
+        attendanceCut: pay.attendanceCut,
         estimatedPayAmount: baseAmount,
         paidThisPeriodAmount: Math.round(paidThisPeriodAmount * 100) / 100,
         pendingPayoutAmount:
@@ -486,39 +428,16 @@ export class PayrollService {
     await this.assertInstructorBranchScope(tenantId, data.instructorId, branchScope, { start, end });
     const sessionBranchFilter = applyBranchFilter('branchId', undefined, branchScope);
 
-    const [profile, sessions] = await Promise.all([
+    const [profile, classes, timezone] = await Promise.all([
       prisma.instructorProfile.findUnique({
         where: { tenantId_userId: { tenantId, userId: data.instructorId } },
       }),
-      prisma.classSessionInstance.findMany({
-        where: {
-          tenantId,
-          instructorId: data.instructorId,
-          status: { not: 'CANCELLED' },
-          startTimestamp: { gte: start, lte: end },
-          ...sessionBranchFilter,
-        },
-        select: { status: true, startTimestamp: true, endTimestamp: true },
-      }),
+      loadTeacherClasses(tenantId, start, end, sessionBranchFilter, data.instructorId),
+      studioTimezone(tenantId),
     ]);
-
-    const completed = sessions.filter(
-      (s) => s.status === 'COMPLETED' || s.endTimestamp <= new Date()
-    );
-    const countable = completed.length > 0 ? completed : sessions;
-    const totalMinutes = countable.reduce(
-      (acc, s) =>
-        acc + Math.max(0, (s.endTimestamp.getTime() - s.startTimestamp.getTime()) / 60000),
-      0
-    );
-    const totalHours = Math.round((totalMinutes / 60) * 100) / 100;
-    const payModel = profile?.payModel ?? InstructorPayModel.PER_SESSION;
-    const { rate, baseAmount } = computeRateAndBase(
-      payModel,
-      profile,
-      countable.length,
-      totalHours
-    );
+    const pay = teacherPay(classes, profile, start, end, timezone);
+    const { payModel, rate, baseAmount } = pay;
+    const attendanceNote = pay.absent ? `Attendance: ${pay.absent} absent, ₹${pay.attendanceCut} not paid.` : '';
 
     const bonusAmount = Number(data.bonusAmount ?? 0);
     const deductionAmount = Number(data.deductionAmount ?? 0);
@@ -532,14 +451,14 @@ export class PayrollService {
         periodEnd: end,
         payModelSnapshot: payModel,
         rateSnapshot: rate,
-        sessionsCount: countable.length,
-        totalHours,
+        sessionsCount: pay.sessionsCount,
+        totalHours: pay.totalHours,
         baseAmount,
         bonusAmount,
         deductionAmount,
         netAmount,
         status: PayrollStatus.APPROVED,
-        notes: data.notes?.trim() || null,
+        notes: [attendanceNote, data.notes?.trim()].filter(Boolean).join(' ') || null,
         createdByUserId: callerUserId,
       },
       include: {
@@ -553,7 +472,7 @@ export class PayrollService {
       action: 'TEACHER_PAYOUT_CREATED',
       resourceType: 'TeacherPayout',
       resourceId: created.id,
-      details: { instructorId: data.instructorId, netAmount },
+      details: { instructorId: data.instructorId, netAmount, absentClasses: pay.absent, attendanceCut: pay.attendanceCut },
     });
 
     return this.mapPayout(created);

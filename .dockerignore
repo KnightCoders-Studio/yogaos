@@ -11,6 +11,8 @@
 !**/.env.example
 !**/.env.local.example
 **/uploads
+**/face-venv
+**/face-models
 **/*.dump
 **/*.log
 **/coverage

@@ -1041,7 +1041,7 @@ export default function InstructorHubPage() {
               </CardTitle>
               <CardDescription className="text-xs">
                 {payroll?.compensation
-                  ? `Pay Model: ${payroll.compensation.payModel.replace('_', ' ')} • Est. this month: ₹${payroll.compensation.estimatedPayAmount.toLocaleString('en-IN')} (Paid: ₹${payroll.compensation.paidThisPeriodAmount.toLocaleString('en-IN')})`
+                  ? `Pay Model: ${payroll.compensation.payModel.replace('_', ' ')} • Est. this month: ₹${payroll.compensation.estimatedPayAmount.toLocaleString('en-IN')} (Paid: ₹${payroll.compensation.paidThisPeriodAmount.toLocaleString('en-IN')})${payroll.compensation.absentClasses ? ` • ${payroll.compensation.absentClasses} absent, ₹${payroll.compensation.attendanceCut.toLocaleString('en-IN')} cut` : ''}`
                   : 'Your monthly teaching compensation & payout history.'}
               </CardDescription>
             </CardHeader>

@@ -27,6 +27,7 @@ import {
 } from '../../common/utils/branch-scope.util.js';
 import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import { SessionsService } from './sessions.service.js';
+import { ARRIVAL_LEAD_MINUTES, classForArrival, type CameraCoverage, type CameraMark } from './arrival-window.js';
 
 const ATTENDANCE_INCLUDE = {
   student: { select: { fullName: true, mobilePhone: true } },
@@ -359,6 +360,83 @@ export class SessionAttendanceService {
       details: { studentId, status: 'PRESENT', verifiedJoin: true },
     });
     return { recorded: result.recorded };
+  }
+
+  /**
+   * A studio camera recognised this student at a branch: marks them present in the class they came for,
+   * or late when more than half of it is over.
+   * A mark that is already there (for example from the teacher) is never changed.
+   */
+  async markByFace(tenantId: string, branchId: string, studentId: string, userId: string, now: Date, branchScope?: BranchScopeContext): Promise<CameraMark | null> {
+    assertBranchAllowed(branchId, branchScope);
+    const teacherId = branchScope?.instructorId;
+    const mark = await serializableTransaction(async (tx) => {
+      const [enrollments, sessions] = await Promise.all([
+        tx.batchEnrollment.findMany({ where: { tenantId, studentId, status: BatchEnrollmentStatus.ACTIVE } }),
+        tx.classSessionInstance.findMany({
+          where: {
+            tenantId, branchId, deliveryMode: { not: 'ONLINE' }, status: { not: 'CANCELLED' },
+            batch: { deletedAt: null, enrollments: { some: { studentId, status: BatchEnrollmentStatus.ACTIVE } } },
+            startTimestamp: { lte: new Date(now.getTime() + ARRIVAL_LEAD_MINUTES * 60_000) }, endTimestamp: { gt: now },
+            ...(teacherId ? { OR: [{ instructorId: teacherId }, { batch: { OR: [{ instructorId: teacherId }, { weeklySlots: { some: { instructorId: teacherId, isActive: true } } }] } }] } : {}),
+          },
+          include: { batch: { select: { name: true } } },
+        }),
+      ]);
+      const mine = sessions.flatMap((x) => {
+        const enrollment = enrollments.find((e) => e.batchId === x.batchId && this.enrollmentCoversDate(e, x.sessionDate));
+        return enrollment ? [{ ...x, enrollmentId: enrollment.id, start: x.startTimestamp.getTime(), end: x.endTimestamp.getTime() }] : [];
+      });
+      const found = classForArrival(mine, now.getTime(), ARRIVAL_LEAD_MINUTES * 60_000);
+      if (!found) return null;
+      const { item, tooLate } = found;
+      const existing = await tx.sessionAttendance.findUnique({ where: { sessionInstanceId_studentId: { sessionInstanceId: item.id, studentId } }, select: { status: true } });
+      const status = tooLate ? 'LATE' : 'PRESENT';
+      if (!existing) {
+        await tx.sessionAttendance.create({ data: { tenantId, sessionInstanceId: item.id, studentId, batchEnrollmentId: item.enrollmentId, status, source: 'FACE', recordedByUserId: userId, recordedAt: now, notes: 'Recognised by the studio camera' } });
+      }
+      return { sessionId: item.id, title: item.title || item.batch?.name || 'Class', startsAt: item.startTimestamp.toISOString(), outcome: existing ? 'ALREADY' : 'MARKED', status: existing?.status ?? status } as const;
+    });
+    if (mark?.outcome === 'MARKED') await this.audit.log({
+      tenantId, branchId, userId, action: 'SESSION_ATTENDANCE_MARKED', resourceType: 'ClassSessionInstance', resourceId: mark.sessionId,
+      details: { studentId, status: mark.status, camera: true },
+    });
+    return mark && { title: mark.title, startsAt: mark.startsAt, outcome: mark.outcome, status: mark.status };
+  }
+
+  /**
+   * Classes that ended in the last day: students with a registered face whom the camera did not see and nobody
+   * marked become absent. Classes the camera did not cover, and students without a face, stay with the teacher.
+   */
+  async markUnseen(now: Date, modelId: string, covered: CameraCoverage) {
+    const sessions = await prisma.classSessionInstance.findMany({
+      where: {
+        batchId: { not: null }, deliveryMode: { not: 'ONLINE' }, status: { not: 'CANCELLED' }, organization: { deletedAt: null },
+        endTimestamp: { lte: now, gt: new Date(now.getTime() - 86_400_000) },
+        batch: { deletedAt: null, enrollments: { some: { status: BatchEnrollmentStatus.ACTIVE, student: { face: { modelId } } } } },
+      },
+      include: { batch: { select: { instructorId: true } }, sessionAttendances: { select: { studentId: true } } },
+    });
+    let marked = 0;
+    for (const x of sessions) {
+      if (!covered(x.branchId, x.startTimestamp, x.endTimestamp, [x.instructorId, x.batch?.instructorId])) continue;
+      const known = { lte: x.startTimestamp };
+      const enrollments = await prisma.batchEnrollment.findMany({
+        where: {
+          tenantId: x.tenantId, batchId: x.batchId!, status: BatchEnrollmentStatus.ACTIVE, createdAt: known,
+          studentId: { notIn: x.sessionAttendances.map((a) => a.studentId) },
+          student: { deletedAt: null, status: { notIn: ['INACTIVE', 'SUSPENDED', 'LEAD'] }, face: { modelId, createdAt: known } },
+        },
+      });
+      const data = enrollments.filter((e) => this.enrollmentCoversDate(e, x.sessionDate)).map((e) => ({
+        tenantId: x.tenantId, sessionInstanceId: x.id, studentId: e.studentId, batchEnrollmentId: e.id, status: 'ABSENT' as const, source: 'FACE' as const, recordedAt: now, notes: 'Not seen by the studio camera',
+      }));
+      if (!data.length) continue;
+      const { count } = await prisma.sessionAttendance.createMany({ data, skipDuplicates: true });
+      marked += count;
+      if (count) await this.audit.log({ tenantId: x.tenantId, branchId: x.branchId, action: 'SESSION_ATTENDANCE_MARKED', resourceType: 'ClassSessionInstance', resourceId: x.id, details: { status: 'ABSENT', count, camera: true } });
+    }
+    return marked;
   }
 
   async markAttendance(

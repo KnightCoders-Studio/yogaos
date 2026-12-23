@@ -102,12 +102,3 @@ export function evaluateEligibleRewards(params: {
 
   return awards;
 }
-
-export function isLiveKitEgressConfigured(): boolean {
-  return Boolean(
-    process.env.LIVEKIT_EGRESS_ENABLED === 'true' &&
-      process.env.LIVEKIT_URL &&
-      process.env.LIVEKIT_API_KEY &&
-      process.env.LIVEKIT_API_SECRET
-  );
-}

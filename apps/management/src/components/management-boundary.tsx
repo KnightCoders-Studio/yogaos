@@ -16,6 +16,7 @@ const publicRoutes = [
 const teachingRoutes = [
   '/instructor',
   '/teaching',
+  '/face-attendance',
   '/classes/schedule',
   '/classes',
   '/classes/sessions',

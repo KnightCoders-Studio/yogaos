@@ -137,7 +137,6 @@ export default function ReportsAndOperationsPage() {
           <Link href="/settings"><Button variant="outline" size="sm">Studio Setup</Button></Link>
           <Link href="/finance"><Button variant="outline" size="sm">Finance</Button></Link>
           <Link href="/website"><Button variant="outline" size="sm">Website</Button></Link>
-          <Link href="/engagement"><Button variant="outline" size="sm">Engagement</Button></Link>
           <Button variant="outline" size="sm" onClick={() => void handleExportCsv()}>
             <Download className="h-3.5 w-3.5 mr-1" /> Export CSV
           </Button>
@@ -257,9 +256,7 @@ export default function ReportsAndOperationsPage() {
           <CardContent className="space-y-1.5 text-xs">
             <div className="flex justify-between"><span>Self-Practice Entries</span><strong>{data.engagement.selfPracticeEntries}</strong></div>
             <div className="flex justify-between"><span>Self-Practice Minutes</span><strong>{data.engagement.selfPracticeMinutes} min</strong></div>
-            <div className="flex justify-between"><span>Recordings (Ready / Failed)</span><strong>{data.engagement.readyRecordings} / {data.engagement.failedRecordings}</strong></div>
             <div className="flex justify-between"><span>Badges Awarded</span><strong>{data.engagement.badgesAwarded}</strong></div>
-            <div className="flex justify-between"><span>Open GPS Exceptions</span><strong>{data.engagement.gpsExceptionsOpen}</strong></div>
           </CardContent>
         </Card>
 
@@ -268,7 +265,6 @@ export default function ReportsAndOperationsPage() {
           <CardContent className="space-y-1.5 text-xs">
             <div className="flex justify-between"><span>Razorpay</span><Badge variant={data.externalProviders.razorpayConfigured ? 'success' : 'outline'}>{data.externalProviders.razorpayConfigured ? 'Configured' : 'Sandbox'}</Badge></div>
             <div className="flex justify-between"><span>Stripe</span><Badge variant={data.externalProviders.stripeConfigured ? 'success' : 'outline'}>{data.externalProviders.stripeConfigured ? 'Configured' : 'Not Set'}</Badge></div>
-            <div className="flex justify-between"><span>LiveKit Egress</span><Badge variant={data.externalProviders.livekitEgressConfigured ? 'success' : 'outline'}>{data.externalProviders.livekitEgressConfigured ? 'Configured' : 'Not Set'}</Badge></div>
             <div className="flex justify-between"><span>Email / SMS / WA</span><Badge variant="outline">{[data.externalProviders.emailConfigured && 'Email', data.externalProviders.smsConfigured && 'SMS', data.externalProviders.whatsappConfigured && 'WA'].filter(Boolean).join(', ') || 'None'}</Badge></div>
           </CardContent>
         </Card>

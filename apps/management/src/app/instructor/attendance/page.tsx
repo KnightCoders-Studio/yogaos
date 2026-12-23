@@ -4,8 +4,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import type { SessionAttendanceRosterResponse } from '@yogaos/contracts';
-import { Check, ChevronDown, ChevronUp, ClipboardCheck, ExternalLink, RefreshCw, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, ClipboardCheck, ExternalLink, RefreshCw, ScanFace, X } from 'lucide-react';
 import { useAuth } from '../../../context/auth-context';
+import { YttcAttendance } from '../../../components/yttc-attendance';
 
 type ClassRow = Awaited<ReturnType<ReturnType<typeof getApiClient>['getMyAttendanceClasses']>>[number];
 type Mark = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
@@ -70,10 +71,17 @@ export default function TeacherAttendancePage() {
           </h1>
           <p className="text-sm text-stone-500">Tick who came to each class. Students see ✓ Attended or ✗ Missed on their calendar.</p>
         </div>
-        <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-2 text-sm dark:border-stone-700">
-          <RefreshCw className="h-4 w-4" /> Refresh
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/face-attendance" className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
+            <ScanFace className="h-4 w-4" /> Face attendance
+          </Link>
+          <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-2 text-sm dark:border-stone-700">
+            <RefreshCw className="h-4 w-4" /> Refresh
+          </button>
+        </div>
       </div>
+
+      {token && activeTenantId && <YttcAttendance token={token} tenantId={activeTenantId} />}
 
       {rows && rows.length > 0 && (
         <div className={`rounded-xl px-4 py-3 text-sm font-medium ${pending ? 'bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200' : 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'}`}>

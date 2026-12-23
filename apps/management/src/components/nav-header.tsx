@@ -27,6 +27,7 @@ import {
   MessageSquare,
   Bell,
   ShoppingBag,
+  ScanFace,
 } from 'lucide-react';
 const operations = [
   ['Dashboard', '/dashboard', LayoutDashboard],
@@ -39,6 +40,7 @@ const operations = [
   ['Admissions & recruitment', '/admissions', GraduationCap],
   ['Classes & batches', '/classes', BookOpen],
   ['Attendance', '/instructor/attendance', ClipboardCheck],
+  ['Face attendance', '/face-attendance', ScanFace],
   ['Join requests & payments', '/website/registrations', ClipboardCheck],
   ['Inventory & Shop', '/inventory', ShoppingBag],
   ['Institute Management', '/institute', Building2],
@@ -47,27 +49,28 @@ const operations = [
   ['Billing overview', '/billing', Wallet],
   ['Unified Finance', '/finance', Wallet],
   ['Payroll', '/payroll', Wallet],
+  ['Teacher attendance', '/payroll/attendance', UserCheck],
   ['Asana Library', '/asana-library', BookOpen],
   ['Sequences', '/sequences-v2', Layers],
   ['Media Library', '/media-library', Film],
   ['Website Builder', '/website', Building2],
-  ['Engagement', '/engagement', ClipboardCheck],
   ['Reports & Ops', '/reports', LayoutDashboard],
   ['Studio Settings', '/settings', Settings],
 ] as const;
 const teaching = [
   ['Dashboard', '/instructor', LayoutDashboard],
   ['Attendance', '/instructor/attendance', ClipboardCheck],
+  ['Face attendance', '/face-attendance', ScanFace],
   ['Schedule', '/instructor#schedule', Calendar],
   ['My Batches', '/instructor#batches', GraduationCap],
   ['Resources', '/instructor/resources', BookOpen],
   ['Earnings', '/instructor#earnings', Wallet],
 ] as const;
 const operationSections = [
-  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes', '/instructor/attendance', '/website/registrations'] },
+  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes', '/instructor/attendance', '/face-attendance', '/website/registrations'] },
   { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/teachers', '/leads'] },
-  { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/finance', '/billing/invoices', '/billing', '/payroll'] },
-  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/inventory', '/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/engagement', '/reports', '/settings'] },
+  { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/finance', '/billing/invoices', '/billing', '/payroll', '/payroll/attendance'] },
+  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/inventory', '/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/reports', '/settings'] },
 ] as const;
 const teachingSections = [
   { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/chats', '/reminders', '/instructor/sequences', '/teaching', '/classes/schedule'] },

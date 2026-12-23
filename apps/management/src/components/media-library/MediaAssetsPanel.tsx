@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
 import { Button, Badge } from '@yogaos/ui';
 import {MediaItemFolderMenu} from './MediaItemFolderMenu';
-import type { MediaSourceKind, MediaType } from '@yogaos/contracts';
+import type { MediaPurpose, MediaSourceKind, MediaType } from '@yogaos/contracts';
 
 const MEDIA_TYPES: { label: string; value: MediaType | '' }[] = [
   { label: 'All Media Types', value: '' },
@@ -22,6 +22,10 @@ const SOURCE_KINDS: { label: string; value: MediaSourceKind | '' }[] = [
   { label: 'TTS Voiceovers', value: 'TTS_GENERATED' },
   { label: 'External URLs', value: 'EXTERNAL_URL' },
 ];
+
+const PURPOSES: Record<MediaPurpose, string> = { TEACHING: 'Teaching (syllabus and sequences)', PRODUCT: 'Products', WEBSITE: 'Website' };
+/** A list without folders that holds one type of file. */
+export type MediaCollection = { purpose: MediaPurpose; mediaType: MediaType };
 
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -47,6 +51,7 @@ export function MediaAssetsPanel({
   refreshSignal = 0,
   folderId = null,
   libraryCategory,
+  collection,
   recentIds,
   onOpened,
 }: {
@@ -56,6 +61,7 @@ export function MediaAssetsPanel({
   refreshSignal?: number;
   folderId?: string | null;
   libraryCategory?: 'VISUALS'|'VOICEOVERS'|'SUPPORTING_AUDIO';
+  collection?: MediaCollection;
   recentIds?:string[];
   onOpened?:(id:string)=>void;
 }) {
@@ -87,7 +93,7 @@ export function MediaAssetsPanel({
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [mediaType, setMediaType] = useState<MediaType>(libraryCategory==='VOICEOVERS'||libraryCategory==='SUPPORTING_AUDIO'?'AUDIO':'IMAGE');
+  const [mediaType, setMediaType] = useState<MediaType>(collection?.mediaType??(libraryCategory==='VOICEOVERS'||libraryCategory==='SUPPORTING_AUDIO'?'AUDIO':'IMAGE'));
   const [fileName, setFileName] = useState('');
   const [fileSize, setFileSize] = useState<number>(1024 * 500);
   const [mimeType, setMimeType] = useState('image/jpeg');
@@ -97,6 +103,7 @@ export function MediaAssetsPanel({
   // Edit Form
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editPurpose, setEditPurpose] = useState<MediaPurpose>('TEACHING');
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Replace Form
@@ -118,10 +125,12 @@ export function MediaAssetsPanel({
       }
       const res = await client.getMediaAssets({
         folderId: folderId || undefined,
-        unfiledOnly: !folderId,
+        unfiledOnly: !folderId && !collection,
+        // An opened folder shows everything the studio put in it.
+        purpose: collection?.purpose ?? (folderId ? undefined : 'TEACHING'),
         libraryCategory,
         search: search || undefined,
-        mediaType: selectedMediaType || undefined,
+        mediaType: collection?.mediaType ?? (selectedMediaType || undefined),
         sourceKind: selectedSourceKind || undefined,
         page,
         limit: 24,
@@ -134,7 +143,7 @@ export function MediaAssetsPanel({
     } finally {
       setLoading(false);
     }
-  }, [token, tenantId, search, selectedMediaType, selectedSourceKind, page, folderId, libraryCategory, recentIds]);
+  }, [token, tenantId, search, selectedMediaType, selectedSourceKind, page, folderId, libraryCategory, collection, recentIds]);
 
   useEffect(() => {
     if(lastRefresh.current!==refreshSignal){lastRefresh.current=refreshSignal;if(page!==1){setPage(1);return}}
@@ -161,10 +170,10 @@ export function MediaAssetsPanel({
     if (!title) {
       setTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
+    if (collection) return;
     if (file.type.startsWith('image/')) setMediaType('IMAGE');
     else if (file.type.startsWith('video/')) setMediaType('VIDEO');
     else if (file.type.startsWith('audio/')) setMediaType('AUDIO');
-    else if (file.type === 'application/pdf') setMediaType('DOCUMENT');
   };
 
   const acceptClipboardBlob = (blob: Blob, rawName?: string) => {
@@ -268,6 +277,7 @@ export function MediaAssetsPanel({
         sha256Hash: finalSha256,
         durationSeconds: finalDurationSeconds,
         sourceKind: uploadSource === 'file' ? 'UPLOAD' : 'EXTERNAL_URL',
+        purpose: collection?.purpose ?? 'TEACHING',
         metadata: finalDurationMs ? { durationMs: finalDurationMs } : undefined,
       });
 
@@ -293,6 +303,7 @@ export function MediaAssetsPanel({
     setEditingMedia(item);
     setEditTitle(item.title || '');
     setEditDescription(item.description || '');
+    setEditPurpose(item.purpose ?? 'TEACHING');
     setError(null);
   };
 
@@ -309,6 +320,7 @@ export function MediaAssetsPanel({
       await client.updateMediaAsset(editingMedia.id, {
         title: editTitle.trim(),
         description: editDescription.trim(),
+        purpose: editPurpose,
       });
       setActionSuccess(`Updated "${editTitle.trim()}".`);
       setEditingMedia(null);
@@ -317,6 +329,23 @@ export function MediaAssetsPanel({
       setError(err?.message || 'Failed to update media asset');
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const openDocument = async (item: any) => {
+    // Open the tab now: browsers block pop-ups opened after a wait.
+    const tab = window.open('', '_blank');
+    try {
+      const client = getApiClient();
+      client.setAuthToken(token);
+      if (tenantId) client.setTenantId(tenantId);
+      const link = URL.createObjectURL(await client.getMediaDocument(item.id));
+      if (tab) tab.location.href = link; else window.location.href = link;
+      setTimeout(() => URL.revokeObjectURL(link), 60_000);
+    } catch (err: any) {
+      tab?.close();
+      setPreviewMedia(null);
+      setError(err?.message || 'This file could not be opened.');
     }
   };
 
@@ -397,7 +426,7 @@ export function MediaAssetsPanel({
             className="min-w-[220px] flex-1 rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 shadow-sm focus:border-emerald-500 focus:outline-none"
           />
 
-          <select
+          {!collection && <><select
             value={selectedMediaType}
             onChange={(e) => {
               setPage(1);
@@ -425,7 +454,7 @@ export function MediaAssetsPanel({
                 {s.label}
               </option>
             ))}
-          </select>
+          </select></>}
         </div>
 
         {canManage && (
@@ -453,7 +482,7 @@ export function MediaAssetsPanel({
         <div className="rounded-lg border border-dashed border-stone-300 py-16 text-center">
           <h3 className="text-base font-semibold text-stone-800">{recentIds!==undefined?'No recently opened assets':'No media assets found'}</h3>
           <p className="mt-1 text-sm text-stone-500">
-            {recentIds!==undefined?'Open an asset from a folder to see it here.':'Upload images, videos, or audio files, or generate spoken voiceovers in Voiceover Studio.'}
+            {recentIds!==undefined?'Open an asset from a folder to see it here.':collection?`Upload a ${collection.mediaType==='DOCUMENT'?'PDF':'photo'} to see it here.`:'Upload images, videos, or audio files, or generate spoken voiceovers in Voiceover Studio.'}
           </p>
         </div>
       ) : (
@@ -598,9 +627,9 @@ export function MediaAssetsPanel({
               ) : previewMedia.mediaType === 'IMAGE' ? (
                 <img src={previewMedia.url} alt={previewMedia.title} className="max-h-96 w-auto object-contain rounded" />
               ) : (
-                <a href={previewMedia.url} target="_blank" rel="noreferrer" className="p-8 text-sm text-emerald-400 underline">
-                  Open Document ↗
-                </a>
+                <button type="button" onClick={() => void openDocument(previewMedia)} className="p-8 text-sm text-emerald-400 underline">
+                  Open PDF
+                </button>
               )}
             </div>
 
@@ -637,7 +666,7 @@ export function MediaAssetsPanel({
             </div>
 
             <form onSubmit={handleUpload} className="mt-4 space-y-4">
-              <div className="grid grid-cols-2 gap-2 rounded-lg bg-stone-100 p-1">
+              {collection?.mediaType !== 'DOCUMENT' && <div className="grid grid-cols-2 gap-2 rounded-lg bg-stone-100 p-1">
                 <button
                   type="button"
                   onClick={() => setUploadSource('file')}
@@ -652,7 +681,7 @@ export function MediaAssetsPanel({
                 >
                   External URL
                 </button>
-              </div>
+              </div>}
 
               <div>
                 <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">Asset Title *</label>
@@ -670,12 +699,14 @@ export function MediaAssetsPanel({
                 <label className="block text-xs font-semibold uppercase text-stone-600 mb-1">Media Type *</label>
                 <select
                   value={mediaType}
+                  disabled={!!collection}
                   onChange={(e) => setMediaType(e.target.value as MediaType)}
                   className="w-full rounded border border-stone-300 p-2 text-sm focus:border-emerald-500 focus:outline-none"
                 >
                   <option value="IMAGE">Image (Max 10 MB)</option>
                   <option value="VIDEO">Video (Max 150 MB)</option>
                   <option value="AUDIO">Audio (Max 50 MB)</option>
+                  {collection?.mediaType === 'DOCUMENT' && <option value="DOCUMENT">PDF (Max 20 MB)</option>}
                 </select>
               </div>
 
@@ -691,13 +722,15 @@ export function MediaAssetsPanel({
                           ? 'image/jpeg,image/png,image/webp,image/gif'
                           : mediaType === 'VIDEO'
                             ? 'video/mp4,video/webm,video/quicktime'
-                            : 'audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/webm'
+                            : mediaType === 'DOCUMENT'
+                              ? 'application/pdf'
+                              : 'audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/webm'
                       }
                       onChange={(e) => handleFilePick(e.target.files?.[0] || null)}
                       className="w-full rounded border border-stone-300 p-2 text-sm"
                     />
                   </div>
-                  <div
+                  {mediaType !== 'DOCUMENT' && <div
                     tabIndex={0}
                     onPaste={handlePasteFromEvent}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/50 p-3 text-xs text-stone-700 focus:border-emerald-600 focus:outline-none"
@@ -710,7 +743,7 @@ export function MediaAssetsPanel({
                     >
                       Paste from Clipboard
                     </button>
-                  </div>
+                  </div>}
                   {pasteError && <p role="alert" className="text-xs text-rose-600">{pasteError}</p>}
                   {selectedFile && (
                     <div className="flex items-center gap-3 rounded-lg border border-stone-200 bg-stone-50 p-2.5 text-xs">
@@ -825,6 +858,11 @@ export function MediaAssetsPanel({
                   className="w-full rounded border border-stone-300 p-2 text-sm"
                 />
               </div>
+              {editingMedia.mediaType === 'IMAGE' && <label className="block text-xs font-semibold uppercase text-stone-600">Used for
+                <select value={editPurpose} onChange={(e) => setEditPurpose(e.target.value as MediaPurpose)} className="mt-1 w-full rounded border border-stone-300 bg-white p-2 text-sm font-normal normal-case text-stone-900">
+                  {(Object.keys(PURPOSES) as MediaPurpose[]).map((p) => <option key={p} value={p}>{PURPOSES[p]}</option>)}
+                </select>
+              </label>}
               <div className="flex justify-end gap-3 pt-3 border-t">
                 <Button type="button" variant="outline" onClick={() => setEditingMedia(null)}>Cancel</Button>
                 <Button type="submit" disabled={savingEdit}>{savingEdit ? 'Saving...' : 'Save Changes'}</Button>
@@ -854,7 +892,9 @@ export function MediaAssetsPanel({
                     ? 'image/*'
                     : replacingMedia.mediaType === 'VIDEO'
                       ? 'video/*'
-                      : 'audio/*'
+                      : replacingMedia.mediaType === 'DOCUMENT'
+                        ? 'application/pdf'
+                        : 'audio/*'
                 }
                 onChange={(e) => setReplaceFile(e.target.files?.[0] || null)}
                 className="w-full rounded border border-stone-300 p-2 text-sm"

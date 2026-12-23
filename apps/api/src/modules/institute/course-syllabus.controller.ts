@@ -12,12 +12,14 @@ const ok = (data: unknown) => ({ success: true, data, timestamp: new Date().toIS
 @UseGuards(AuthGuard)
 export class CourseSyllabusController {
   constructor(private readonly service: CourseSyllabusService) {}
+  @Get('attendance') async attendanceCourses(@CurrentUser() u: AuthenticatedUser) { return ok(await this.service.attendanceCourses(u)); }
+  @Get('attendance/:courseId') async attendanceSheet(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string) { return ok(await this.service.attendanceSheet(u, courseId)); }
+  @Post('attendance/:courseId') async takeAttendance(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string, @Body() body: unknown) { return ok(await this.service.takeAttendance(u, courseId, body)); }
   @Get(':courseId') async workspace(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string) { return ok(await this.service.workspace(u, courseId)); }
   @Post(':courseId/lessons') async add(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string, @Body() body: unknown) { return ok(await this.service.addLesson(u, courseId, body)); }
   @Post(':courseId/template') async template(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string) { return ok(await this.service.applyTemplate(u, courseId)); }
   @Patch('lessons/:id') async update(@CurrentUser() u: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) { return ok(await this.service.updateLesson(u, id, body)); }
   @Delete('lessons/:id') async remove(@CurrentUser() u: AuthenticatedUser, @Param('id') id: string) { return ok(await this.service.removeLesson(u, id)); }
-  @Post('enrollments/:id/verify') async verify(@CurrentUser() u: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) { return ok(await this.service.verify(u, id, body)); }
 }
 
 @Controller('public/institute/student/plan')
@@ -26,7 +28,6 @@ export class CourseSyllabusController {
 export class TraineePlanController {
   constructor(private readonly service: CourseSyllabusService) {}
   @Get() async plans(@Headers('authorization') auth?: string) { return ok(await this.service.traineePlans(auth)); }
-  @Post('lessons/:id/done') async done(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Body() body: unknown) { return ok(await this.service.setDone(auth, id, body)); }
   @Get('lessons/:id/file') async file(@Headers('authorization') auth: string | undefined, @Param('id') id: string, @Res() res: FastifyReply) {
     const { file, size } = await this.service.lessonFile(auth, id);
     res.header('Content-Type', 'application/pdf').header('Content-Length', String(size)).header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff');

@@ -3,22 +3,29 @@ import path from 'node:path';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { prisma, type Prisma } from '@yogaos/database';
+import { studioInstant } from '@yogaos/contracts';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { assertAllBranchesAccess, extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
+import { ARRIVAL_LEAD_MINUTES, classForArrival, type CameraCoverage, type CameraMark } from '../classes/arrival-window.js';
 import { yttcProgress } from './yttc-progress.js';
 import { YTTC_200_TEMPLATE } from './yttc-syllabus-template.js';
 
 const bad = (m: string): never => { throw new BadRequestException(m); };
+type LessonMark = 'PRESENT' | 'ABSENT' | 'CLEAR';
 const KINDS = ['THEORY', 'PRACTICAL', 'TEACHING'];
 const LESSON_ORDER: Prisma.CourseLessonOrderByWithRelationInput[] = [{ dayNumber: 'asc' }, { startTime: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }];
 const dayKey = (d: Date, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const shift = (key: string, days: number) => { const d = new Date(`${key}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
+const minuteOfDay = (d: Date, timeZone: string) => {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).split(':').map(Number);
+  return h! * 60 + m!;
+};
 const isSunday = (key: string) => new Date(`${key}T00:00:00Z`).getUTCDay() === 0;
 
-/** Days in a row with a completed lesson. A Sunday without lessons (weekly rest) does not break the streak. */
+/** Days in a row with an attended class. A Sunday without lessons (weekly rest) does not break the streak. */
 export function studyStreak(days: string[], today: string): { current: number; best: number } {
   const set = new Set(days);
   const runFrom = (start: string) => {
@@ -31,9 +38,9 @@ export function studyStreak(days: string[], today: string): { current: number; b
 }
 
 /**
- * YTTC course syllabus. Staff plan theory, practical and teaching sessions by course day; an enrolled trainee works
- * through them day by day and marks them done; the studio verifies them. Only verified minutes are training hours,
- * and the certificate unlocks when every requirement in yttcProgress is met.
+ * YTTC course syllabus. Staff plan theory, practical and teaching classes by course day; a teacher takes the
+ * attendance of every class. The minutes of attended classes are the training hours, a missed class adds nothing,
+ * and the certificate unlocks when every requirement in yttcProgress is met. Trainees cannot record anything.
  */
 @Injectable()
 export class CourseSyllabusService {
@@ -55,10 +62,9 @@ export class CourseSyllabusService {
   async workspace(u: AuthenticatedUser, courseId: string) {
     const tenantId = this.staff(u);
     const course = await this.course(tenantId, courseId);
-    const [lessons, sequences, media, enrollments, progress] = await Promise.all([
+    const [lessons, sequences, enrollments, progress] = await Promise.all([
       prisma.courseLesson.findMany({ where: { tenantId, courseId }, orderBy: LESSON_ORDER, include: { sequence: { select: { title: true } }, mediaAsset: { select: { title: true, mediaType: true } } } }),
       prisma.sequence.findMany({ where: { tenantId, status: 'PUBLISHED', deletedAt: null }, select: { id: true, title: true, folder: { select: { name: true } } }, orderBy: { title: 'asc' } }),
-      prisma.mediaAsset.findMany({ where: { tenantId, deletedAt: null, isArchived: false, mediaStatus: 'READY' }, select: { id: true, title: true, mediaType: true }, orderBy: { title: 'asc' }, take: 1000 }),
       prisma.instituteEnrollment.findMany({ where: { tenantId, courseId, status: { in: ['ACTIVE', 'COMPLETED'] } }, include: { rel_studentId: { select: { fullName: true } }, lessonProgress: true, InstituteCertificate_enrollmentId_back: { select: { number: true } } }, orderBy: { createdAt: 'desc' } }),
       yttcProgress(tenantId, undefined, courseId),
     ]);
@@ -66,13 +72,13 @@ export class CourseSyllabusService {
       course: { id: course.id, name: course.name, hours: course.hours, durationDays: course.durationDays, status: course.status },
       lessons: lessons.map(({ sequence, mediaAsset, ...l }) => ({ id: l.id, dayNumber: l.dayNumber, startTime: l.startTime, kind: l.kind, title: l.title, notes: l.notes, minutes: l.minutes, linkUrl: l.linkUrl, sequenceId: l.sequenceId, sequenceTitle: sequence?.title ?? null, mediaAssetId: l.mediaAssetId, mediaTitle: mediaAsset?.title ?? null })),
       sequences: sequences.map((s) => ({ id: s.id, title: s.folder ? `${s.folder.name} / ${s.title}` : s.title })),
-      media,
       trainees: enrollments.map((e) => {
         const p = progress.find((x) => x.enrollmentId === e.id);
         return {
           enrollmentId: e.id, studentName: e.rel_studentId.fullName, status: e.status,
           verifiedMinutes: e.trainingMinutes, checks: p?.checks ?? [], certificateNumber: e.InstituteCertificate_enrollmentId_back?.number ?? null,
-          records: e.lessonProgress.map((r) => ({ lessonId: r.lessonId, done: !!r.doneAt, doneAt: r.doneAt?.toISOString() ?? null, verified: !!r.verifiedAt })),
+          attendancePercent: e.attendancePercent,
+          records: e.lessonProgress.flatMap((r) => (r.attendance ? [{ lessonId: r.lessonId, attendance: r.attendance, attendedOn: r.attendedOn }] : [])),
         };
       }),
     };
@@ -125,7 +131,7 @@ export class CourseSyllabusService {
     const tenantId = this.staff(u);
     await serializableTransaction(async (tx) => {
       if (!(await tx.courseLesson.count({ where: { id, tenantId } }))) throw new NotFoundException('Lesson not found');
-      if (await tx.courseLessonProgress.count({ where: { tenantId, lessonId: id, OR: [{ doneAt: { not: null } }, { verifiedAt: { not: null } }] } })) bad('A trainee has already completed this lesson, so it cannot be deleted. You can edit it.');
+      if (await tx.courseLessonProgress.count({ where: { tenantId, lessonId: id, attendance: { not: null } } })) bad('Attendance was already taken for this lesson, so it cannot be deleted. You can edit it.');
       await tx.courseLesson.delete({ where: { id, tenantId } });
     });
     await this.audit(u, tenantId, 'YTTC_LESSON_DELETE', id);
@@ -144,37 +150,211 @@ export class CourseSyllabusService {
     return { added: YTTC_200_TEMPLATE.length };
   }
 
-  /** Verify lessons for a trainee (they count as training hours), or send them back as not done. */
-  async verify(u: AuthenticatedUser, enrollmentId: string, raw: unknown) {
-    const tenantId = this.staff(u);
-    const b = (raw ?? {}) as { lessonIds?: unknown; verified?: unknown };
-    const ids = Array.isArray(b.lessonIds) ? [...new Set(b.lessonIds.map(String))] : [];
-    if (!ids.length || ids.length > 1000) bad('Choose the lessons');
-    if (typeof b.verified !== 'boolean') bad('Choose verify or not done');
-    const result = await serializableTransaction(async (tx) => {
-      const e = await tx.instituteEnrollment.findFirst({ where: { id: enrollmentId, tenantId, status: 'ACTIVE' }, include: { InstituteCertificate_enrollmentId_back: { select: { id: true } } } });
-      if (!e) throw new NotFoundException('Active enrollment not found');
-      if (e.InstituteCertificate_enrollmentId_back) bad('The certificate is already issued');
-      const lessons = await tx.courseLesson.findMany({ where: { tenantId, courseId: e.courseId } });
-      const chosen = lessons.filter((l) => ids.includes(l.id));
-      if (chosen.length !== ids.length) bad('A lesson is not part of this course');
-      const now = new Date();
-      for (const l of chosen) {
-        const key = { lessonId_enrollmentId: { lessonId: l.id, enrollmentId } };
-        const old = await tx.courseLessonProgress.findUnique({ where: key });
-        if (b.verified && old?.verifiedAt) continue;
-        const data = b.verified
-          ? { doneAt: old?.doneAt ?? now, verifiedAt: now, verifiedByUserId: u.id, verifiedMinutes: l.minutes }
-          : { doneAt: null, verifiedAt: null, verifiedByUserId: null, verifiedMinutes: 0 };
-        await tx.courseLessonProgress.upsert({ where: key, create: { ...data, tenantId, lessonId: l.id, enrollmentId }, update: data });
+  // ---------------------------------------------------------------- attendance
+  /** Academic staff may take every YTTC class; a teacher only the courses and batches assigned to them. */
+  private async attendanceScope(u: AuthenticatedUser): Promise<{ tenantId: string; enrollments: Prisma.InstituteEnrollmentWhereInput }> {
+    const tenantId = u.activeTenantId, scope = tenantId ? extractUserBranchScope(u) : null;
+    if (tenantId && scope?.allBranches && u.effectivePermissions?.includes('institute:academics_manage')) return { tenantId, enrollments: { tenantId, status: 'ACTIVE', rel_courseId: { kind: 'YTTC' } } };
+    const profile = tenantId && u.effectivePermissions?.includes('institute:teach_assigned') ? await prisma.instructorProfile.findFirst({ where: { tenantId, userId: u.id, isActive: true }, select: { id: true } }) : null;
+    if (!tenantId || !scope || !profile) throw new ForbiddenException('Only the studio or an assigned teacher can take attendance');
+    return { tenantId, enrollments: {
+      tenantId, status: 'ACTIVE', rel_courseId: { kind: 'YTTC' },
+      OR: [{ rel_courseId: { instructorId: profile.id } }, { rel_batchId: { instructorId: u.id } }],
+      rel_studentId: { deletedAt: null, ...(scope.allBranches ? {} : { homeBranchId: { in: scope.allowedBranchIds } }) },
+    } };
+  }
+
+  /** Courses with a syllabus and active trainees this person may take attendance for. */
+  async attendanceCourses(u: AuthenticatedUser) {
+    // Everyone with the attendance page asks; those without a course get an empty list.
+    const scope = await this.attendanceScope(u).catch((e) => { if (e instanceof ForbiddenException) return null; throw e; });
+    if (!scope) return [];
+    const { tenantId, enrollments } = scope;
+    return prisma.instituteCourse.findMany({ where: { tenantId, kind: 'YTTC', lessons: { some: {} }, InstituteEnrollment_courseId_back: { some: enrollments } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+  }
+
+  async attendanceSheet(u: AuthenticatedUser, courseId: string) {
+    const { tenantId, enrollments } = await this.attendanceScope(u);
+    const [org, lessons, trainees] = await Promise.all([
+      prisma.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { timezone: true } }),
+      prisma.courseLesson.findMany({ where: { tenantId, courseId }, orderBy: LESSON_ORDER, select: { id: true, dayNumber: true, startTime: true, kind: true, title: true, minutes: true } }),
+      prisma.instituteEnrollment.findMany({ where: { AND: [enrollments, { courseId }] }, include: { rel_studentId: { select: { fullName: true } }, rel_batchId: { select: { name: true } }, lessonProgress: { where: { attendance: { not: null } } }, InstituteCertificate_enrollmentId_back: { select: { id: true } } } }),
+    ]);
+    if (!trainees.length) throw new NotFoundException('No active trainees of yours in this course');
+    return {
+      today: dayKey(new Date(), org.timezone), lessons,
+      trainees: trainees.filter((e) => !e.InstituteCertificate_enrollmentId_back).map((e) => ({
+        enrollmentId: e.id, name: e.rel_studentId.fullName, batchId: e.batchId, batchName: e.rel_batchId?.name ?? null, attendedMinutes: e.trainingMinutes,
+        marks: Object.fromEntries(e.lessonProgress.map((r) => [r.lessonId, { status: r.attendance, on: r.attendedOn }])),
+      })).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }
+
+  /** Saves who was in one class. PRESENT adds the class minutes to the training hours, ABSENT and CLEAR add nothing. */
+  async takeAttendance(u: AuthenticatedUser, courseId: string, raw: unknown) {
+    const { tenantId, enrollments } = await this.attendanceScope(u);
+    const b = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as { lessonId?: unknown; date?: unknown; marks?: unknown };
+    const marks = new Map((Array.isArray(b.marks) ? b.marks : []).map((m) => [String(m?.enrollmentId ?? ''), String(m?.status ?? '')]));
+    if (!marks.size || marks.size > 500) bad('Choose the trainees');
+    if ([...marks.values()].some((s) => !['PRESENT', 'ABSENT', 'CLEAR'].includes(s))) bad('Choose present or absent');
+    const { timezone } = await prisma.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { timezone: true } });
+    const date = typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date) && !Number.isNaN(Date.parse(b.date)) && shift(b.date, 0) === b.date ? b.date : bad('Choose the date of the class');
+    if (date > dayKey(new Date(), timezone)) bad('Attendance cannot be taken for a future date');
+    await serializableTransaction(async (tx) => {
+      const lesson = await tx.courseLesson.findFirst({ where: { id: String(b.lessonId ?? ''), tenantId, courseId } });
+      if (!lesson) throw new NotFoundException('Class not found in this course');
+      const rows = await tx.instituteEnrollment.findMany({ where: { AND: [enrollments, { courseId, id: { in: [...marks.keys()] } }] }, include: { InstituteCertificate_enrollmentId_back: { select: { id: true } } } });
+      if (rows.length !== marks.size) throw new ForbiddenException('A trainee is not in your class or has already completed the course');
+      if (rows.some((e) => e.InstituteCertificate_enrollmentId_back)) bad('The certificate is already issued');
+      for (const e of rows) {
+        await this.saveMark(tx, tenantId, e.id, lesson, marks.get(e.id) as LessonMark, date, u.id);
       }
-      const sum = await tx.courseLessonProgress.aggregate({ where: { tenantId, enrollmentId, verifiedAt: { not: null } }, _sum: { verifiedMinutes: true } });
-      const minutes = sum._sum.verifiedMinutes ?? 0, planned = lessons.reduce((n, l) => n + l.minutes, 0);
-      await tx.instituteEnrollment.update({ where: { id: enrollmentId, tenantId }, data: { trainingMinutes: minutes, attendancePercent: planned ? Math.min(100, Math.round((minutes * 100) / planned)) : 0 } });
-      return { trainingMinutes: minutes };
+      await tx.auditLog.create({ data: { tenantId, userId: u.id, action: 'YTTC_ATTENDANCE', resourceType: 'CourseLesson', resourceId: lesson.id } });
     });
-    await prisma.auditLog.create({ data: { tenantId, userId: u.id, action: b.verified ? 'YTTC_LESSONS_VERIFIED' : 'YTTC_LESSONS_SENT_BACK', resourceType: 'InstituteEnrollment', resourceId: enrollmentId } });
-    return result;
+    return { saved: marks.size };
+  }
+
+  /** Saves one mark and recalculates the trainee's hours and attendance percent from all marks. */
+  private async saveMark(tx: Prisma.TransactionClient, tenantId: string, enrollmentId: string, lesson: { id: string; minutes: number }, status: LessonMark, date: string, userId: string | null) {
+    const present = status === 'PRESENT', key = { lessonId_enrollmentId: { lessonId: lesson.id, enrollmentId } };
+    const old = await tx.courseLessonProgress.findUnique({ where: key });
+    if (status === (old?.attendance ?? 'CLEAR') && (status === 'CLEAR' || old?.attendedOn === date)) return;
+    const data = {
+      attendance: status === 'CLEAR' ? null : status, attendedOn: status === 'CLEAR' ? null : date,
+      verifiedAt: present ? new Date() : null, verifiedByUserId: status === 'CLEAR' ? null : userId, verifiedMinutes: present ? lesson.minutes : 0,
+    };
+    await tx.courseLessonProgress.upsert({ where: key, create: { ...data, tenantId, lessonId: lesson.id, enrollmentId }, update: data });
+    const taken = await tx.courseLessonProgress.findMany({ where: { tenantId, enrollmentId, attendance: { not: null } }, select: { attendance: true, verifiedMinutes: true, lesson: { select: { minutes: true } } } });
+    const attended = taken.reduce((n, r) => n + r.verifiedMinutes, 0), missed = taken.reduce((n, r) => n + (r.attendance === 'ABSENT' ? r.lesson.minutes : 0), 0);
+    // Percent of the classes held so far, so it is meaningful from the first day.
+    await tx.instituteEnrollment.update({ where: { id: enrollmentId, tenantId }, data: { trainingMinutes: attended, attendancePercent: attended + missed ? Math.floor((attended * 100) / (attended + missed)) : 0 } });
+  }
+
+  /**
+   * Timed classes of the course day a group is on today, in minutes of the day. The syllabus has days, not dates,
+   * so today is the day already marked today in this group, else the day after the last one marked.
+   */
+  private async classesToday(tx: Prisma.TransactionClient, tenantId: string, courseId: string, batchId: string | null, today: string) {
+    const [lessons, taken] = await Promise.all([
+      tx.courseLesson.findMany({ where: { tenantId, courseId }, orderBy: LESSON_ORDER }),
+      tx.courseLessonProgress.findMany({ where: { tenantId, attendance: { not: null }, attendedOn: { not: null }, enrollment: { courseId, batchId } }, select: { attendedOn: true, lesson: { select: { dayNumber: true } } } }),
+    ]);
+    const lastDay = (f: (on: string) => boolean) => Math.max(0, ...taken.filter((t) => f(t.attendedOn!)).map((t) => t.lesson.dayNumber));
+    const before = lastDay((on) => on < today), marked = lastDay((on) => on === today);
+    // A lower day marked today is a missed class that was made up, not today's class.
+    const day = marked > before ? marked : lessons.find((l) => l.dayNumber > before)?.dayNumber;
+    return lessons.flatMap((l) => {
+      if (l.dayNumber !== day || !l.startTime) return [];
+      const [h, m] = l.startTime.split(':').map(Number), start = h! * 60 + m!;
+      return [{ ...l, start, end: start + l.minutes }];
+    });
+  }
+
+  /** YTTC lessons this teacher takes today, with whether a trainee was already marked present in them. */
+  async teachingToday(tenantId: string, teacherId: string, now: Date) {
+    const { timezone } = await prisma.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { timezone: true } });
+    const today = dayKey(now, timezone);
+    if (isSunday(today)) return [];
+    const rows = await prisma.instituteEnrollment.findMany({
+      where: { tenantId, status: 'ACTIVE', rel_courseId: { kind: 'YTTC', lessons: { some: {} } }, OR: [{ rel_batchId: { instructorId: teacherId } }, { rel_courseId: { rel_instructorId: { userId: teacherId } }, OR: [{ batchId: null }, { rel_batchId: { instructorId: null } }] }] },
+      select: { courseId: true, batchId: true, rel_batchId: { select: { branchId: true, startDate: true, deliveryMode: true } }, rel_studentId: { select: { homeBranchId: true } } },
+    });
+    const groups = new Map(rows.filter((r) => r.rel_batchId?.deliveryMode !== 'ONLINE' && (!r.rel_batchId || dayKey(r.rel_batchId.startDate, timezone) <= today)).map((r) => {
+      const branchId = r.rel_batchId?.branchId ?? r.rel_studentId.homeBranchId;
+      return [`${r.courseId}/${r.batchId}/${branchId}`, { courseId: r.courseId, batchId: r.batchId, branchId }];
+    }));
+    return prisma.$transaction(async (tx) => {
+      const out: { id: string; title: string; branchId: string; startsAt: Date; minutes: number; held: boolean }[] = [];
+      for (const g of groups.values()) {
+        for (const l of await this.classesToday(tx, tenantId, g.courseId, g.batchId, today)) {
+          const held = !!(await tx.courseLessonProgress.findFirst({ where: { tenantId, lessonId: l.id, attendance: 'PRESENT', attendedOn: today, enrollment: { batchId: g.batchId } }, select: { id: true } }));
+          out.push({ id: l.id, title: `${l.title} (YTTC day ${l.dayNumber})`, branchId: g.branchId, startsAt: studioInstant(today, l.startTime!, timezone), minutes: l.minutes, held });
+        }
+      }
+      return out;
+    });
+  }
+
+  /**
+   * Today's classes that are over: trainees with a registered face whom the camera did not see become absent.
+   * A course has no dates, so a class counts as held only when at least one trainee of the group was present.
+   */
+  async markUnseen(now: Date, modelId: string, covered: CameraCoverage) {
+    const recent = { gte: shift(now.toISOString().slice(0, 10), -1) };
+    const held = await prisma.courseLessonProgress.findMany({
+      where: { attendance: 'PRESENT', attendedOn: recent, organization: { deletedAt: null }, enrollment: { status: 'ACTIVE' } },
+      select: { tenantId: true, lessonId: true, attendedOn: true, enrollment: { select: { courseId: true, batchId: true } }, organization: { select: { timezone: true } } },
+    });
+    const groups = new Map(held.map((r) => [`${r.enrollment.courseId}/${r.enrollment.batchId}`, r]));
+    let count = 0;
+    for (const { tenantId, enrollment: { courseId, batchId }, organization: { timezone } } of groups.values()) {
+      const today = dayKey(now, timezone), minute = minuteOfDay(now, timezone);
+      const heldToday = new Set(held.filter((r) => r.attendedOn === today && r.enrollment.courseId === courseId && r.enrollment.batchId === batchId).map((r) => r.lessonId));
+      if (!heldToday.size) continue;
+      count += await serializableTransaction(async (tx) => {
+        let marked = 0;
+        for (const lesson of await this.classesToday(tx, tenantId, courseId, batchId, today)) {
+          if (!heldToday.has(lesson.id) || lesson.end > minute) continue;
+          const start = new Date(now.getTime() - (minute - lesson.start) * 60_000), end = new Date(start.getTime() + lesson.minutes * 60_000);
+          const unseen = await tx.instituteEnrollment.findMany({
+            where: {
+              tenantId, courseId, batchId, status: 'ACTIVE', createdAt: { lte: start }, InstituteCertificate_enrollmentId_back: null,
+              rel_studentId: { deletedAt: null, status: 'ACTIVE', face: { modelId, createdAt: { lte: start } } },
+              lessonProgress: { none: { lessonId: lesson.id, OR: [{ attendance: { not: null } }, { attendedOn: today }] } },
+            },
+            include: { rel_studentId: { select: { homeBranchId: true } }, rel_batchId: { select: { branchId: true, instructorId: true, deliveryMode: true } } },
+          });
+          for (const e of unseen) {
+            if (e.rel_batchId?.deliveryMode === 'ONLINE' || !covered(e.rel_batchId?.branchId ?? e.rel_studentId.homeBranchId, start, end, [e.rel_batchId?.instructorId])) continue;
+            await this.saveMark(tx, tenantId, e.id, lesson, 'ABSENT', today, null);
+            marked++;
+            await tx.auditLog.create({ data: { tenantId, action: 'YTTC_ATTENDANCE', resourceType: 'CourseLesson', resourceId: lesson.id, details: { studentId: e.studentId, status: 'ABSENT', camera: true } } });
+          }
+        }
+        return marked;
+      });
+    }
+    return count;
+  }
+
+  /**
+   * A studio camera recognised this trainee: marks them present in the class of the course day they came for.
+   * Sundays (weekly rest) and classes without a time are left to the teacher.
+   */
+  async markByFace(u: AuthenticatedUser, branchId: string, studentId: string, now: Date): Promise<CameraMark[]> {
+    const tenantId = u.activeTenantId!, teaching = !!extractUserBranchScope(u).instructorId;
+    const allowed: Prisma.InstituteEnrollmentWhereInput | null = teaching
+      ? await this.attendanceScope(u).then((s) => s.enrollments, (e) => { if (e instanceof ForbiddenException) return null; throw e; }) // teaches no YTTC class
+      : { tenantId, status: 'ACTIVE', rel_courseId: { kind: 'YTTC' } };
+    if (!allowed) return [];
+    const { timezone } = await prisma.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { timezone: true } });
+    const today = dayKey(now, timezone);
+    if (isSunday(today)) return [];
+    const minute = minuteOfDay(now, timezone);
+    return serializableTransaction(async (tx) => {
+      const enrollments = await tx.instituteEnrollment.findMany({
+        where: { AND: [allowed, { studentId, InstituteCertificate_enrollmentId_back: null, OR: [{ rel_batchId: { branchId, deliveryMode: { not: 'ONLINE' } } }, { batchId: null, rel_studentId: { homeBranchId: branchId } }] }] },
+        include: { rel_batchId: { select: { startDate: true } } },
+      });
+      const marks: CameraMark[] = [];
+      for (const e of enrollments) {
+        if (e.rel_batchId && dayKey(e.rel_batchId.startDate, timezone) > today) continue;
+        const timed = await this.classesToday(tx, tenantId, e.courseId, e.batchId, today);
+        const found = classForArrival(timed, minute, ARRIVAL_LEAD_MINUTES);
+        if (!found) continue;
+        const { item, tooLate } = found;
+        const old = await tx.courseLessonProgress.findUnique({ where: { lessonId_enrollmentId: { lessonId: item.id, enrollmentId: e.id } }, select: { attendance: true } });
+        if (!old?.attendance && !tooLate) {
+          await this.saveMark(tx, tenantId, e.id, item, 'PRESENT', today, u.id);
+          await tx.auditLog.create({ data: { tenantId, userId: u.id, branchId, action: 'YTTC_ATTENDANCE', resourceType: 'CourseLesson', resourceId: item.id, details: { studentId, camera: true } } });
+        } else if (!old?.attendance) {
+          // Seen after half of the class: the teacher decides about the hours, so it must not become absent by itself.
+          await tx.courseLessonProgress.upsert({ where: { lessonId_enrollmentId: { lessonId: item.id, enrollmentId: e.id } }, create: { tenantId, lessonId: item.id, enrollmentId: e.id, attendedOn: today }, update: { attendedOn: today } });
+        }
+        marks.push({ title: `${item.title} (day ${item.dayNumber})`, startsAt: new Date(now.getTime() + (item.start - minute) * 60_000).toISOString(), outcome: old?.attendance ? 'ALREADY' : tooLate ? 'TOO_LATE' : 'MARKED', status: old?.attendance ?? (tooLate ? null : 'PRESENT') });
+      }
+      return marks;
+    });
   }
 
   // ---------------------------------------------------------------- trainee
@@ -193,8 +373,11 @@ export class CourseSyllabusService {
       prisma.courseLessonProgress.findMany({ where: { tenantId, enrollmentId } }),
     ]);
     const byLesson = new Map(records.map((r) => [r.lessonId, r]));
-    // A day opens once every lesson of the days before it is done.
-    const currentDay = lessons.find((l) => !byLesson.get(l.id)?.doneAt)?.dayNumber ?? null;
+    // The class is at the last day with attendance, or at the next day once all of that day is taken.
+    const taken = (l: { id: string }) => !!byLesson.get(l.id)?.attendance;
+    const lastDay = [...lessons].reverse().find(taken)?.dayNumber ?? 0;
+    const dayDone = lessons.every((l) => l.dayNumber !== lastDay || taken(l));
+    const currentDay = lessons.find((l) => (dayDone ? l.dayNumber > lastDay : l.dayNumber === lastDay))?.dayNumber ?? null;
     return { lessons, records, byLesson, currentDay, isOpen: (day: number) => currentDay === null || day <= currentDay };
   }
 
@@ -216,20 +399,20 @@ export class CourseSyllabusService {
     return Promise.all(enrollments.map(async (e) => {
       const [{ lessons, records, byLesson, currentDay, isOpen }, [progress]] = await Promise.all([this.plan(tenantId, e.courseId, e.id), yttcProgress(tenantId, e.id)]);
       const today = dayKey(new Date(), timeZone);
-      const doneDays = records.flatMap((r) => (r.doneAt ? [dayKey(r.doneAt, timeZone)] : []));
+      const doneDays = records.flatMap((r) => (r.attendance === 'PRESENT' && r.attendedOn ? [r.attendedOn] : []));
       const steps = await this.sequenceSteps(tenantId, lessons.flatMap((l) => (l.sequence && !l.sequence.deletedAt && isOpen(l.dayNumber) ? [l.sequence.id] : [])));
       const minutesOf = (f: (id: string) => boolean) => lessons.reduce((n, l) => n + (f(l.id) ? l.minutes : 0), 0);
       return {
         enrollmentId: e.id, courseName: e.rel_courseId.name, status: e.status, certificateNumber: e.InstituteCertificate_enrollmentId_back?.number ?? null,
         requiredMinutes: e.rel_courseId.hours * 60, verifiedMinutes: e.trainingMinutes,
-        plannedMinutes: minutesOf(() => true), doneMinutes: minutesOf((id) => !!byLesson.get(id)?.doneAt),
-        currentDay, streak: studyStreak(doneDays, today), doneToday: doneDays.filter((d) => d === today).length,
+        plannedMinutes: minutesOf(() => true), missedMinutes: minutesOf((id) => byLesson.get(id)?.attendance === 'ABSENT'), attendancePercent: e.attendancePercent,
+        currentDay, streak: studyStreak(doneDays, today), attendedToday: doneDays.filter((d) => d === today).length,
         checks: progress?.checks ?? [], canClaimCertificate: progress?.canClaim ?? false,
         lessons: lessons.map((l) => {
           const r = byLesson.get(l.id), open = isOpen(l.dayNumber);
           const media = open && l.mediaAsset && !l.mediaAsset.deletedAt ? l.mediaAsset : null, seq = open && l.sequence && !l.sequence.deletedAt ? l.sequence : null;
           return {
-            id: l.id, dayNumber: l.dayNumber, startTime: l.startTime, kind: l.kind, title: l.title, minutes: l.minutes, open, done: !!r?.doneAt, verified: !!r?.verifiedAt,
+            id: l.id, dayNumber: l.dayNumber, startTime: l.startTime, kind: l.kind, title: l.title, minutes: l.minutes, open, attendance: r?.attendance ?? null, attendedOn: r?.attendedOn ?? null,
             notes: open ? l.notes : null, linkUrl: open ? l.linkUrl : null,
             media: media ? { title: media.title, type: media.mediaType, url: media.mediaType === 'DOCUMENT' ? null : media.url } : null,
             sequence: seq ? { title: seq.title, steps: steps.get(seq.id) ?? [] } : null,
@@ -239,31 +422,19 @@ export class CourseSyllabusService {
     }));
   }
 
-  /** The trainee's own open lesson, with its enrollment. */
-  private async ownLesson(s: { tenantId: string; studentId: string }, lessonId: string, active: boolean) {
+  /** A lesson of the trainee's own course whose day has opened. */
+  private async ownLesson(s: { tenantId: string; studentId: string }, lessonId: string) {
     const lesson = await prisma.courseLesson.findFirst({ where: { id: lessonId, tenantId: s.tenantId }, include: { mediaAsset: true } });
-    const e = lesson && (await prisma.instituteEnrollment.findFirst({ where: { tenantId: s.tenantId, studentId: s.studentId, courseId: lesson.courseId, status: active ? 'ACTIVE' : { in: ['ACTIVE', 'COMPLETED'] } } }));
+    const e = lesson && (await prisma.instituteEnrollment.findFirst({ where: { tenantId: s.tenantId, studentId: s.studentId, courseId: lesson.courseId, status: { in: ['ACTIVE', 'COMPLETED'] } } }));
     if (!lesson || !e) throw new NotFoundException('Lesson not found');
-    const { isOpen, byLesson } = await this.plan(s.tenantId, lesson.courseId, e.id);
-    if (!isOpen(lesson.dayNumber)) throw new ForbiddenException('Finish the earlier days first');
-    return { lesson, enrollment: e, record: byLesson.get(lesson.id) };
-  }
-
-  async setDone(auth: string | undefined, lessonId: string, body: unknown) {
-    const s = await this.trainee(auth);
-    const done = (body as { done?: unknown } | null)?.done;
-    if (typeof done !== 'boolean') bad('Choose done or not done');
-    const { lesson, enrollment, record } = await this.ownLesson(s, lessonId, true);
-    if (record?.verifiedAt) bad('The studio has already verified this lesson');
-    const data = { doneAt: done ? (record?.doneAt ?? new Date()) : null };
-    await prisma.courseLessonProgress.upsert({ where: { lessonId_enrollmentId: { lessonId: lesson.id, enrollmentId: enrollment.id } }, create: { ...data, tenantId: s.tenantId, lessonId: lesson.id, enrollmentId: enrollment.id }, update: data });
-    return { done };
+    const { isOpen } = await this.plan(s.tenantId, lesson.courseId, e.id);
+    if (!isOpen(lesson.dayNumber)) throw new ForbiddenException('This day has not started yet');
+    return lesson;
   }
 
   /** PDFs are never public: stream them to the signed-in trainee only. */
   async lessonFile(auth: string | undefined, lessonId: string) {
-    const { lesson } = await this.ownLesson(await this.trainee(auth), lessonId, false);
-    const m = lesson.mediaAsset;
+    const m = (await this.ownLesson(await this.trainee(auth), lessonId)).mediaAsset;
     const file = m && !m.deletedAt && m.mediaType === 'DOCUMENT' ? path.join(path.resolve(process.cwd(), 'uploads'), path.basename(m.storageKey)) : '';
     if (!file || !fs.existsSync(file)) throw new NotFoundException('File not found');
     return { file, size: fs.statSync(file).size };

@@ -39,7 +39,14 @@ export const InstructorCompensationRowSchema = z.object({
   bankAccountHint: z.string().nullable(),
   periodSessionsCount: z.number().int(),
   periodCompletedSessions: z.number().int(),
+  /** Hours of the classes that are paid */
   periodTotalHours: z.number(),
+  lateClasses: z.number().int(),
+  absentClasses: z.number().int(),
+  leaveClasses: z.number().int(),
+  unmarkedClasses: z.number().int(),
+  /** Already taken off estimatedPayAmount */
+  attendanceCut: z.number(),
   estimatedPayAmount: z.number(),
   paidThisPeriodAmount: z.number(),
   pendingPayoutAmount: z.number(),

@@ -1419,7 +1419,7 @@ export default function WebsiteManagerPage() {
       )}
 
             {mediaTarget && token && activeTenantId && (
-        <PhotoPicker token={token} tenant={activeTenantId} onClose={() => setMediaTarget(null)} onPick={(url) => { mediaTarget(url); setMediaTarget(null); }} />
+        <PhotoPicker purpose="WEBSITE" token={token} tenant={activeTenantId} onClose={() => setMediaTarget(null)} onPick={(url) => { mediaTarget(url); setMediaTarget(null); }} />
       )}
     </div>
   );
