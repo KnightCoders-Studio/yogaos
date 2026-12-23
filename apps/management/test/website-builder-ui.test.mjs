@@ -13,7 +13,9 @@ test('Owner Website Builder enforces OWNER role, uses shared renderer, Media Lib
   assert.match(page, /activeRole === 'OWNER'/);
   assert.match(page, /Owner Access Required/);
   assert.match(page, /StudioWebsiteRenderer/);
-  assert.match(page, /getMediaAssets/);
+  const picker = readRepo('apps/management/src/components/photo-picker.tsx');
+  assert.match(page, /<PhotoPicker/);
+  assert.match(picker, /getMediaAssets/);
   assert.match(page, /saveWebsiteDraft/);
   assert.match(page, /publishWebsite/);
   assert.match(page, /restoreWebsiteDraft/);

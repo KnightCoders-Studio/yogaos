@@ -675,7 +675,16 @@ export const instituteResources: Record<string, InstituteResource> = {
           "ACTIVE",
           "INACTIVE"
         ]
-      }
+      },
+      { "key": "description", "label": "Description", "type": "textarea", "required": false },
+      { "key": "imageUrl", "label": "Photo", "type": "text", "required": false },
+      { "key": "usage", "label": "Used for", "type": "select", "required": false, "options": ["SALE", "INTERNAL", "BOTH"] },
+      { "key": "keepForStudio", "label": "Units kept for YTTC / studio", "type": "int", "required": false, "min": 0, "max": 100000 },
+      { "key": "sku", "label": "SKU", "type": "text", "required": false },
+      { "key": "costMinor", "label": "Cost price", "type": "int", "required": false, "min": 0, "max": 100000000 },
+      { "key": "unit", "label": "Unit", "type": "text", "required": false },
+      { "key": "supplier", "label": "Supplier", "type": "text", "required": false },
+      { "key": "barcode", "label": "Barcode", "type": "text", "required": false }
     ],
     "unique": [
       "sku"

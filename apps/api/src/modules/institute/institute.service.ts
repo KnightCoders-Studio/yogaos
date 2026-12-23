@@ -12,6 +12,9 @@ import { InvoicesService } from '../billing/invoices.service.js';
 import { isProgramInstructorParticipant } from './event-eligibility.js';
 import { markYttcTrainee } from './yttc-trainee.js';
 import { yttcProgress } from './yttc-progress.js';
+import { sellableUnits, stockFigures } from './shop-stock.js';
+import { assertSkuFree, normalizeSku, skuMaker } from './sku.js';
+import { SafeUrlSchema } from '@yogaos/contracts';
 
 const external: Record<string, { model: string; label: string; filter: Record<string, unknown> }> = {
   invoices: {model:'taxInvoice',label:'invoiceNumber',filter:{}},
@@ -56,6 +59,17 @@ export function validateInstituteInput(spec:InstituteResource, raw:unknown, prev
     if(previous&&spec.immutable.includes(field.key)&&result[field.key]!==previous[field.key]) return bad(`${field.label} cannot be changed`);
   }
   return result;
+}
+/** Fills the optional product fields the shop needs. */
+function productDefaults(data:Record<string,any>){
+  data.usage??='SALE';
+  data.keepForStudio=data.usage==='BOTH'?data.keepForStudio??0:0;
+  data.unit=data.unit?.trim()||'pcs';
+  if(data.unit.length>20)bad('Unit can have up to 20 characters');
+  for(const key of ['supplier','barcode'] as const){data[key]=data[key]?.trim()||null;if(data[key]&&data[key].length>120)bad('Supplier and barcode can have up to 120 characters');}
+  if(data.sku)data.sku=normalizeSku(data.sku);else delete data.sku;
+  if(data.imageUrl&&!SafeUrlSchema.safeParse(data.imageUrl).success)bad('Invalid photo address');
+  return data;
 }
 @Injectable()
 export class InstituteService {
@@ -237,17 +251,65 @@ export class InstituteService {
     const tenantId=this.context(user,'products');
     const products=await prisma.instituteProduct.findMany({where:{tenantId},orderBy:{createdAt:'desc'}});
     const ids=products.map(product=>product.id);
-    const movements=await prisma.instituteStockMovement.groupBy({by:['productId','kind'],where:{tenantId,productId:{in:ids}},_sum:{quantity:true},_max:{createdAt:true}});
-    const balance=new Map<string,number>();
+    const movements=await prisma.instituteStockMovement.groupBy({by:['productId','kind'],where:{tenantId,productId:{in:ids}},_max:{createdAt:true}});
+    const stock=await stockFigures(prisma,tenantId);
+    const sales=await prisma.instituteStoreOrder.groupBy({by:['productId'],where:{tenantId,status:{in:['CONFIRMED','HANDED_OVER']},paidAt:{gte:new Date(Date.now()-30*86400000)}},_sum:{quantity:true}});
+    const sold=new Map(sales.map(row=>[row.productId,row._sum.quantity??0]));
     const lastMovement=new Map<string,Date>();
-    for(const movement of movements){balance.set(movement.productId,(balance.get(movement.productId)??0)+(movement.kind==='IN'?1:-1)*(movement._sum.quantity??0));const at=movement._max.createdAt;if(at&&at>(lastMovement.get(movement.productId)??new Date(0)))lastMovement.set(movement.productId,at);}
+    for(const movement of movements){const at=movement._max.createdAt;if(at&&at>(lastMovement.get(movement.productId)??new Date(0)))lastMovement.set(movement.productId,at);}
     return products.map(product=>({
       id:product.id,sku:product.sku,name:product.name,category:product.category,
       priceMinor:product.priceMinor,reorderLevel:product.reorderLevel,status:product.status,
-      onHand:balance.get(product.id)??0,
-      lowStock:product.status==='ACTIVE'&&(balance.get(product.id)??0)<=product.reorderLevel,
+      description:product.description,imageUrl:product.imageUrl,usage:product.usage,keepForStudio:product.keepForStudio,
+      costMinor:product.costMinor,unit:product.unit,supplier:product.supplier,barcode:product.barcode,sold30Days:sold.get(product.id)??0,
+      onHand:stock.get(product.id)?.onHand??0,reserved:stock.get(product.id)?.reserved??0,
+      sellable:sellableUnits(product,stock.get(product.id)),
+      lowStock:product.status==='ACTIVE'&&(stock.get(product.id)?.onHand??0)<=product.reorderLevel,
       lastMovementAt:lastMovement.get(product.id)?.toISOString()??null,
     }));
+  }
+  /** A free, readable SKU for the product form. */
+  async suggestSku(user:AuthenticatedUser,category:unknown,name:unknown){
+    const tenantId=this.context(user,'products');
+    return {sku:(await skuMaker(prisma,tenantId))(String(category??''),String(name??''))};
+  }
+  /** Stock ledger, newest first. */
+  async stockLedger(user:AuthenticatedUser,query:Record<string,unknown>){
+    const tenantId=this.context(user,'products');const page=Math.max(1,Math.min(10000,Number(query.page)||1));
+    const rows=await prisma.instituteStockMovement.findMany({where:{tenantId,...(query.type?{type:String(query.type)}:{}),...(query.productId?{productId:String(query.productId)}:{})},orderBy:{createdAt:'desc'},skip:(page-1)*50,take:51,include:{rel_productId:{select:{name:true,sku:true,unit:true}}}});
+    const users=await prisma.user.findMany({where:{id:{in:[...new Set(rows.flatMap(row=>row.userId?[row.userId]:[]))]}},select:{id:true,fullName:true}});
+    const names=new Map(users.map(person=>[person.id,person.fullName]));
+    return {hasMore:rows.length>50,movements:rows.slice(0,50).map(({rel_productId:product,...row})=>({id:row.id,createdAt:row.createdAt,productId:row.productId,productName:product.name,sku:product.sku,unit:product.unit,kind:row.kind,type:row.type,quantity:row.quantity,reason:row.reason,unitCostMinor:row.unitCostMinor,by:row.userId?names.get(row.userId)??null:null}))};
+  }
+  /** Receive, write off or count stock. A count records only the difference. */
+  async adjustStock(user:AuthenticatedUser,raw:unknown){
+    const tenantId=this.context(user,'stock');
+    const body=(raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{}) as Record<string,unknown>;
+    const actions:Record<string,{kind:'IN'|'OUT';type:string;label:string}>={
+      RECEIVE:{kind:'IN',type:'PURCHASE',label:'Stock received'},SUPPLIER_RETURN:{kind:'OUT',type:'SUPPLIER_RETURN',label:'Returned to supplier'},
+      DAMAGE:{kind:'OUT',type:'DAMAGE',label:'Damaged or lost'},STUDIO_USE:{kind:'OUT',type:'STUDIO_USE',label:'Used in the studio'},COUNT:{kind:'IN',type:'COUNT',label:'Stock count'},
+    };
+    const action=actions[String(body.action)];if(!action)throw new BadRequestException('Choose what happened to the stock');
+    const quantity=body.quantity;const counting=action.type==='COUNT';
+    if(typeof quantity!=='number'||!Number.isSafeInteger(quantity)||quantity<(counting?0:1)||quantity>100000)throw new BadRequestException(`Enter a whole number from ${counting?0:1} to 100000`);
+    const cost=action.type==='PURCHASE'?body.unitCostMinor??null:null;
+    if(cost!==null&&(typeof cost!=='number'||!Number.isSafeInteger(cost)||cost<0||cost>100000000))throw new BadRequestException('Enter a valid cost price');
+    const note=typeof body.note==='string'?body.note.trim().slice(0,200):'';
+    return this.transaction(async db=>{
+      const product=await this.byId(db,tenantId,'products',String(body.productId??''));
+      const onHand=await this.stockBalance(db,tenantId,product.id);
+      const change=counting?quantity-onHand:action.kind==='IN'?quantity:-quantity;
+      if(!change)return {onHand,message:`${product.name}: the count matches, nothing to change.`};
+      if(onHand+change<0)bad(`Only ${onHand} ${product.unit} on hand`);
+      const movement=await db.instituteStockMovement.create({data:{tenantId,productId:product.id,kind:change>0?'IN':'OUT',type:action.type,quantity:Math.abs(change),unitCostMinor:cost,userId:user.id,reason:note?`${action.label} · ${note}`:counting?`${action.label} · ${onHand} → ${quantity}`:action.label}});
+      if(cost!==null){
+        // Weighted average, so stock bought at different prices is valued fairly.
+        const costMinor=product.costMinor===null||onHand<=0?cost:Math.round((product.costMinor*onHand+(cost as number)*change)/(onHand+change));
+        await db.instituteProduct.update({where:{id:product.id,tenantId},data:{costMinor}});
+      }
+      await db.auditLog.create({data:{tenantId,userId:user.id,action:'INVENTORY_STOCK_ADJUST',resourceType:'InstituteStockMovement',resourceId:movement.id}});
+      return {onHand:onHand+change,message:`${product.name}: ${onHand+change} ${product.unit} on hand now.`};
+    });
   }
   async inventoryProduct(user:AuthenticatedUser,id:string){
     const tenantId=this.context(user,'products');
@@ -270,13 +332,14 @@ export class InstituteService {
     const sourceRows=body.rows;
     if(!Array.isArray(sourceRows))throw new BadRequestException('Import rows must be an array');
     if(sourceRows.length<1||sourceRows.length>500)bad('Import 1 to 500 rows at a time');
-    const seen=new Set<string>();
+    const seen=new Set<string>(),skus=new Set<string>();
     const rows:Record<string,any>[]=sourceRows.map((item:unknown,index:number)=>{
       if(!item||typeof item!=='object'||Array.isArray(item))bad(`Row ${index+1}: invalid data`);
       const row=item as Record<string,unknown>;
       if(type==='PRODUCTS'){
-        if(Object.keys(row).some(key=>!['name','category','priceMinor','reorderLevel','status','openingStock'].includes(key)))bad(`Row ${index+1}: unknown column`);
-        const data=validateInstituteInput(getSpec('products'),{name:row.name,category:row.category,priceMinor:row.priceMinor,reorderLevel:row.reorderLevel??0,status:row.status??'ACTIVE'});
+        if(Object.keys(row).some(key=>!['name','category','priceMinor','reorderLevel','status','openingStock','sku','costMinor','unit','supplier','barcode'].includes(key)))bad(`Row ${index+1}: unknown column`);
+        const data=productDefaults(validateInstituteInput(getSpec('products'),{name:row.name,category:row.category,priceMinor:row.priceMinor,reorderLevel:row.reorderLevel??0,status:row.status??'ACTIVE',...Object.fromEntries(['sku','costMinor','unit','supplier','barcode'].filter(key=>row[key]!==undefined&&row[key]!=='').map(key=>[key,row[key]]))}));
+        if(data.sku){if(skus.has(data.sku))bad(`Row ${index+1}: SKU ${data.sku} is used twice in the file`);skus.add(data.sku);}
         const openingStock=row.openingStock??0;
         if(typeof openingStock!=='number'||!Number.isSafeInteger(openingStock)||openingStock<0||openingStock>100000)bad(`Row ${index+1}: invalid opening stock`);
         const signature=`${data.name.toLowerCase()}|${data.category}`;
@@ -298,10 +361,12 @@ export class InstituteService {
         const categories=await db.instituteProductCategory.findMany({where:{tenantId,code:{in:codes},status:'ACTIVE'},select:{code:true}});
         const active=new Set(categories.map((category:{code:string})=>category.code));
         for(const code of codes)if(!active.has(code))bad(`Category is unavailable: ${code}`);
+        for(const sku of skus)await assertSkuFree(db,tenantId,sku);
+        const nextSku=await skuMaker(db,tenantId,skus);
         for(const row of rows){
           const {openingStock,...data}=row;
-          const record=await db.instituteProduct.create({data:{...data,sku:`YOS-${randomUUID().replaceAll('-','').slice(0,12).toUpperCase()}`,tenantId}});
-          if(openingStock)await db.instituteStockMovement.create({data:{tenantId,productId:record.id,kind:'IN',quantity:openingStock,reason:'Opening stock · bulk import'}});
+          const record=await db.instituteProduct.create({data:{...data,sku:data.sku??nextSku(data.category,data.name),tenantId}});
+          if(openingStock)await db.instituteStockMovement.create({data:{tenantId,productId:record.id,kind:'IN',type:'OPENING',unitCostMinor:data.costMinor??null,userId:user.id,quantity:openingStock,reason:'Opening stock · bulk import'}});
           await db.auditLog.create({data:{tenantId,userId:user.id,action:'INVENTORY_BULK_CREATE',resourceType:'InstituteProduct',resourceId:record.id}});
         }
       }else{
@@ -312,7 +377,7 @@ export class InstituteService {
           const productId=bySku.get(row.sku);
           if(!productId)throw new BadRequestException(`Unknown SKU: ${row.sku}`);
           if(row.kind==='OUT'&&await this.stockBalance(db,tenantId,productId)<row.quantity)bad(`Insufficient stock: ${row.sku}`);
-          const record=await db.instituteStockMovement.create({data:{tenantId,productId,kind:row.kind,quantity:row.quantity,reason:row.reason}});
+          const record=await db.instituteStockMovement.create({data:{tenantId,productId,kind:row.kind,quantity:row.quantity,reason:row.reason,userId:user.id}});
           await db.auditLog.create({data:{tenantId,userId:user.id,action:'INVENTORY_BULK_MOVEMENT',resourceType:'InstituteStockMovement',resourceId:record.id}});
         }
       }
@@ -457,8 +522,10 @@ export class InstituteService {
     try{return await serializableTransaction(fn);}catch(e:any){if(e.code==='P2034')throw new ConflictException('Concurrent change detected. Refresh and retry.');if(e.code==='P2002')throw new ConflictException('Duplicate record');if(e.code==='P2003')throw new ConflictException('Record is used by another module');throw e;}
   }
   async save(user:AuthenticatedUser,key:string,body:unknown,id?:string){
-    const tenantId=this.context(user,key);const spec=getSpec(key);if(id&&spec.createOnly)bad('This record is immutable');
-    return this.transaction(async db=>{const previous=id?await this.byId(db,tenantId,key,id):undefined;const data=validateInstituteInput(spec,body,previous);if(key==='products'&&!id)data.sku=`YOS-${randomUUID().replaceAll('-','').slice(0,12).toUpperCase()}`;if(['enrollments','programBookings'].includes(key)&&data.invoiceId!==(previous?.invoiceId??null)&&!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required to change invoice link');if(key==='enrollments'&&!user.effectivePermissions?.includes('institute:academics_manage')){if(data.trainingMinutes!==(previous?.trainingMinutes??0)||data.attendancePercent!==(previous?.attendancePercent??0)||(data.status==='COMPLETED'&&previous?.status!=='COMPLETED'))throw new ForbiddenException('Academic permission required for progress or completion');}await this.rules(db,tenantId,key,data,previous);const record=id?await table(db,key).update({where:{id,tenantId},data}):await table(db,key).create({data:{...data,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:id?'INSTITUTE_UPDATE':'INSTITUTE_CREATE',resourceType:spec.model,resourceId:record.id}});return record;});
+    const tenantId=this.context(user,key);const spec=getSpec(key);if(key==='orders')bad('Record sales in Inventory & Shop');if(id&&spec.createOnly)bad('This record is immutable');
+    let openingStock=0;
+    if(key==='products'&&!id&&body&&typeof body==='object'&&'openingStock' in body){const {openingStock:units,...rest}=body as Record<string,unknown>;if(typeof units!=='number'||!Number.isSafeInteger(units)||units<0||units>100000)throw new BadRequestException('Opening stock must be a whole number up to 100000');openingStock=units;body=rest;}
+    return this.transaction(async db=>{const previous=id?await this.byId(db,tenantId,key,id):undefined;const data=validateInstituteInput(spec,body,previous);if(key==='products'){productDefaults(data);if(data.sku&&data.sku!==previous?.sku)await assertSkuFree(db,tenantId,data.sku);if(!id)data.sku??=(await skuMaker(db,tenantId))(data.category,data.name);}if(['enrollments','programBookings'].includes(key)&&data.invoiceId!==(previous?.invoiceId??null)&&!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required to change invoice link');if(key==='enrollments'&&!user.effectivePermissions?.includes('institute:academics_manage')){if(data.trainingMinutes!==(previous?.trainingMinutes??0)||data.attendancePercent!==(previous?.attendancePercent??0)||(data.status==='COMPLETED'&&previous?.status!=='COMPLETED'))throw new ForbiddenException('Academic permission required for progress or completion');}await this.rules(db,tenantId,key,data,previous);const record=id?await table(db,key).update({where:{id,tenantId},data}):await table(db,key).create({data:{...data,tenantId}});if(openingStock)await db.instituteStockMovement.create({data:{tenantId,productId:record.id,kind:'IN',type:'OPENING',quantity:openingStock,unitCostMinor:data.costMinor??null,userId:user.id,reason:'Opening stock'}});await db.auditLog.create({data:{tenantId,userId:user.id,action:id?'INSTITUTE_UPDATE':'INSTITUTE_CREATE',resourceType:spec.model,resourceId:record.id}});return record;});
   }
   async remove(user:AuthenticatedUser,key:string,id:string){const tenantId=this.context(user,key);if(getSpec(key).createOnly||['products','orders','staffSalaries','enrollments','programBookings','submissions','results','practice'].includes(key))bad('Historical records cannot be deleted; retire products by marking them inactive');return this.transaction(async db=>{const previous=await this.byId(db,tenantId,key,id);if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:previous.courseId}}}))bad('Assessment requirements cannot change after certification');if(key==='programs'&&await db.taxInvoice.count({where:{tenantId,lineItems:{some:{metadata:{path:['programId'],equals:id}}}}}))bad('Event has invoices; close it instead of deleting');await table(db,key).delete({where:{id,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_DELETE',resourceType:getSpec(key).model,resourceId:id}});return {deleted:true};});}
   /**
@@ -482,7 +549,7 @@ export class InstituteService {
     const [courses,enrollments,programs,bookings,certificates,products]=await Promise.all(['courses','enrollments','programs','programBookings','certificates','products'].map(key=>table(prisma,key).count({where})));
     const [payments,orders,expenses,salaries,openInvoices,items]=await Promise.all([
       prisma.paymentTransaction.findMany({where:{tenantId,status:{in:['COMPLETED','PARTIALLY_REFUNDED','REFUNDED']},paidAt:{gte:start,lt:end}},select:{amount:true,refundedAmount:true,invoice:{select:{membershipPlanId:true,studentMembershipId:true,academyCourseApplicationId:true}}}}),
-      prisma.instituteStoreOrder.aggregate({where:{tenantId,createdAt:{gte:start,lt:end}},_sum:{totalMinor:true},_count:true}),
+      prisma.instituteStoreOrder.aggregate({where:{tenantId,status:{in:['CONFIRMED','HANDED_OVER']},paidAt:{gte:start,lt:end}},_sum:{totalMinor:true},_count:true}),
       prisma.instituteExpense.groupBy({by:['category'],where:{tenantId,expenseDate:{gte:from,lte:to}},_sum:{amountMinor:true},_count:true}),
       prisma.instituteStaffSalary.groupBy({by:['status'],where:{tenantId,period:{gte:from.slice(0,7),lte:to.slice(0,7)}},_sum:{amountMinor:true},_count:true}),
       prisma.taxInvoice.aggregate({where:{tenantId,status:{in:['ISSUED','PARTIALLY_PAID']}},_sum:{balanceDue:true},_count:true}),

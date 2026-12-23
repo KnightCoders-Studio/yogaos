@@ -6,7 +6,7 @@ export const WEBSITE_THEMES = ['green', 'blue', 'purple', 'orange', 'rose'] as c
 export type WebsiteTheme = (typeof WEBSITE_THEMES)[number];
 
 /** Blocks of the public home page the owner can reorder and hide. The hero always comes first. */
-export const WEBSITE_LANDING_BLOCKS = ['services', 'classes', 'about', 'teachers', 'courses', 'gallery', 'reviews', 'steps', 'faq', 'cta'] as const;
+export const WEBSITE_LANDING_BLOCKS = ['services', 'classes', 'about', 'teachers', 'courses', 'shop', 'gallery', 'reviews', 'steps', 'faq', 'cta'] as const;
 export type WebsiteLandingBlockKey = (typeof WEBSITE_LANDING_BLOCKS)[number];
 
 const text = (max: number) => z.string().trim().max(max).default('');
@@ -34,6 +34,9 @@ export const WebsiteLandingBlockSchema = z.object({
   items: z.array(WebsiteLandingItemSchema).max(100).default([]),
 });
 
+/** Pages saved before the shop existed get this block. */
+const defaultShop = () => block('Shop', 'Yoga essentials', 'Mats, props and more, straight from our studio.');
+
 export const WebsiteLandingSchema = z.object({
   theme: z.enum(WEBSITE_THEMES).default('green'),
   order: z.array(z.enum(WEBSITE_LANDING_BLOCKS)).max(20).default([...WEBSITE_LANDING_BLOCKS]),
@@ -44,6 +47,7 @@ export const WebsiteLandingSchema = z.object({
   about: WebsiteLandingBlockSchema,
   teachers: WebsiteLandingBlockSchema,
   courses: WebsiteLandingBlockSchema,
+  shop: WebsiteLandingBlockSchema.default(() => defaultShop()),
   gallery: WebsiteLandingBlockSchema,
   reviews: WebsiteLandingBlockSchema,
   steps: WebsiteLandingBlockSchema,
@@ -55,9 +59,10 @@ export type WebsiteLandingItem = z.infer<typeof WebsiteLandingItemSchema>;
 export type WebsiteLandingBlock = z.infer<typeof WebsiteLandingBlockSchema>;
 export type WebsiteLanding = z.infer<typeof WebsiteLandingSchema>;
 
-/** Every block exactly once, in the owner's order; blocks missing from the saved order go last. */
+/** Every block exactly once, in the owner's order; blocks missing from the saved order go last, the newer shop after courses. */
 export function landingOrder(landing: WebsiteLanding): WebsiteLandingBlockKey[] {
-  return [...new Set([...landing.order, ...WEBSITE_LANDING_BLOCKS])];
+  const saved = landing.order.includes('shop') ? landing.order : landing.order.flatMap((key) => (key === 'courses' ? [key, 'shop' as const] : [key]));
+  return [...new Set([...saved, ...WEBSITE_LANDING_BLOCKS])];
 }
 
 /**
@@ -107,6 +112,7 @@ export function createDefaultWebsiteLanding(studioName: string): WebsiteLanding 
     ]), photo('1566501206188-5dd0cf160a0e')),
     teachers: block('Meet the team', 'Our teachers'),
     courses: block('Learn & teach', 'Courses & teaching careers', 'Certified programs and teaching roles that are open right now.'),
+    shop: defaultShop(),
     gallery: block('Gallery', 'Moments from our sessions', '', items('photo', [
       { subtitle: 'Studio', imageUrl: photo('1588286840104-8957b019727f') },
       { subtitle: 'Studio', imageUrl: photo('1518611012118-696072aa579a') },

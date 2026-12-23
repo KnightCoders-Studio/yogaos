@@ -18,6 +18,9 @@ export class InstituteController{
  @Post('inventory/categories') async createInventoryCategory(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.saveInventoryCategory(u,body));}
  @Patch('inventory/categories/:id') async updateInventoryCategory(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string,@Body() body:unknown){return ok(await this.service.saveInventoryCategory(u,body,id));}
  @Get('inventory/summary') async inventorySummary(@CurrentUser() u:AuthenticatedUser){return ok(await this.service.inventorySummary(u));}
+ @Get('inventory/sku') async suggestSku(@CurrentUser() u:AuthenticatedUser,@Query('category') category?:string,@Query('name') name?:string){return ok(await this.service.suggestSku(u,category,name));}
+ @Get('inventory/movements') async stockLedger(@CurrentUser() u:AuthenticatedUser,@Query() query:Record<string,unknown>){return ok(await this.service.stockLedger(u,query));}
+ @Post('inventory/adjust') async adjustStock(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.adjustStock(u,body));}
  @Get('inventory/product/:id') async inventoryProduct(@CurrentUser() u:AuthenticatedUser,@Param('id') id:string){return ok(await this.service.inventoryProduct(u,id));}
  @Post('inventory/bulk') async inventoryBulk(@CurrentUser() u:AuthenticatedUser,@Body() body:unknown){return ok(await this.service.inventoryBulk(u,body));}
  @Get('reports') async reports(@CurrentUser() u:AuthenticatedUser,@Query('from') from?:string,@Query('to') to?:string){return ok(await this.service.reports(u,from,to));}

@@ -8,6 +8,7 @@ import { useAuth } from '../../context/auth-context';
 import { StudioOnboardingWizard } from '../../components/onboarding-wizard';
 import { FeesDueCard } from '../../components/fees-due-card';
 import { JoinRequestsCard } from '../../components/join-requests-card';
+import { ShopOrdersCard } from '../../components/shop-orders-card';
 import { CoursePurchasesCard } from '../../components/course-purchases-card';
 import { getApiClient } from '@yogaos/api-client';
 import {
@@ -375,6 +376,7 @@ export default function DashboardPage() {
 
           {userRole === 'OWNER' && <JoinRequestsCard />}
           {userRole === 'OWNER' && <CoursePurchasesCard />}
+          <ShopOrdersCard />
           {['OWNER', 'MANAGER', 'RECEPTIONIST', 'ACCOUNTANT'].includes(userRole) && <FeesDueCard />}
 
           {/* Lead Pipeline Overview Bar */}

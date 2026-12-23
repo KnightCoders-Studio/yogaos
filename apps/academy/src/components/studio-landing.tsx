@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowRight, BadgeCheck, Briefcase, CalendarCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, Flower2,
-  GraduationCap, HeartPulse, Leaf, Mail, MapPin, MessageCircle, Monitor, Phone, ShieldCheck, Sparkles,
+  GraduationCap, HeartPulse, Leaf, Mail, MapPin, MessageCircle, Monitor, Phone, ShieldCheck, ShoppingBag, Sparkles,
   Quote, Star, Sun, Users, Wind, type LucideIcon,
 } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import { createDefaultWebsiteLanding, landingOrder, mergeLandingItems, type PublicStudioWebsitePayload, type PublicWebsiteBatchSummary, type PublicWebsiteTeacher, type WebsiteLanding, type WebsiteLandingBlockKey, type WebsiteLandingItem } from '@yogaos/contracts';
 import { instituteRequest } from '../lib/institute-api';
+import { useAcademyAccess } from './academy-access';
 import { setSiteHeader, useSiteTheme } from '../lib/site-theme';
 
 /**
@@ -32,11 +33,11 @@ const SERVICE_ICONS: LucideIcon[] = [Users, Monitor, GraduationCap, Wind, Flower
 const WHY_ICONS: LucideIcon[] = [ShieldCheck, Leaf, Clock, HeartPulse, BadgeCheck, Sun];
 const STEP_ICONS: LucideIcon[] = [MessageCircle, Phone, CalendarCheck, Star];
 const iconAt = (icons: LucideIcon[], i: number) => icons[i % icons.length]!;
-const NAV_LABELS: Partial<Record<WebsiteLandingBlockKey, string>> = { services: 'Services', classes: 'Classes', about: 'About', teachers: 'Teachers', courses: 'Courses', gallery: 'Gallery' };
+const NAV_LABELS: Partial<Record<WebsiteLandingBlockKey, string>> = { services: 'Services', classes: 'Classes', about: 'About', teachers: 'Teachers', courses: 'Courses', shop: 'Shop', gallery: 'Gallery' };
 const shown = (items: WebsiteLandingItem[]) => items.filter((i) => i.visible);
 
 function money(amount: number, currency: string) {
-  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount); } catch { return `${currency} ${amount}`; }
+  try { return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: amount % 1 ? 2 : 0 }).format(amount); } catch { return `${currency} ${amount}`; }
 }
 function waLink(phone: string) {
   let d = phone.replace(/\D/g, '');
@@ -68,6 +69,9 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
   const [studios, setStudios] = useState<Studio[]>([]);
   const [showcase, setShowcase] = useState<Showcase | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
+  const { ready, mobile } = useAcademyAccess();
+  const studentSignedIn = ready && mobile && !preview;
+  const [shopCat, setShopCat] = useState(''), [shopSearch, setShopSearch] = useState(''), [shopAll, setShopAll] = useState(false);
   const [slide, setSlide] = useState(0);
   const [interest, setInterest] = useState('Free trial class');
   const [galleryCat, setGalleryCat] = useState('All');
@@ -139,12 +143,17 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
         };
       })
     : admissions.slice(0, 6).map(({ o, c }) => ({ id: c.id, title: c.course.name, tag: `${c.course.kind === 'YTTC' ? 'Teacher training' : 'Course'} · ${c.course.hours} hrs`, text: startsAt(c), price: money(c.course.feeMinor / 100, o.currency), seats: c.seats, imageUrl: '', href: `/site/${o.slug}/apply/course/${c.id}` }));
+  const products = mergeLandingItems(landing.shop.items, site?.products ?? []).filter(({ item }) => item.visible);
+  const productCats = [...new Set(products.flatMap(({ record }) => record?.category ?? []))].sort((a, b) => a.localeCompare(b));
+  const productCat = productCats.includes(shopCat) ? shopCat : '';
+  const productWords = shopSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shopItems = products.filter(({ item, record }) => (!productCat || record?.category === productCat) && productWords.every((w) => `${item.title} ${item.text} ${record?.name ?? ''} ${record?.category ?? ''} ${record?.description ?? ''}`.toLowerCase().includes(w)));
   const photos = shown(landing.gallery.items).filter((g) => g.imageUrl);
   const categories = ['All', ...new Set(photos.map((g) => g.subtitle).filter(Boolean))];
   const activeCat = categories.includes(galleryCat) ? galleryCat : 'All';
   const gallery = activeCat === 'All' ? photos : photos.filter((g) => g.subtitle === activeCat);
   const empty: Partial<Record<WebsiteLandingBlockKey, boolean>> = {
-    services: !shown(landing.services.items).length, teachers: !teachers.length, courses: !courses.length && !jobs.length, gallery: !photos.length,
+    services: !shown(landing.services.items).length, teachers: !teachers.length, courses: !courses.length && !jobs.length, shop: !products.length, gallery: !photos.length,
     reviews: !shown(landing.reviews.items).length, steps: !shown(landing.steps.items).length, faq: !shown(landing.faq.items).length,
   };
   const visible = order.filter((key) => !empty[key]);
@@ -289,6 +298,33 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
           <Link href={`/site/${o.slug}/apply/teacher/${v.id}`} className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-emerald-900 hover:bg-lime-100">Apply with an enquiry <ArrowRight size={15} /></Link>
         </article>)}
       </div>
+    </section>
+    ),
+    shop: () => (
+    <section id="shop" className="mx-auto max-w-7xl scroll-mt-20 px-5 py-20 sm:px-8">
+      <Heading kicker={landing.shop.kicker} title={landing.shop.title} text={landing.shop.text} />
+      {(productCats.length > 1 || products.length > 8) && <div className="mb-8 flex flex-col items-center gap-4">
+        {products.length > 8 && <input type="search" aria-label="Search products" placeholder="Search products" value={shopSearch} onChange={(e) => setShopSearch(e.target.value)} className="w-full max-w-sm rounded-full border border-emerald-200 bg-white px-5 py-2.5 text-sm text-stone-900 outline-none focus:border-emerald-600 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100" />}
+        {productCats.length > 1 && <div className="flex flex-wrap justify-center gap-2">{['', ...productCats].map((c) => <button key={c} type="button" aria-pressed={productCat === c} onClick={() => setShopCat(c)} className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${productCat === c ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-stone-800 dark:text-emerald-200'}`}>{c || 'All'}</button>)}</div>}
+      </div>}
+      {!shopItems.length && <p className="text-center text-sm text-stone-600 dark:text-stone-400">No products match your search.</p>}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+        {(shopAll ? shopItems : shopItems.slice(0, 8)).map(({ item, record }) => {
+          const name = item.title || record?.name || 'Product', image = item.imageUrl || record?.imageUrl || '', soldOut = record ? !record.inStock : false;
+          return <article key={item.id} className="flex flex-col overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-stone-200/70 transition hover:shadow-md dark:bg-stone-900 dark:ring-stone-800">
+            <div className="relative grid aspect-[4/3] place-items-center bg-stone-100 text-stone-400 dark:bg-stone-800">{image ? <img src={image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain p-2.5" /> : <ShoppingBag size={36} aria-hidden />}{soldOut && <span className="absolute left-2 top-2 rounded bg-stone-900/80 px-2 py-0.5 text-xs font-semibold text-white">Out of stock</span>}</div>
+            <div className="flex flex-1 flex-col p-3 text-center">
+              <p className="text-base font-semibold text-emerald-600 dark:text-emerald-400">{item.subtitle || (record ? money(record.priceMinor / 100, currency) : '')}</p>
+              <h3 className="mt-0.5 text-sm text-stone-700 dark:text-stone-200">{name}</h3>
+              <div className="flex-1"><p className="mt-1 line-clamp-1 text-xs text-stone-500 dark:text-stone-400">{item.text || record?.description}</p></div>
+              {record && !soldOut ? <><Link href={studentSignedIn ? `/shop?add=${record.id}` : `/login?next=${encodeURIComponent(`/shop?add=${record.id}`)}`} className="mt-3 inline-flex min-h-[40px] items-center justify-center rounded border border-emerald-600 px-2 text-sm font-medium text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:text-emerald-300">Add to Cart</Link>
+                {!studentSignedIn && <button type="button" onClick={() => pick(`Product: ${name}`)} className="mt-2 text-xs font-semibold text-emerald-700 underline dark:text-emerald-300">Not a student? Enquire</button>}</>
+                : <button type="button" onClick={() => pick(`Product: ${name}`)} className="mt-3 inline-flex min-h-[40px] items-center justify-center rounded border border-emerald-600 px-2 text-sm font-medium text-emerald-700 transition hover:bg-emerald-600 hover:text-white dark:text-emerald-300">Enquire</button>}
+            </div>
+          </article>;
+        })}
+      </div>
+      {!shopAll && shopItems.length > 8 && <div className="mt-8 text-center"><button type="button" onClick={() => setShopAll(true)} className="rounded-full border border-emerald-600 px-6 py-2.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-stone-800">Show all {shopItems.length} products</button></div>}
     </section>
     ),
     gallery: () => (

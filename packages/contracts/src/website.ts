@@ -227,6 +227,17 @@ export interface PublicWebsiteCourse {
   imageUrl: string | null;
 }
 
+/** A product customers can buy. Items kept only for YTTC or studio use are never listed. */
+export interface PublicWebsiteProduct {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string;
+  priceMinor: number;
+  imageUrl: string | null;
+  inStock: boolean;
+}
+
 export interface PublicWebsiteBranch {
   id: string;
   name: string;
@@ -250,6 +261,7 @@ export interface PublicStudioWebsitePayload {
   batches: PublicWebsiteBatchSummary[];
   teachers: PublicWebsiteTeacher[];
   courses: PublicWebsiteCourse[];
+  products: PublicWebsiteProduct[];
   branches: PublicWebsiteBranch[];
 }
 

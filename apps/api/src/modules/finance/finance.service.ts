@@ -75,6 +75,7 @@ export class FinanceService {
       expenses,
       publicRegs,
       branches,
+      storeSales,
     ] = await Promise.all([
       prisma.paymentTransaction.findMany({
         where: txWhere,
@@ -152,6 +153,14 @@ export class FinanceService {
         where: { tenantId, deletedAt: null },
         select: { id: true, name: true },
       }),
+      prisma.instituteStoreOrder.aggregate({
+        where: {
+          tenantId,
+          status: { in: ['CONFIRMED', 'HANDED_OVER'] },
+          ...(hasDateFilter ? { paidAt: paidAtFilter } : {}),
+        },
+        _sum: { totalMinor: true },
+      }),
     ]);
 
     const batchIds = [...new Set(publicRegs.map((r) => r.batchId))];
@@ -226,8 +235,10 @@ export class FinanceService {
       return true;
     });
     const studioExpensesTotal = sumMoney(filteredExpenses.map((e) => e.amountMinor / 100));
+    // Shop sales have no fee invoice, so they are counted on their own.
+    const storeSalesTotal = roundMoney((storeSales._sum.totalMinor ?? 0) / 100);
     const netOperatingCashPosition = roundMoney(
-      netCollectedRevenue - teacherPayoutsPaid - studioExpensesTotal
+      netCollectedRevenue + storeSalesTotal - teacherPayoutsPaid - studioExpensesTotal
     );
 
     // Breakdowns
@@ -399,6 +410,7 @@ export class FinanceService {
         teacherPayoutsPaid,
         teacherPayoutsPending,
         studioExpensesTotal,
+        storeSalesTotal,
         netOperatingCashPosition,
         taxConfigComplete,
         isGstRegistered: org.isGstRegistered,

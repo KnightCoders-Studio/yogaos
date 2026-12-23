@@ -4,9 +4,9 @@ const isUnder=(path:string,base:string)=>path===base||path.startsWith(base+'/');
 export function workspaceRedirect(role:Journey|null,path:string,hasAccount:boolean,hasLearning:boolean,next?:string|null):string|null{
  if(staffPaths.some(p=>isUnder(path,p)))return role?`/${role}`:'/';
  // Dashboards are for students the studio has enrolled: signed-out visitors go to the login page.
- if(!role)return ['/student','/training','/careers','/applications','/chats'].some(p=>isUnder(path,p))?'/login':null;
+ if(!role)return ['/student','/training','/careers','/applications','/chats','/shop'].some(p=>isUnder(path,p))?'/login':null;
  const home=`/${role}`;
- // After sign-in from an application link, return to that application instead of the dashboard.
+ // After sign-in from an application or a shop product, continue there instead of the dashboard.
  const application=path==='/login'?safeApplication(next??null):null;
  if(application)return workspaceRedirect(role,application,hasAccount,hasLearning)??application;
  // The public website (/) stays open to signed-in students; only the other dashboards redirect home.
@@ -21,14 +21,14 @@ export function workspaceNavigation(role:Journey|null,hasAccount:boolean,hasLear
  if(role==='student')return [
   ['Dashboard','/student'],
   ['Chats','/chats'],
-  ...(hasLearning?[['My classes','/student#booked-week'],['Learning & courses','/student#learning'],['Progress & rewards','/student#rewards']]:[]),
+  ...(hasLearning?[['My classes','/student#booked-week'],['Learning & courses','/student#learning'],['Progress & rewards','/student#rewards'],['Shop','/student#v2-shop']]:[]),
   ['Yoga courses','/student#opportunities'],
   ...(hasAccount?[['Payment history','/student#payment-history'],['My applications','/applications']]:[]),
  ];
  return [
   ['Dashboard','/training'],
   ['Chats','/chats'],
-  ...(hasLearning?[['My learning','/training#learning'],['My classes','/training#booked-week'],['Progress & rewards','/training#rewards']]:[]),
+  ...(hasLearning?[['My learning','/training#learning'],['My classes','/training#booked-week'],['Progress & rewards','/training#rewards'],['Shop','/shop']]:[]),
   hasLearning&&!hasAccount?['YTTC courses','/training#yttc-courses']:['YTTC programs','/training#opportunities'],
   ...(hasAccount?[['My applications','/applications'],['Payments & receipts','/training#payment-history']]:[]),
  ];

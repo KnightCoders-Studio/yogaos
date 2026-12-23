@@ -13,11 +13,13 @@ import {
   PublicWebsiteBranch,
   PublicWebsiteCourse,
   PublicWebsiteInquiryRequest,
+  PublicWebsiteProduct,
   PublicWebsiteTeacher,
   StudioWebsiteConfig,
   StudioWebsiteConfigSchema,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import { shopProducts } from '../institute/shop-stock.js';
 
 function assertUniquePageSlugs(config: StudioWebsiteConfig) {
   const seen = new Set<string>();
@@ -89,8 +91,9 @@ export class WebsiteService {
     teachers: PublicWebsiteTeacher[];
     branches: PublicWebsiteBranch[];
     courses: PublicWebsiteCourse[];
+    products: PublicWebsiteProduct[];
   }> {
-    const [batches, teachers, branches, courses] = await Promise.all([
+    const [batches, teachers, branches, courses, products] = await Promise.all([
       prisma.classBatch.findMany({
         where: {
           tenantId,
@@ -170,6 +173,7 @@ export class WebsiteService {
         orderBy: { createdAt: 'desc' },
         take: 60,
       }),
+      shopProducts(prisma, tenantId),
     ]);
 
     return {
@@ -222,6 +226,8 @@ export class WebsiteService {
       })),
       branches,
       courses,
+      // Visitors see whether an item is available, not how many are left.
+      products: products.slice(0, 100).map(({ available, ...p }) => ({ ...p, inStock: available > 0 })),
     };
   }
 
@@ -397,8 +403,8 @@ export class WebsiteService {
    */
   async getPublicShowcase(slug: string) {
     const org = await this.getActiveOrgBySlug(slug);
-    // Courses only go public through a published website: the owner has seen the page by then.
-    const { courses: _courses, ...publicData } = await this.loadPublicDataForTenant(org.id, org.currency);
+    // Courses and products only go public through a published website: the owner has seen the page by then.
+    const { courses: _courses, products: _products, ...publicData } = await this.loadPublicDataForTenant(org.id, org.currency);
     return {
       studio: { id: org.id, name: org.name, slug: org.slug, currency: org.currency, timezone: org.timezone },
       ...publicData,

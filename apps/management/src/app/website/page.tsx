@@ -40,6 +40,7 @@ import {
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StudioWebsiteRenderer } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 import { LivePreview, WebsiteHomeEditor } from '../../components/website-home-editor';
+import { PhotoPicker } from '../../components/photo-picker';
 
 type BuilderTab = 'home' | 'brand' | 'pages' | 'navigation' | 'seo' | 'preview';
 
@@ -111,10 +112,6 @@ export default function WebsiteManagerPage() {
 
   // Media Picker modal state
   const [mediaTarget, setMediaTarget] = useState<((url: string) => void) | null>(null);
-  const [mediaItems, setMediaItems] = useState<Array<{ id: string; title: string; url: string }>>([]);
-  const [mediaLoading, setMediaLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [mediaError, setMediaError] = useState('');
 
   const isOwner = activeRole === 'OWNER';
 
@@ -174,67 +171,7 @@ export default function WebsiteManagerPage() {
     });
   };
 
-  const openMediaPicker = async (onSelect: (url: string) => void) => {
-    if (!token || !activeTenantId) return;
-    setMediaTarget(() => onSelect);
-    setMediaError('');
-    setMediaLoading(true);
-    try {
-      const client = getApiClient();
-      client.setAuthToken(token);
-      client.setTenantId(activeTenantId);
-      const res = await client.getMediaAssets({ mediaType: 'IMAGE', limit: 40 });
-      const rows = Array.isArray(res?.assets)
-        ? res.assets
-        : Array.isArray(res?.items)
-        ? res.items
-        : Array.isArray(res)
-        ? res
-        : [];
-      setMediaItems(
-        rows
-          .filter((r: any) => Boolean(r?.url))
-          .map((r: any) => ({
-            id: r.id,
-            title: r.title || r.fileName || 'Studio Image',
-            url: r.url,
-          }))
-      );
-    } catch {
-      setMediaItems([]);
-    } finally {
-      setMediaLoading(false);
-    }
-  };
-
-  /** Uploads a photo from the computer, keeps it in the Media Library and uses it right away. */
-  const uploadPhoto = async (file: File) => {
-    if (!token || !activeTenantId || !mediaTarget) return;
-    setUploading(true);
-    setMediaError('');
-    try {
-      const client = getApiClient();
-      client.setAuthToken(token);
-      client.setTenantId(activeTenantId);
-      const up = await client.uploadMediaFileMultipart({ file, mediaType: 'IMAGE' });
-      await client.createMediaAsset({
-        title: file.name.replace(/\.[^.]+$/, '').slice(0, 100) || 'Website photo',
-        mediaType: 'IMAGE',
-        fileName: up.fileName,
-        fileSize: up.fileSize,
-        mimeType: up.mimeType,
-        storageKey: up.storageKey,
-        url: up.url,
-        sha256Hash: up.sha256Hash,
-      } as Parameters<typeof client.createMediaAsset>[0]);
-      mediaTarget(up.url);
-      setMediaTarget(null);
-    } catch (err: any) {
-      setMediaError(err?.message || 'The photo could not be uploaded.');
-    } finally {
-      setUploading(false);
-    }
-  };
+  const openMediaPicker = (onSelect: (url: string) => void) => setMediaTarget(() => onSelect);
 
   const handleSaveDraft = async () => {
     if (!draft || !token || !activeTenantId) return;
@@ -553,7 +490,7 @@ export default function WebsiteManagerPage() {
       </nav>
 
       {tab === 'home' && draft.landing && (
-        <WebsiteHomeEditor config={{ ...draft, landing: draft.landing }} data={previewPayload} previewUrl={homeUrl} pickImage={(onSelect) => void openMediaPicker(onSelect)} onChange={(landing) => updateDraft((p) => ({ ...p, landing }))} />
+        <WebsiteHomeEditor config={{ ...draft, landing: draft.landing }} data={previewPayload} previewUrl={homeUrl} pickImage={(onSelect) => openMediaPicker(onSelect)} onChange={(landing) => updateDraft((p) => ({ ...p, landing }))} />
       )}
 
       {/* TAB: BRAND & THEME */}
@@ -657,7 +594,7 @@ export default function WebsiteManagerPage() {
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      void openMediaPicker((url) =>
+                      openMediaPicker((url) =>
                         updateDraft((p) => ({ ...p, branding: { ...p.branding, logoUrl: url } }))
                       )
                     }
@@ -684,7 +621,7 @@ export default function WebsiteManagerPage() {
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      void openMediaPicker((url) =>
+                      openMediaPicker((url) =>
                         updateDraft((p) => ({ ...p, branding: { ...p.branding, faviconUrl: url } }))
                       )
                     }
@@ -1097,7 +1034,7 @@ export default function WebsiteManagerPage() {
                                     variant="outline"
                                     size="sm"
                                     onClick={() =>
-                                      void openMediaPicker((url) => updateSection({ imageUrl: url }))
+                                      openMediaPicker((url) => updateSection({ imageUrl: url }))
                                     }
                                   >
                                     <ImageIcon className="h-3.5 w-3.5 mr-1" />
@@ -1201,7 +1138,7 @@ export default function WebsiteManagerPage() {
                                         size="sm"
                                         className="h-7 text-xs"
                                         onClick={() =>
-                                          void openMediaPicker((url) => updateItem(item.id, { imageUrl: url }))
+                                          openMediaPicker((url) => updateItem(item.id, { imageUrl: url }))
                                         }
                                       >
                                         Library
@@ -1395,7 +1332,7 @@ export default function WebsiteManagerPage() {
                   variant="outline"
                   size="sm"
                   onClick={() =>
-                    void openMediaPicker((url) =>
+                    openMediaPicker((url) =>
                       updateDraft((p) => ({ ...p, seo: { ...p.seo, ogImageUrl: url } }))
                     )
                   }
@@ -1481,49 +1418,8 @@ export default function WebsiteManagerPage() {
         </div>
       )}
 
-      {/* MEDIA LIBRARY PICKER MODAL */}
-      {mediaTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl space-y-4 dark:border-stone-800 dark:bg-stone-900">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Choose a photo</h2>
-              <button type="button" onClick={() => setMediaTarget(null)} aria-label="Close media picker">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <label className={`flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 p-5 text-center text-sm font-semibold text-emerald-900 focus-within:ring-2 focus-within:ring-emerald-500 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200 ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
-              <UploadCloud className="h-6 w-6" aria-hidden />
-              {uploading ? 'Uploading…' : 'Upload a photo from this device'}
-              <span className="text-xs font-normal">JPG, PNG or WebP, up to 10 MB</span>
-              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void uploadPhoto(file); }} />
-            </label>
-            {mediaError && <p role="alert" className="text-sm text-rose-700">{mediaError}</p>}
-            {mediaLoading ? (
-              <p className="py-10 text-center text-xs text-stone-500">Loading media library…</p>
-            ) : mediaItems.length === 0 ? (
-              <p className="py-10 text-center text-xs text-stone-500">
-                Photos you upload will also appear here for next time.
-              </p>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {mediaItems.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      mediaTarget(m.url);
-                      setMediaTarget(null);
-                    }}
-                    className="overflow-hidden rounded-xl border border-stone-200 text-left hover:border-emerald-600 dark:border-stone-700"
-                  >
-                    <img src={m.url} alt={m.title} className="h-28 w-full object-cover" />
-                    <p className="truncate p-2 text-[11px] font-medium">{m.title}</p>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+            {mediaTarget && token && activeTenantId && (
+        <PhotoPicker token={token} tenant={activeTenantId} onClose={() => setMediaTarget(null)} onPick={(url) => { mediaTarget(url); setMediaTarget(null); }} />
       )}
     </div>
   );

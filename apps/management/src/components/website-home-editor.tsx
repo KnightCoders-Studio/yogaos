@@ -24,6 +24,7 @@ const META: Record<Key, Meta> = {
   about: { label: 'About us', hint: 'Your story and what makes the studio special.', text: 'Your story', image: 'Photo', card: { one: 'Point', add: 'Add point', title: 'Title', text: 'Description' } },
   teachers: { label: 'Teachers', hint: 'Staff teachers appear by themselves. Add a photo and bio, or add someone who has no login.', text: 'Intro', card: { one: 'Teacher', add: 'Add teacher', title: 'Name', subtitle: 'Role, e.g. Senior Hatha teacher', text: 'Bio', image: true } },
   courses: { label: 'Courses', hint: 'Open courses from Institute Management appear by themselves with their real fee.', text: 'Intro', card: { one: 'Course', add: 'Add course', title: 'Name', subtitle: 'Price text, e.g. ₹9,000', text: 'Description', image: true } },
+  shop: { label: 'Shop', hint: 'Products for sale from Inventory & Shop appear by themselves with their real price.', text: 'Intro', card: { one: 'Product', add: 'Add product card', title: 'Name', subtitle: 'Price text, e.g. ₹799', text: 'Description', image: true } },
   gallery: { label: 'Photo gallery', hint: 'Photos of your studio and classes.', text: 'Intro', card: { one: 'Photo', add: 'Add photo', subtitle: 'Category, e.g. Studio', title: 'Caption', image: true } },
   reviews: { label: 'Student reviews', hint: 'Shown once you add a review. Use real words from your students.', text: 'Intro', card: { one: 'Review', add: 'Add review', title: 'Student name', subtitle: 'About them, e.g. Member since 2024', text: 'What they said', image: true } },
   steps: { label: 'How to start', hint: 'Simple steps for new visitors.', text: 'Intro', card: { one: 'Step', add: 'Add step', title: 'Title', text: 'Description' } },
@@ -51,6 +52,7 @@ export function WebsiteHomeEditor({ config, data, previewUrl, onChange, pickImag
   const records: Partial<Record<Key, StudioRecord[]>> = {
     teachers: data?.teachers.map((t) => ({ id: t.id, name: t.displayName, note: t.bio || 'From your staff list' })) ?? [],
     courses: data?.courses.map((c) => ({ id: c.id, name: c.name, note: `${c.hours} hours · ₹${(c.feeMinor / 100).toLocaleString('en-IN')}` })) ?? [],
+    shop: data?.products.map((p) => ({ id: p.id, name: p.name, note: `₹${(p.priceMinor / 100).toLocaleString('en-IN')} · ${p.inStock ? 'In stock' : 'Out of stock'}` })) ?? [],
     classes: data?.batches.map((b) => ({ id: b.id, name: b.name, note: b.branchName })) ?? [],
   };
   const setBlock = (key: Key, block: WebsiteLandingBlock) => onChange({ ...landing, [key]: block });
@@ -67,7 +69,7 @@ export function WebsiteHomeEditor({ config, data, previewUrl, onChange, pickImag
         </>}
       </div>
       {isOpen && <div className="space-y-4 border-t border-stone-200 p-4 dark:border-stone-800">
-        <p className="text-xs text-stone-500">{meta.hint}{key === 'teachers' && <> <Link className="underline" href="/teachers">Staff teachers</Link></>}{key === 'courses' && <> <Link className="underline" href="/institute?section=courses">Create a real course</Link></>}{key === 'classes' && <> <Link className="underline" href="/classes">Manage batches</Link></>}</p>
+        <p className="text-xs text-stone-500">{meta.hint}{key === 'teachers' && <> <Link className="underline" href="/teachers">Staff teachers</Link></>}{key === 'courses' && <> <Link className="underline" href="/institute?section=courses">Create a real course</Link></>}{key === 'shop' && <> <Link className="underline" href="/inventory">Manage products</Link></>}{key === 'classes' && <> <Link className="underline" href="/classes">Manage batches</Link></>}</p>
         {key !== 'hero' && <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-xs font-medium">Heading<input className={field} maxLength={180} value={block.title} onChange={(e) => setBlock(key, { ...block, title: e.target.value })} /></label>
           {key !== 'cta' && <label className="text-xs font-medium">Small line above<input className={field} maxLength={80} value={block.kicker} onChange={(e) => setBlock(key, { ...block, kicker: e.target.value })} /></label>}

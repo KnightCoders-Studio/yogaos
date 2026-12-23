@@ -296,6 +296,9 @@ model Organization {
   institute_productCategories InstituteProductCategory[]
   institute_stock             InstituteStockMovement[]
   institute_orders            InstituteStoreOrder[]
+  institute_kit_issues        InstituteKitIssue[]
+  institute_order_pickups     InstituteOrderPickup[]
+  institute_refund_requests   InstituteRefundRequest[]
   institute_expenses          InstituteExpense[]
   institute_staffSalaries     InstituteStaffSalary[]
   institute_feedback          InstituteFeedback[]
@@ -529,6 +532,8 @@ model Student {
   InstituteEnrollment_studentId_back     InstituteEnrollment[]     @relation("InstituteEnrollment_studentId")
   InstituteProgramBooking_studentId_back InstituteProgramBooking[] @relation("InstituteProgramBooking_studentId")
   InstituteStoreOrder_studentId_back     InstituteStoreOrder[]     @relation("InstituteStoreOrder_studentId")
+  kitIssues                              InstituteKitIssue[]
+  refundRequests                         InstituteRefundRequest[]
   InstituteFeedback_studentId_back       InstituteFeedback[]       @relation("InstituteFeedback_studentId")
 
   @@unique([tenantId, academyUserId])
@@ -2444,9 +2449,20 @@ model InstituteProduct {
   priceMinor                            Int
   reorderLevel                          Int
   status                                String
+  description                           String?
+  imageUrl                              String?
+  /// SALE = sold in the shop, INTERNAL = YTTC/studio use only, BOTH = sold, with keepForStudio units held back
+  usage                                 String                   @default("SALE")
+  keepForStudio                         Int                      @default(0)
+  /// Average purchase cost of one unit; staff only
+  costMinor                             Int?
+  unit                                  String                   @default("pcs")
+  supplier                              String?
+  barcode                               String?
   organization                          Organization             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   InstituteStockMovement_productId_back InstituteStockMovement[] @relation("InstituteStockMovement_productId")
   InstituteStoreOrder_productId_back    InstituteStoreOrder[]    @relation("InstituteStoreOrder_productId")
+  kitIssues                             InstituteKitIssue[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, sku])
@@ -2463,10 +2479,15 @@ model InstituteStockMovement {
   kind          String
   quantity      Int
   reason        String
+  /// OPENING, PURCHASE, SALE, RETURN, KIT, DAMAGE, STUDIO_USE, SUPPLIER_RETURN, COUNT or ADJUSTMENT
+  type          String           @default("ADJUSTMENT")
+  unitCostMinor Int?
+  userId        String?
   organization  Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
+  @@index([tenantId, productId])
 }
 
 model InstituteStoreOrder {
@@ -2474,19 +2495,97 @@ model InstituteStoreOrder {
   tenantId       String
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
+  /// Lines bought together share one checkout; each row is one product
+  checkoutId     String           @default(uuid())
   productId      String
   rel_productId  InstituteProduct @relation("InstituteStoreOrder_productId", fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_productId_fkey")
   studentId      String?
   rel_studentId  Student?         @relation("InstituteStoreOrder_studentId", fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict, map: "InstituteStoreOrder_studentId_fkey")
   quantity       Int
-  paymentMode    String
+  /// Null until the studio confirms the payment of a student's order
+  paymentMode    String?
   reference      String?
   unitPriceMinor Int
   totalMinor     Int
+  /// PENDING → CONFIRMED (paid, ready to collect) → HANDED_OVER; or CANCELLED
+  status         String           @default("HANDED_OVER")
+  /// COUNTER (sold by staff) or STUDENT (ordered from the student dashboard)
+  source         String           @default("COUNTER")
+  paymentChoice  String?
+  onlineTestPaid Boolean          @default(false)
+  customerName   String?
+  paidAt         DateTime?        @default(now())
+  handedOverAt   DateTime?
+  cancelReason   String?
   organization   Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@unique([tenantId, id])
+  @@index([tenantId, checkoutId])
   @@index([tenantId, createdAt])
+  @@index([tenantId, status])
+}
+
+/// Code a student shows when collecting an order. Kept apart from the order so staff lists never contain it.
+model InstituteOrderPickup {
+  checkoutId     String       @id
+  tenantId       String
+  code           String
+  failedAttempts Int          @default(0)
+  lockedUntil    DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+}
+
+/// Refund asked for by a student (issue and photos) and answered by the studio
+model InstituteRefundRequest {
+  id              String       @id @default(uuid())
+  tenantId        String
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  checkoutId      String
+  studentId       String
+  /// Order rows the refund is for
+  lineIds         String[]
+  issue           String
+  /// File names in the private refunds folder
+  photos          String[]
+  amountMinor     Int
+  /// PENDING, APPROVED or REJECTED
+  status          String       @default("PENDING")
+  refundMode      String?
+  reference       String?
+  staffNote       String?
+  /// Whether the items went back on the shelf (false = written off as damaged)
+  restocked       Boolean?
+  decidedAt       DateTime?
+  decidedByUserId String?
+  student         Student      @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  organization    Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, status])
+  @@index([tenantId, checkoutId])
+}
+
+/// Item given to a YTTC trainee from the studio's stock (mat, manual, props…).
+model InstituteKitIssue {
+  id             String           @id @default(uuid())
+  tenantId       String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  productId      String
+  studentId      String
+  quantity       Int
+  note           String?
+  issuedByUserId String?
+  returnedAt     DateTime?
+  product        InstituteProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  student        Student          @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Restrict)
+  organization   Organization     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, studentId])
 }
 
 model InstituteExpense {

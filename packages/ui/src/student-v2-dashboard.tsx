@@ -151,6 +151,8 @@ export interface StudentV2DashboardViewProps {
   admissionsSlot?: React.ReactNode;
   /** Studio classes (regular & fixed-duration) with fee plans and the student's own fees. */
   classesSlot?: React.ReactNode;
+  /** Studio shop: products and the student's own orders. */
+  shopSlot?: React.ReactNode;
   attendanceExtrasSlot?: React.ReactNode;
   onTabChange?: (tabId: StudentModuleBarId) => void;
 }
@@ -220,6 +222,7 @@ export type StudentModuleBarId =
   | 'v2-payments'
   | 'v2-admissions'
   | 'v2-classes'
+  | 'v2-shop'
   | 'v2-account';
 
 export function StudentV2DashboardView({
@@ -245,6 +248,7 @@ export function StudentV2DashboardView({
   paymentsSlot,
   admissionsSlot,
   classesSlot,
+  shopSlot,
   attendanceExtrasSlot,
   onTabChange,
 }: StudentV2DashboardViewProps) {
@@ -260,11 +264,12 @@ export function StudentV2DashboardView({
       { id: 'v2-attendance', label: 'Attendance' },
       { id: 'v2-resources', label: practiceSlot !== undefined ? 'Practice' : 'Practice Resources' },
     ];
+    if (shopSlot !== undefined) base.push({ id: 'v2-shop', label: 'Shop' });
     if (paymentsSlot !== undefined) base.push({ id: 'v2-payments', label: 'Payments' });
     if (admissionsSlot !== undefined) base.push({ id: 'v2-admissions', label: 'Admissions' });
     base.push({ id: 'v2-account', label: 'Account' });
     return base;
-  }, [practiceSlot, paymentsSlot, admissionsSlot, classesSlot]);
+  }, [practiceSlot, paymentsSlot, admissionsSlot, classesSlot, shopSlot]);
 
   useEffect(() => {
     const resolveHash = (raw: string): StudentModuleBarId => {
@@ -275,6 +280,7 @@ export function StudentV2DashboardView({
       if (h === 'v2-calendar' || h === 'booked-week') return 'v2-calendar';
       if (h === 'v2-attendance') return 'v2-attendance';
       if (h === 'v2-resources' || h === 'practice' || h === 'rewards' || h === 'learning') return 'v2-resources';
+      if ((h === 'v2-shop' || h === 'shop') && shopSlot !== undefined) return 'v2-shop';
       if ((h === 'v2-payments' || h === 'payment-history') && paymentsSlot !== undefined) return 'v2-payments';
       if ((h === 'v2-admissions' || h === 'my-applications' || h === 'opportunities') && admissionsSlot !== undefined) return 'v2-admissions';
       return 'v2-dashboard';
@@ -291,7 +297,7 @@ export function StudentV2DashboardView({
       window.removeEventListener('hashchange', syncHash);
       window.removeEventListener('popstate', syncHash);
     };
-  }, [paymentsSlot, admissionsSlot, classesSlot, onTabChange]);
+  }, [paymentsSlot, admissionsSlot, classesSlot, shopSlot, onTabChange]);
 
   const selectSection = (id: StudentModuleBarId) => {
     setActiveSection(id);
@@ -1325,6 +1331,13 @@ export function StudentV2DashboardView({
           {activeSection === 'v2-classes' && classesSlot !== undefined && (
             <section id="v2-classes" className="space-y-6 animate-tab-enter">
               {classesSlot}
+            </section>
+          )}
+
+          {/* Shop (SELF mode lazy slot) */}
+          {activeSection === 'v2-shop' && shopSlot !== undefined && (
+            <section id="v2-shop" className="space-y-6 animate-tab-enter">
+              {shopSlot}
             </section>
           )}
 

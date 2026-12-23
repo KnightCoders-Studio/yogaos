@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import {useRouter} from 'next/navigation';
 import {ArrowRight,BookOpen,CalendarDays,GraduationCap,Search,CheckCircle2,RefreshCw} from 'lucide-react';
 import {useAuth} from '../context/auth-context';
+import {ShopPanel} from './shop-panel';
 import {StudentClassesPanel} from './student-classes-panel';
 import {instituteRequest,cardStyle,buttonStyle,secondaryStyle,inputStyle} from '../lib/institute-api';
 import {getApiClient} from '@yogaos/api-client';
@@ -141,6 +142,7 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
    paymentsSlot={user&&token?<AcademyPaymentHistory key={`payments-${token}`} token={token}/>:<div className={cardStyle}><p className="text-sm text-stone-600 dark:text-stone-300">Payment history and receipts are available when signed in with an Academy account.</p></div>}
    admissionsSlot={admissionsContent}
    classesSlot={<StudentClassesPanel studentToken={studentToken}/>}
+   shopSlot={<ShopPanel token={studentToken}/>}
   />
   {(seqLoading||seqError||seqModal)&&<StudentDialog onClose={()=>{seqRequest.current++;setSeqModal(null);setSeqError(null);setSeqLoading(false);}}><div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl space-y-3 dark:border-stone-800 dark:bg-stone-900"><div className="flex items-start justify-between gap-2"><div><p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Practice Sequence · Read-Only</p><h3 className="text-lg font-semibold">{seqModal?`${seqModal.title} (v${seqModal.version})`:'Loading sequence…'}</h3>{seqModal&&<p className="text-xs text-stone-500">{seqModal.batchName} · {Math.max(1,Math.round(seqModal.totalDurationMs/60000))} min</p>}</div><button type="button" className={secondaryStyle} onClick={()=>{seqRequest.current++;setSeqModal(null);setSeqError(null);setSeqLoading(false);}}>Close</button></div>{seqLoading&&<p className="py-6 text-center text-xs text-stone-500">Loading steps…</p>}{seqError&&<p role="alert" className="text-xs text-rose-600">{seqError}</p>}{seqModal&&(seqModal.items.length===0?<p className="py-6 text-center text-xs text-stone-500">This published sequence has no timeline items yet.</p>:<ol className="divide-y divide-stone-100 text-xs dark:divide-stone-800">{seqModal.items.map((item,i)=><li key={item.id} className="py-2.5 flex items-center justify-between gap-2"><span><strong>{i+1}.</strong> {item.title} <span className="text-stone-400">({item.type})</span></span><span className="font-mono text-stone-500">{Math.round(item.durationMs/1000)}s</span></li>)}</ol>)}</div></StudentDialog>}
   {livePresSessionId&&<StudentDialog onClose={()=>setLivePresSessionId(null)}><div className="w-[92vw] max-w-6xl bg-stone-950 p-2 sm:p-3"><div className="mb-2 flex justify-end"><button type="button" className={secondaryStyle} onClick={()=>setLivePresSessionId(null)}>Close</button></div><SharedConductorDisplay sessionId={livePresSessionId} participant failClosed pollMs={3000} load={loadStudentDisplay}/></div></StudentDialog>}

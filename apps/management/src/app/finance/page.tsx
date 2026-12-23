@@ -207,6 +207,7 @@ export default function UnifiedFinancePage() {
         <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Pending Payments ({totals.pendingPaymentsCount})</p><p className="mt-1 text-xl font-bold">{money(totals.pendingPaymentsAmount, cur)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Failed Payments ({totals.failedPaymentsCount})</p><p className="mt-1 text-xl font-bold text-rose-600">{money(totals.failedPaymentsAmount, cur)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Teacher Payouts (Paid / Pending)</p><p className="mt-1 text-base font-bold">{money(totals.teacherPayoutsPaid, cur)} / {money(totals.teacherPayoutsPending, cur)}</p><p className="text-[10px] text-stone-400">Recorded payouts — not proof of bank transfer</p></CardContent></Card>
+        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Store Sales</p><p className="mt-1 text-xl font-bold text-emerald-700">{money(totals.storeSalesTotal, cur)}</p><p className="text-[10px] text-stone-500">Paid shop orders and counter sales</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Studio Expenses</p><p className="mt-1 text-xl font-bold">{money(totals.studioExpensesTotal, cur)}</p><p className="text-[10px] text-stone-500">Net Cash Position: {money(totals.netOperatingCashPosition, cur)}</p></CardContent></Card>
       </div>
 

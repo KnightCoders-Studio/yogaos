@@ -85,7 +85,7 @@ function AcademyUnifiedLoginContent() {
         })
       );
       window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-      router.replace(`/${studentJourney}`);
+      router.replace(safeApplication(searchParams.get('next')) ?? `/${studentJourney}`);
       return;
     }
 

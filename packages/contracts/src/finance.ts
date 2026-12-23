@@ -32,6 +32,8 @@ export interface FinanceSummaryTotals {
   teacherPayoutsPaid: number;
   teacherPayoutsPending: number;
   studioExpensesTotal: number;
+  /** Paid shop sales; not part of the fee collections above. */
+  storeSalesTotal: number;
   netOperatingCashPosition: number;
   taxConfigComplete: boolean;
   isGstRegistered: boolean;

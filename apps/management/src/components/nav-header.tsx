@@ -26,6 +26,7 @@ import {
   ChevronDown,
   MessageSquare,
   Bell,
+  ShoppingBag,
 } from 'lucide-react';
 const operations = [
   ['Dashboard', '/dashboard', LayoutDashboard],
@@ -39,6 +40,7 @@ const operations = [
   ['Classes & batches', '/classes', BookOpen],
   ['Attendance', '/instructor/attendance', ClipboardCheck],
   ['Join requests & payments', '/website/registrations', ClipboardCheck],
+  ['Inventory & Shop', '/inventory', ShoppingBag],
   ['Institute Management', '/institute', Building2],
   ['Teachers', '/teachers', UserCheck],
   ['Leads', '/leads', Users],
@@ -65,7 +67,7 @@ const operationSections = [
   { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes', '/instructor/attendance', '/website/registrations'] },
   { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/finance', '/billing/invoices', '/billing', '/payroll'] },
-  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/engagement', '/reports', '/settings'] },
+  { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/inventory', '/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/engagement', '/reports', '/settings'] },
 ] as const;
 const teachingSections = [
   { id: 'teaching', label: 'My teaching', Icon: GraduationCap, hrefs: ['/chats', '/reminders', '/instructor/sequences', '/teaching', '/classes/schedule'] },
