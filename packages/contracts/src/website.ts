@@ -1,24 +1,9 @@
 import { z } from 'zod';
 
-/** Allows only http(s) URLs or safe relative paths — blocks javascript:, data:, vbscript:, etc. */
-export const SafeUrlSchema = z
-  .string()
-  .trim()
-  .max(2048)
-  .refine(
-    (val) => {
-      if (val === '') return true;
-      if (val.startsWith('/') && !val.startsWith('//')) return true;
-      if (val.startsWith('#')) return true;
-      try {
-        const parsed = new URL(val);
-        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-      } catch {
-        return false;
-      }
-    },
-    { message: 'URL must start with https://, http://, /, or #' }
-  );
+import { SafeUrlSchema } from './website-url.js';
+import { createDefaultWebsiteLanding, WebsiteLandingSchema } from './website-landing.js';
+
+export { SafeUrlSchema };
 
 export const SafeHexColorSchema = z
   .string()
@@ -158,6 +143,8 @@ export const StudioWebsiteConfigSchema = z.object({
   }),
   navigation: z.array(WebsiteNavItemSchema).max(20).default([]),
   pages: z.array(WebsitePageSchema).min(1).max(30),
+  /** The home page. Websites saved before it existed get the default one when they are read. */
+  landing: WebsiteLandingSchema.optional(),
 });
 
 export type WebsiteBranding = z.infer<typeof WebsiteBrandingSchema>;
@@ -230,6 +217,16 @@ export interface PublicWebsiteTeacher {
   teachingStyles: string[];
 }
 
+export interface PublicWebsiteCourse {
+  id: string;
+  name: string;
+  kind: string;
+  hours: number;
+  durationDays: number;
+  feeMinor: number;
+  imageUrl: string | null;
+}
+
 export interface PublicWebsiteBranch {
   id: string;
   name: string;
@@ -252,6 +249,7 @@ export interface PublicStudioWebsitePayload {
   config: StudioWebsiteConfig;
   batches: PublicWebsiteBatchSummary[];
   teachers: PublicWebsiteTeacher[];
+  courses: PublicWebsiteCourse[];
   branches: PublicWebsiteBranch[];
 }
 
@@ -279,6 +277,7 @@ export function createDefaultStudioWebsiteConfig(
   const safeName = studioName.trim() || 'Yoga Studio';
   const base = `/site/${slug}`;
   return {
+    landing: createDefaultWebsiteLanding(safeName),
     branding: {
       studioName: safeName,
       tagline: 'Mindful movement, authentic practice, and welcoming community.',
@@ -296,7 +295,7 @@ export function createDefaultStudioWebsiteConfig(
       phone: '',
       whatsapp: '',
       address: '',
-      hours: 'Mon – Sat · 6:00 AM – 8:00 PM',
+      hours: '',
       mapUrl: '',
     },
     social: {

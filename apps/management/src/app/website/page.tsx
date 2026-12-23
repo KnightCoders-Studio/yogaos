@@ -9,6 +9,7 @@ import {
   Globe,
   Image as ImageIcon,
   Layers,
+  LayoutTemplate,
   Monitor,
   Palette,
   Plus,
@@ -38,8 +39,9 @@ import {
 } from '@yogaos/contracts';
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StudioWebsiteRenderer } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
+import { LivePreview, WebsiteHomeEditor } from '../../components/website-home-editor';
 
-type BuilderTab = 'brand' | 'pages' | 'navigation' | 'seo' | 'preview';
+type BuilderTab = 'home' | 'brand' | 'pages' | 'navigation' | 'seo' | 'preview';
 
 const SECTION_LABELS: Record<WebsiteSectionType, string> = {
   HERO: 'Hero Banner',
@@ -92,7 +94,7 @@ export default function WebsiteManagerPage() {
   const [state, setState] = useState<OwnerStudioWebsiteState | null>(null);
   const [draft, setDraft] = useState<StudioWebsiteConfig | null>(null);
   const [previewPayload, setPreviewPayload] = useState<PublicStudioWebsitePayload | null>(null);
-  const [tab, setTab] = useState<BuilderTab>('brand');
+  const [tab, setTab] = useState<BuilderTab>('home');
   const [selectedPageId, setSelectedPageId] = useState<string>('');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [previewPageSlug, setPreviewPageSlug] = useState<string>('home');
@@ -111,6 +113,8 @@ export default function WebsiteManagerPage() {
   const [mediaTarget, setMediaTarget] = useState<((url: string) => void) | null>(null);
   const [mediaItems, setMediaItems] = useState<Array<{ id: string; title: string; url: string }>>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [mediaError, setMediaError] = useState('');
 
   const isOwner = activeRole === 'OWNER';
 
@@ -140,7 +144,7 @@ export default function WebsiteManagerPage() {
       setSelectedPageId((prev) =>
         ownerState.draftConfig.pages.some((p) => p.id === prev)
           ? prev
-          : ownerState.draftConfig.pages[0]?.id ?? ''
+          : ownerState.draftConfig.pages.find((p) => p.slug !== 'home')?.id ?? ''
       );
       setDirty(false);
     } catch (err: any) {
@@ -154,6 +158,13 @@ export default function WebsiteManagerPage() {
     void loadState();
   }, [loadState]);
 
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
   const updateDraft = (updater: (prev: StudioWebsiteConfig) => StudioWebsiteConfig) => {
     setDraft((prev) => {
       if (!prev) return prev;
@@ -166,6 +177,7 @@ export default function WebsiteManagerPage() {
   const openMediaPicker = async (onSelect: (url: string) => void) => {
     if (!token || !activeTenantId) return;
     setMediaTarget(() => onSelect);
+    setMediaError('');
     setMediaLoading(true);
     try {
       const client = getApiClient();
@@ -192,6 +204,35 @@ export default function WebsiteManagerPage() {
       setMediaItems([]);
     } finally {
       setMediaLoading(false);
+    }
+  };
+
+  /** Uploads a photo from the computer, keeps it in the Media Library and uses it right away. */
+  const uploadPhoto = async (file: File) => {
+    if (!token || !activeTenantId || !mediaTarget) return;
+    setUploading(true);
+    setMediaError('');
+    try {
+      const client = getApiClient();
+      client.setAuthToken(token);
+      client.setTenantId(activeTenantId);
+      const up = await client.uploadMediaFileMultipart({ file, mediaType: 'IMAGE' });
+      await client.createMediaAsset({
+        title: file.name.replace(/\.[^.]+$/, '').slice(0, 100) || 'Website photo',
+        mediaType: 'IMAGE',
+        fileName: up.fileName,
+        fileSize: up.fileSize,
+        mimeType: up.mimeType,
+        storageKey: up.storageKey,
+        url: up.url,
+        sha256Hash: up.sha256Hash,
+      } as Parameters<typeof client.createMediaAsset>[0]);
+      mediaTarget(up.url);
+      setMediaTarget(null);
+    } catch (err: any) {
+      setMediaError(err?.message || 'The photo could not be uploaded.');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -308,7 +349,8 @@ export default function WebsiteManagerPage() {
   }
 
   const activePage: WebsitePage | undefined =
-    draft.pages.find((p) => p.id === selectedPageId) ?? draft.pages[0];
+    draft.pages.find((p) => p.id === selectedPageId && p.slug !== 'home') ?? draft.pages.find((p) => p.slug !== 'home');
+  const homeUrl = `${academyBaseUrl}/website-preview`;
   const liveUrl = `${academyBaseUrl}${state.publicBasePath}`;
   const previewPage =
     draft.pages.find((p) => p.slug === previewPageSlug) ?? draft.pages[0];
@@ -397,7 +439,7 @@ export default function WebsiteManagerPage() {
             {dirty && <Badge variant="default">Unsaved Changes</Badge>}
           </div>
           <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
-            Customize your studio&apos;s public website using structured sections and live Batch V2 data.
+            Change photos, texts, teachers, courses and colours. Visitors see your changes after you press Publish.
             {state.publishedAt ? ` Last published ${new Date(state.publishedAt).toLocaleString()}.` : ''}
           </p>
         </div>
@@ -485,11 +527,12 @@ export default function WebsiteManagerPage() {
       <nav aria-label="Website Builder sections" className="flex gap-1 overflow-x-auto rounded-xl border border-stone-200 bg-white p-1.5 text-xs font-medium dark:border-stone-800 dark:bg-stone-950 sm:text-sm">
         {(
           [
-            ['brand', 'Brand & Theme', Palette],
-            ['pages', 'Pages & Sections', Layers],
-            ['navigation', 'Navigation', Navigation],
-            ['seo', 'SEO & Metadata', Search],
-            ['preview', 'Draft Preview', Eye],
+            ['home', 'Home page', LayoutTemplate],
+            ['brand', 'Logo & contact', Palette],
+            ['seo', 'Google & sharing', Search],
+            ['pages', 'Extra pages', Layers],
+            ['navigation', 'Extra pages menu', Navigation],
+            ['preview', 'Preview', Eye],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -508,6 +551,10 @@ export default function WebsiteManagerPage() {
           </button>
         ))}
       </nav>
+
+      {tab === 'home' && draft.landing && (
+        <WebsiteHomeEditor config={{ ...draft, landing: draft.landing }} data={previewPayload} previewUrl={homeUrl} pickImage={(onSelect) => void openMediaPicker(onSelect)} onChange={(landing) => updateDraft((p) => ({ ...p, landing }))} />
+      )}
 
       {/* TAB: BRAND & THEME */}
       {tab === 'brand' && (
@@ -653,7 +700,7 @@ export default function WebsiteManagerPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-lg">Colors & Typography</CardTitle>
-              <CardDescription className="text-xs">Safe hex colors and curated font presets.</CardDescription>
+              <CardDescription className="text-xs">Only for the extra pages. The home page colour is under Home page.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
@@ -730,7 +777,7 @@ export default function WebsiteManagerPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-lg">Contact Details</CardTitle>
-              <CardDescription className="text-xs">Displayed on your Contact page and inquiry section.</CardDescription>
+              <CardDescription className="text-xs">Shown on your website. Empty fields use your branch details.</CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(
@@ -800,7 +847,7 @@ export default function WebsiteManagerPage() {
                 <CardTitle className="text-base">Pages</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
-                {draft.pages.map((p) => (
+                {draft.pages.filter((p) => p.slug !== 'home').map((p) => (
                   <button
                     key={p.id}
                     type="button"
@@ -1378,7 +1425,7 @@ export default function WebsiteManagerPage() {
                 ))}
               </select>
             </div>
-            <div className="flex items-center gap-1">
+            {previewPage.slug !== 'home' && <div className="flex items-center gap-1">
               <Button
                 type="button"
                 variant={previewDevice === 'desktop' ? 'primary' : 'outline'}
@@ -1397,9 +1444,10 @@ export default function WebsiteManagerPage() {
                 <Smartphone className="h-3.5 w-3.5 mr-1" />
                 Mobile
               </Button>
-            </div>
+            </div>}
           </div>
 
+          {previewPage.slug === 'home' ? <LivePreview config={draft} data={previewPayload} url={homeUrl} /> : (
           <div
             className={`mx-auto overflow-hidden rounded-2xl border border-stone-300/90 shadow-xl transition-all duration-300 ease-out dark:border-stone-700 ${
               previewDevice === 'mobile' ? 'max-w-[390px]' : 'w-full'
@@ -1429,6 +1477,7 @@ export default function WebsiteManagerPage() {
               }}
             />
           </div>
+          )}
         </div>
       )}
 
@@ -1437,16 +1486,23 @@ export default function WebsiteManagerPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-2xl max-h-[80vh] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl space-y-4 dark:border-stone-800 dark:bg-stone-900">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Select Image from Media Library</h2>
+              <h2 className="text-base font-semibold">Choose a photo</h2>
               <button type="button" onClick={() => setMediaTarget(null)} aria-label="Close media picker">
                 <X className="h-5 w-5" />
               </button>
             </div>
+            <label className={`flex cursor-pointer flex-col items-center gap-1 rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 p-5 text-center text-sm font-semibold text-emerald-900 focus-within:ring-2 focus-within:ring-emerald-500 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200 ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+              <UploadCloud className="h-6 w-6" aria-hidden />
+              {uploading ? 'Uploading…' : 'Upload a photo from this device'}
+              <span className="text-xs font-normal">JPG, PNG or WebP, up to 10 MB</span>
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void uploadPhoto(file); }} />
+            </label>
+            {mediaError && <p role="alert" className="text-sm text-rose-700">{mediaError}</p>}
             {mediaLoading ? (
               <p className="py-10 text-center text-xs text-stone-500">Loading media library…</p>
             ) : mediaItems.length === 0 ? (
               <p className="py-10 text-center text-xs text-stone-500">
-                No uploaded images found in your Media Library. Upload images in Studio → Media Library first, or paste an image URL.
+                Photos you upload will also appear here for next time.
               </p>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

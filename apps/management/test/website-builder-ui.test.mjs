@@ -17,6 +17,8 @@ test('Owner Website Builder enforces OWNER role, uses shared renderer, Media Lib
   assert.match(page, /saveWebsiteDraft/);
   assert.match(page, /publishWebsite/);
   assert.match(page, /restoreWebsiteDraft/);
+  assert.match(page, /WebsiteHomeEditor/);
+  assert.match(page, /uploadMediaFileMultipart/);
   assert.match(page, /Desktop/);
   assert.match(page, /Mobile/);
 });
@@ -42,7 +44,7 @@ test('Academy public website routes render published pages and Batch V2 detail v
   const detail = readRepo('apps/academy/src/app/site/[slug]/classes/[batchId]/page.tsx');
   const shared = readRepo('packages/ui/src/studio-website-renderer.tsx');
 
-  assert.match(home, /StudioWebsiteRenderer/);
+  assert.match(home, /StudioLanding site=\{published\}/);
   assert.match(home, /getPublicWebsite/);
   assert.match(dyn, /PublishedStudioPage/);
   assert.match(detail, /getPublicWebsiteBatch/);
@@ -50,4 +52,19 @@ test('Academy public website routes render published pages and Batch V2 detail v
   assert.match(detail, /Weekly Schedule/);
   assert.match(shared, /WebsiteInquiryForm/);
   assert.doesNotMatch(shared, /dangerouslySetInnerHTML/);
+});
+
+test('Home page builder and public home page share one design; the preview only trusts the management app', () => {
+  const root = readRepo('apps/academy/src/app/page.tsx');
+  const landing = readRepo('apps/academy/src/components/studio-landing.tsx');
+  const preview = readRepo('apps/academy/src/app/website-preview/page.tsx');
+  const editor = readRepo('apps/management/src/components/website-home-editor.tsx');
+  assert.match(root, /StudioLanding site=\{publishedSite\}/);
+  assert.match(landing, /createDefaultWebsiteLanding/);
+  assert.match(landing, /if \(preview\) \{ setError/);
+  assert.doesNotMatch(landing, /dangerouslySetInnerHTML/);
+  assert.match(preview, /event\.origin !== origin/);
+  assert.match(preview, /StudioWebsiteConfigSchema\.safeParse/);
+  assert.match(preview, /StudioLanding site=\{site\} preview/);
+  assert.match(editor, /website-draft/);
 });

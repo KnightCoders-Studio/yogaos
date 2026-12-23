@@ -1,5 +1,9 @@
 import type { Config } from 'tailwindcss';
 
+// Studio websites recolour these two families (src/lib/site-theme.ts); the fallbacks are Tailwind's own shades.
+const site = (name: string, shades: Record<number, string>) =>
+  Object.fromEntries(Object.entries(shades).map(([shade, rgb]) => [shade, `rgb(var(--site-${name}-${shade}, ${rgb}) / <alpha-value>)`]));
+
 const config: Config = {
   darkMode: 'class',
   content: [
@@ -49,6 +53,8 @@ const config: Config = {
           'accent-text': 'var(--yoga-accent-text)',
           ring: 'var(--yoga-ring)',
         },
+        emerald: site('main', { 50: '236 253 245', 100: '209 250 229', 200: '167 243 208', 300: '110 231 183', 400: '52 211 153', 500: '16 185 129', 600: '5 150 105', 700: '4 120 87', 800: '6 95 70', 900: '6 78 59', 950: '2 44 34' }),
+        lime: site('accent', { 100: '236 252 203', 200: '217 249 157', 300: '190 242 100', 400: '163 230 53', 600: '101 163 13' }),
         brand: {
           50: '#ecfdf5',
           100: '#d1fae5',

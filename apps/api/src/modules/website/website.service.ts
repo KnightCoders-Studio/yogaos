@@ -6,10 +6,12 @@ import {
 import { prisma, LeadSource, LeadStatus } from '@yogaos/database';
 import {
   createDefaultStudioWebsiteConfig,
+  createDefaultWebsiteLanding,
   OwnerStudioWebsiteState,
   PublicStudioWebsitePayload,
   PublicWebsiteBatchSummary,
   PublicWebsiteBranch,
+  PublicWebsiteCourse,
   PublicWebsiteInquiryRequest,
   PublicWebsiteTeacher,
   StudioWebsiteConfig,
@@ -30,13 +32,18 @@ function assertUniquePageSlugs(config: StudioWebsiteConfig) {
   }
 }
 
+/** Websites saved before the home page editor existed get the default home page. */
+function withLanding(config: StudioWebsiteConfig): StudioWebsiteConfig {
+  return config.landing ? config : { ...config, landing: createDefaultWebsiteLanding(config.branding.studioName) };
+}
+
 function parseConfigOrFallback(
   raw: unknown,
   studioName: string,
   slug: string
 ): StudioWebsiteConfig {
   const parsed = StudioWebsiteConfigSchema.safeParse(raw);
-  if (parsed.success) return parsed.data;
+  if (parsed.success) return withLanding(parsed.data);
   return createDefaultStudioWebsiteConfig(studioName, slug);
 }
 
@@ -81,8 +88,9 @@ export class WebsiteService {
     batches: PublicWebsiteBatchSummary[];
     teachers: PublicWebsiteTeacher[];
     branches: PublicWebsiteBranch[];
+    courses: PublicWebsiteCourse[];
   }> {
-    const [batches, teachers, branches] = await Promise.all([
+    const [batches, teachers, branches, courses] = await Promise.all([
       prisma.classBatch.findMany({
         where: {
           tenantId,
@@ -156,6 +164,12 @@ export class WebsiteService {
         },
         orderBy: { name: 'asc' },
       }),
+      prisma.instituteCourse.findMany({
+        where: { tenantId, status: 'OPEN' },
+        select: { id: true, name: true, kind: true, hours: true, durationDays: true, feeMinor: true, imageUrl: true },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+      }),
     ]);
 
     return {
@@ -207,6 +221,7 @@ export class WebsiteService {
         teachingStyles: t.teachingStyles ?? [],
       })),
       branches,
+      courses,
     };
   }
 
@@ -229,7 +244,7 @@ export class WebsiteService {
       hasPublishedVersion: Boolean(publishedParsed?.success),
       publicBasePath: `/site/${org.slug}`,
       draftConfig,
-      publishedConfig: publishedParsed?.success ? publishedParsed.data : null,
+      publishedConfig: publishedParsed?.success ? withLanding(publishedParsed.data) : null,
       updatedAt: record?.updatedAt ? record.updatedAt.toISOString() : null,
     };
   }
@@ -382,7 +397,8 @@ export class WebsiteService {
    */
   async getPublicShowcase(slug: string) {
     const org = await this.getActiveOrgBySlug(slug);
-    const publicData = await this.loadPublicDataForTenant(org.id, org.currency);
+    // Courses only go public through a published website: the owner has seen the page by then.
+    const { courses: _courses, ...publicData } = await this.loadPublicDataForTenant(org.id, org.currency);
     return {
       studio: { id: org.id, name: org.name, slug: org.slug, currency: org.currency, timezone: org.timezone },
       ...publicData,
@@ -413,7 +429,7 @@ export class WebsiteService {
       publishedAt: record.publishedAt ? record.publishedAt.toISOString() : null,
       isPreview: false,
       config: {
-        ...parsed.data,
+        ...withLanding(parsed.data),
         navigation: parsed.data.navigation
           .filter((n) => n.visible)
           .sort((a, b) => a.order - b.order),

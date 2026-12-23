@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Flower2, LayoutDashboard, LogIn, Moon, Sun } from 'lucide-react';
+import { useSiteHeader } from '../lib/site-theme';
 import { useTheme } from '../context/theme-context';
 import { useAcademyAccess } from './academy-access';
 import { EnquiryButton } from './enquiry-button';
@@ -21,16 +22,16 @@ export function NavHeader() {
   const { theme, toggleTheme } = useTheme();
   const path = usePathname();
   const { role, ready, mobile, user } = useAcademyAccess();
+  const site = useSiteHeader();
   if (inWorkspace(path)) return <WorkspaceHeader />;
 
-  const isHome = path === '/';
   const signedIn = ready && Boolean(role || mobile || user);
   const dashboard = `/${role || 'student'}`;
 
   return <header className="sticky top-0 z-40 border-b border-stone-200/85 bg-white/90 shadow-2xs backdrop-blur-md dark:border-stone-800 dark:bg-stone-950/90">
     <div className="flex w-full items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 lg:px-8">
-      <Link href="/" className="mr-auto inline-flex shrink-0 items-center gap-2 whitespace-nowrap font-serif text-base font-bold text-emerald-800 dark:text-emerald-300 sm:text-lg"><span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-800 text-white shadow-xs"><Flower2 size={18} aria-hidden="true" /></span><span className="sm:hidden">YogaOS</span><span className="hidden sm:inline">YogaOS Academy</span></Link>
-      {isHome && <nav aria-label="Sections" className="mr-2 hidden items-center gap-1 lg:flex">{[['Services', '#services'], ['Classes', '#classes'], ['About', '#about'], ['Gallery', '#gallery'], ['Contact', '#contact']].map(([label, href]) => <a key={href} href={href} className="rounded-lg px-3 py-2 text-sm font-medium text-stone-600 transition hover:bg-emerald-50 hover:text-emerald-800 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-emerald-300">{label}</a>)}</nav>}
+      <Link href={site?.name ? path : '/'} className="mr-auto inline-flex min-w-0 lg:shrink-0 items-center gap-2 whitespace-nowrap font-serif text-base font-bold text-emerald-800 dark:text-emerald-300 sm:text-lg">{site?.logoUrl ? <img src={site.logoUrl} alt="" className="h-8 w-8 shrink-0 rounded-xl object-cover" /> : <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-800 text-white shadow-xs"><Flower2 size={18} aria-hidden="true" /></span>}{site?.name ? <span className="max-w-[16rem] truncate">{site.name}</span> : <><span className="sm:hidden">YogaOS</span><span className="hidden sm:inline">YogaOS Academy</span></>}</Link>
+      {site && <nav aria-label="Sections" className="mr-2 hidden items-center lg:flex xl:gap-1">{site.links.map(([label, href]) => <a key={href} href={href} className="whitespace-nowrap rounded-lg px-2 py-2 text-sm font-medium xl:px-3 text-stone-600 transition hover:bg-emerald-50 hover:text-emerald-800 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-emerald-300">{label}</a>)}</nav>}
       {!signedIn && <EnquiryButton />}
       {ready && (signedIn
         ? <Link href={dashboard} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800 sm:text-sm"><LayoutDashboard size={15} aria-hidden="true" /><span className="hidden sm:inline">My dashboard</span><span className="sm:hidden">Dashboard</span></Link>

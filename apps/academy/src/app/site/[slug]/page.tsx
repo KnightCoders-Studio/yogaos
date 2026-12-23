@@ -1,17 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import type { PublicStudioWebsitePayload } from '@yogaos/contracts';
-import { StudioWebsiteRenderer } from '@yogaos/ui';
+import { StudioLanding } from '../../../components/studio-landing';
 import { EnquiryForm } from '../../../components/enquiry-form';
 import { instituteRequest, cardStyle, buttonStyle } from '../../../lib/institute-api';
 
 export default function Site() {
   const { slug } = useParams<{ slug: string }>();
-  const router = useRouter();
   const [published, setPublished] = useState<PublicStudioWebsitePayload | null>(null);
   const [publishedChecked, setPublishedChecked] = useState(false);
   const [catalog, setCatalog] = useState<any>(null);
@@ -27,8 +26,7 @@ export default function Site() {
         setPublished(data);
         setPublishedChecked(true);
         if (typeof document !== 'undefined') {
-          const home = data.config.pages.find((p) => p.slug === 'home');
-          document.title = home?.seoTitle || data.config.seo.title || data.config.branding.studioName;
+          document.title = data.config.seo.title || data.config.branding.studioName;
         }
       })
       .catch(() => {
@@ -59,24 +57,7 @@ export default function Site() {
 
   // Render published Website Builder homepage when available
   if (published) {
-    const homePage = published.config.pages.find((p) => p.slug === 'home') ?? published.config.pages[0];
-    if (homePage) {
-      return (
-        <StudioWebsiteRenderer
-          slug={slug}
-          config={published.config}
-          page={homePage}
-          batches={published.batches}
-          teachers={published.teachers}
-          branches={published.branches}
-          onNavigate={(href) => router.push(href)}
-          onSubmitInquiry={async (body) => {
-            const res = await getApiClient().submitPublicWebsiteInquiry(slug, body);
-            return { message: res.message };
-          }}
-        />
-      );
-    }
+    return <StudioLanding site={published} />;
   }
 
   // Graceful fallback to existing institute admissions/catalog view if no StudioWebsite is published yet
