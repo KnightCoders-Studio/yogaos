@@ -444,10 +444,6 @@ export class InstituteService {
       if(data.expenseDate>instituteToday())bad('Expense date cannot be in the future');
       if(data.expenseDate<'2000-01-01')bad('Expense date is too far in the past');
     }
-    if(key==='staffSalaries'){
-      if(data.period>instituteToday().slice(0,7))bad('Salary month cannot be in the future');
-      if(previous?.status==='PAID'&&data.status!=='PAID')bad('A paid salary cannot be moved back to pending');
-    }
     if(key==='courses'){
       if(data.kind==='YTTC'&&![50,100,200,300,500].includes(data.hours))bad('YTTC hours must be 50, 100, 200, 300 or 500');
       if(previous&&await table(db,'enrollments').count({where:{tenantId,courseId:previous.id,status:{not:'WITHDRAWN'}}})>data.capacity)bad('Capacity below current enrollment count');
@@ -528,10 +524,10 @@ export class InstituteService {
     if(key==='products'&&!id&&body&&typeof body==='object'&&'openingStock' in body){const {openingStock:units,...rest}=body as Record<string,unknown>;if(typeof units!=='number'||!Number.isSafeInteger(units)||units<0||units>100000)throw new BadRequestException('Opening stock must be a whole number up to 100000');openingStock=units;body=rest;}
     return this.transaction(async db=>{const previous=id?await this.byId(db,tenantId,key,id):undefined;const data=validateInstituteInput(spec,body,previous);if(key==='products'){productDefaults(data);if(data.sku&&data.sku!==previous?.sku)await assertSkuFree(db,tenantId,data.sku);if(!id)data.sku??=(await skuMaker(db,tenantId))(data.category,data.name);}if(['enrollments','programBookings'].includes(key)&&data.invoiceId!==(previous?.invoiceId??null)&&!user.effectivePermissions?.includes('billing:record_payment'))throw new ForbiddenException('Billing permission required to change invoice link');if(key==='enrollments'&&!user.effectivePermissions?.includes('institute:academics_manage')){if(data.trainingMinutes!==(previous?.trainingMinutes??0)||data.attendancePercent!==(previous?.attendancePercent??0)||(data.status==='COMPLETED'&&previous?.status!=='COMPLETED'))throw new ForbiddenException('Academic permission required for progress or completion');}await this.rules(db,tenantId,key,data,previous);const record=id?await table(db,key).update({where:{id,tenantId},data}):await table(db,key).create({data:{...data,tenantId}});if(openingStock)await db.instituteStockMovement.create({data:{tenantId,productId:record.id,kind:'IN',type:'OPENING',quantity:openingStock,unitCostMinor:data.costMinor??null,userId:user.id,reason:'Opening stock'}});await db.auditLog.create({data:{tenantId,userId:user.id,action:id?'INSTITUTE_UPDATE':'INSTITUTE_CREATE',resourceType:spec.model,resourceId:record.id}});return record;});
   }
-  async remove(user:AuthenticatedUser,key:string,id:string){const tenantId=this.context(user,key);if(getSpec(key).createOnly||['products','orders','staffSalaries','enrollments','programBookings','submissions','results','practice'].includes(key))bad('Historical records cannot be deleted; retire products by marking them inactive');return this.transaction(async db=>{const previous=await this.byId(db,tenantId,key,id);if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:previous.courseId}}}))bad('Assessment requirements cannot change after certification');if(key==='programs'&&await db.taxInvoice.count({where:{tenantId,lineItems:{some:{metadata:{path:['programId'],equals:id}}}}}))bad('Event has invoices; close it instead of deleting');await table(db,key).delete({where:{id,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_DELETE',resourceType:getSpec(key).model,resourceId:id}});return {deleted:true};});}
+  async remove(user:AuthenticatedUser,key:string,id:string){const tenantId=this.context(user,key);if(getSpec(key).createOnly||['products','orders','enrollments','programBookings','submissions','results','practice'].includes(key))bad('Historical records cannot be deleted; retire products by marking them inactive');return this.transaction(async db=>{const previous=await this.byId(db,tenantId,key,id);if(['assignments','exams'].includes(key)&&await table(db,'certificates').count({where:{tenantId,rel_enrollmentId:{courseId:previous.courseId}}}))bad('Assessment requirements cannot change after certification');if(key==='programs'&&await db.taxInvoice.count({where:{tenantId,lineItems:{some:{metadata:{path:['programId'],equals:id}}}}}))bad('Event has invoices; close it instead of deleting');await table(db,key).delete({where:{id,tenantId}});await db.auditLog.create({data:{tenantId,userId:user.id,action:'INSTITUTE_DELETE',resourceType:getSpec(key).model,resourceId:id}});return {deleted:true};});}
   /**
    * Finance summary for a date range (defaults to the current month, India time).
-   * Money in = fees collected (net of refunds) + store sales. Money out = expenses + salaries marked paid.
+   * Money in = fees collected (net of refunds) + store sales. Money out = expenses + payslips marked paid in Payroll.
    * Amounts are in paise.
    */
   async reports(user:AuthenticatedUser,fromRaw?:string,toRaw?:string){
@@ -552,7 +548,8 @@ export class InstituteService {
       prisma.paymentTransaction.findMany({where:{tenantId,status:{in:['COMPLETED','PARTIALLY_REFUNDED','REFUNDED']},paidAt:{gte:start,lt:end}},select:{amount:true,refundedAmount:true,invoice:{select:{membershipPlanId:true,studentMembershipId:true,academyCourseApplicationId:true}}}}),
       prisma.instituteStoreOrder.aggregate({where:{tenantId,status:{in:['CONFIRMED','HANDED_OVER']},paidAt:{gte:start,lt:end}},_sum:{totalMinor:true},_count:true}),
       prisma.instituteExpense.groupBy({by:['category'],where:{tenantId,expenseDate:{gte:from,lte:to}},_sum:{amountMinor:true},_count:true}),
-      prisma.instituteStaffSalary.groupBy({by:['status'],where:{tenantId,period:{gte:from.slice(0,7),lte:to.slice(0,7)}},_sum:{amountMinor:true},_count:true}),
+      // Salaries come from Payroll only: paid ones by payment date, plus every payslip still unpaid today.
+      prisma.teacherPayout.findMany({where:{tenantId,OR:[{status:'PAID',paidAt:{gte:start,lt:end}},{status:{in:['DRAFT','APPROVED']}}]},select:{status:true,netAmount:true}}),
       prisma.taxInvoice.aggregate({where:{tenantId,status:{in:['ISSUED','PARTIALLY_PAID']}},_sum:{balanceDue:true},_count:true}),
       table(prisma,'products').findMany({where,select:{id:true,name:true,sku:true,reorderLevel:true}}),
     ]);
@@ -567,15 +564,16 @@ export class InstituteService {
     const feesCollectedMinor=fees.courseAdmissionsMinor+fees.membershipsMinor+fees.otherInvoicesMinor;
     const expensesByCategory=expenses.map(e=>({category:e.category,count:e._count,amountMinor:e._sum.amountMinor??0})).sort((a,b)=>b.amountMinor-a.amountMinor);
     const expensesMinor=expensesByCategory.reduce((sum,e)=>sum+e.amountMinor,0);
-    const salary=(status:string)=>salaries.find(row=>row.status===status);
-    const salariesPaidMinor=salary('PAID')?._sum.amountMinor??0,salariesPendingMinor=salary('PENDING')?._sum.amountMinor??0;
+    const paidSlips=salaries.filter(row=>row.status==='PAID'),unpaidSlips=salaries.filter(row=>row.status!=='PAID');
+    const total=(rows:typeof salaries)=>rows.reduce((sum,row)=>sum+paise(row.netAmount),0);
+    const salariesPaidMinor=total(paidSlips),salariesPendingMinor=total(unpaidSlips);
     const moneyInMinor=feesCollectedMinor+storeSalesMinor,moneyOutMinor=expensesMinor+salariesPaidMinor;
     const inventory=await Promise.all(items.map(async(p:any)=>({...p,onHand:await this.stockBalance(prisma,tenantId,p.id)})));
     return {
       range:{from,to},
       moneyInMinor,moneyOutMinor,netMinor:moneyInMinor-moneyOutMinor,
       income:{...fees,feesCollectedMinor,paymentCount:payments.length,storeSalesMinor,storeOrderCount:orders._count},
-      outgoings:{expensesMinor,expensesByCategory,salariesPaidMinor,salariesPaidCount:salary('PAID')?._count??0,salariesPendingMinor,salariesPendingCount:salary('PENDING')?._count??0},
+      outgoings:{expensesMinor,expensesByCategory,salariesPaidMinor,salariesPaidCount:paidSlips.length,salariesPendingMinor,salariesPendingCount:unpaidSlips.length},
       outstanding:{invoiceCount:openInvoices._count,balanceDueMinor:paise(openInvoices._sum.balanceDue)},
       activity:{courses,enrollments,programs,bookings,certificates,products},
       inventory,

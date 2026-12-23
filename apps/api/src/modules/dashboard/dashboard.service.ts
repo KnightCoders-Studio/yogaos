@@ -73,7 +73,8 @@ export class DashboardService {
         orderBy: { startTimestamp: 'asc' },
         include: {
           classType: { select: { name: true } },
-          batch: { select: { name: true } },
+          batch: { select: { name: true, enrollments: { where: { status: 'ACTIVE' }, select: { studentId: true } } } },
+          sessionAttendances: { where: { status: { in: ['PRESENT', 'LATE'] } }, select: { studentId: true } },
           branch: { select: { id: true, name: true } },
           room: { select: { id: true, name: true } },
           instructor: { select: { id: true, fullName: true } },
@@ -81,6 +82,7 @@ export class DashboardService {
             select: {
               id: true,
               status: true,
+              studentId: true,
             },
           },
         },
@@ -211,6 +213,8 @@ export class DashboardService {
         startTime: s.startTimestamp.toISOString(),
         endTime: s.endTimestamp.toISOString(),
         capacity: s.capacity,
+        studentsCount: new Set([...activeBookings, ...(s.batch?.enrollments ?? [])].map((r: any) => r.studentId)).size,
+        presentCount: s.sessionAttendances.length,
         bookedCount,
         attendedCount: attendedInSession,
         status: s.status,

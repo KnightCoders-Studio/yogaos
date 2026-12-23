@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
 import {
@@ -11,6 +12,7 @@ import {
   PaymentMode,
   InvoiceStatus,
 } from '@yogaos/database';
+import { studioInstant } from '@yogaos/contracts';
 import type {
   UpdateInstructorCompensationRequest,
   CreateTeacherPayoutRequest,
@@ -47,6 +49,17 @@ function getMonthRange(startStr?: string, endStr?: string): { start: Date; end: 
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999));
   return { start, end };
 }
+
+/** A period of whole calendar days means the studio's own days, so an early class counts in the right month. */
+function studioPeriod(period: { start: Date; end: Date }, timezone: string) {
+  const from = period.start.toISOString(), to = period.end.toISOString();
+  if (!from.endsWith('T00:00:00.000Z') || !to.endsWith('T23:59:59.999Z')) return period;
+  const nextDay = new Date(period.end.getTime() + 1).toISOString().slice(0, 10);
+  return { start: studioInstant(from.slice(0, 10), '00:00', timezone), end: new Date(studioInstant(nextDay, '00:00', timezone).getTime() - 1) };
+}
+
+const UNPAID: PayrollStatus[] = [PayrollStatus.DRAFT, PayrollStatus.APPROVED];
+const money = (n: number) => Math.round(n * 100) / 100;
 
 @Injectable()
 export class PayrollService {
@@ -89,7 +102,8 @@ export class PayrollService {
     branchScope?: BranchScopeContext,
     branchId?: string
   ): Promise<PayrollOverviewResponse> {
-    const { start, end } = getMonthRange(periodStartStr, periodEndStr);
+    const timezone = await studioTimezone(tenantId);
+    const { start, end } = studioPeriod(getMonthRange(periodStartStr, periodEndStr), timezone);
     const scope = resolveEffectiveBranchScope(branchScope);
     const sessionBranchFilter = applyBranchFilter('branchId', branchId, scope);
     const homeBranchFilter = applyBranchFilter('homeBranchId', branchId, scope);
@@ -107,7 +121,7 @@ export class PayrollService {
       ];
     }
 
-    const [members, profiles, classes, payouts, students, invoices, payments] =
+    const [members, profiles, classes, payouts, periodPayouts, students, invoices, payments] =
       await Promise.all([
         prisma.organizationMember.findMany({
           where: memberWhere,
@@ -127,6 +141,11 @@ export class PayrollService {
           },
           orderBy: { createdAt: 'desc' },
           take: 100,
+        }),
+        prisma.teacherPayout.findMany({
+          where: { tenantId, status: { not: PayrollStatus.CANCELLED }, periodStart: { lte: end }, periodEnd: { gte: start } },
+          include: { instructor: { select: { fullName: true, email: true } } },
+          orderBy: { createdAt: 'desc' },
         }),
         prisma.student.findMany({
           where: { tenantId, deletedAt: null, ...homeBranchFilter },
@@ -152,7 +171,6 @@ export class PayrollService {
         ? payouts.filter((p) => scopedMemberIds.has(p.instructorId))
         : payouts;
 
-    const timezone = await studioTimezone(tenantId);
     const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
 
     const teachers: InstructorCompensationRow[] = members.map((m) => {
@@ -161,20 +179,10 @@ export class PayrollService {
       const pay = teacherPay(teacherClasses, prof, start, end, timezone);
       const { payModel, baseAmount } = pay;
 
-      const teacherPayoutsInPeriod = scopedPayouts.filter(
-        (p) =>
-          p.instructorId === m.userId &&
-          p.status !== PayrollStatus.CANCELLED &&
-          p.periodStart <= end &&
-          p.periodEnd >= start
-      );
-      const paidThisPeriodAmount = teacherPayoutsInPeriod
-        .filter((p) => p.status === PayrollStatus.PAID)
-        .reduce((sum, p) => sum + Number(p.netAmount), 0);
-
-      const pendingCreatedAmount = teacherPayoutsInPeriod
-        .filter((p) => p.status === PayrollStatus.DRAFT || p.status === PayrollStatus.APPROVED)
-        .reduce((sum, p) => sum + Number(p.netAmount), 0);
+      const slips = periodPayouts.filter((p) => p.instructorId === m.userId);
+      const unpaid = slips.filter((p) => UNPAID.includes(p.status));
+      const total = (rows: typeof slips) => money(rows.reduce((sum, p) => sum + Number(p.netAmount), 0));
+      const slip = unpaid[0] ?? slips[0];
 
       return {
         instructorId: m.userId,
@@ -201,11 +209,10 @@ export class PayrollService {
         unmarkedClasses: pay.unmarked,
         attendanceCut: pay.attendanceCut,
         estimatedPayAmount: baseAmount,
-        paidThisPeriodAmount: Math.round(paidThisPeriodAmount * 100) / 100,
-        pendingPayoutAmount:
-          pendingCreatedAmount > 0
-            ? Math.round(pendingCreatedAmount * 100) / 100
-            : Math.max(0, Math.round((baseAmount - paidThisPeriodAmount) * 100) / 100),
+        paidThisPeriodAmount: total(slips.filter((p) => p.status === PayrollStatus.PAID)),
+        // Once a payslip exists its amount is final; until then the estimate is what is still to pay.
+        pendingPayoutAmount: slips.length ? total(unpaid) : money(baseAmount),
+        payslip: slip ? this.mapPayout(slip) : null,
       };
     });
 
@@ -253,12 +260,9 @@ export class PayrollService {
     studentFees.sort((a, b) => b.pendingDue - a.pendingDue || b.totalPaid - a.totalPaid);
 
     const mappedPayouts = scopedPayouts.map((p) => this.mapPayout(p));
-    const totalPaidToTeachers = mappedPayouts
-      .filter((p) => p.status === 'PAID')
-      .reduce((sum, p) => sum + p.netAmount, 0);
-    const totalPendingTeacherPayouts = mappedPayouts
-      .filter((p) => p.status === 'DRAFT' || p.status === 'APPROVED')
-      .reduce((sum, p) => sum + p.netAmount, 0);
+    // Like the rest of the summary, these cover the chosen period only.
+    const totalPaidToTeachers = teachers.reduce((sum, t) => sum + t.paidThisPeriodAmount, 0);
+    const totalPendingTeacherPayouts = teachers.reduce((sum, t) => sum + t.pendingPayoutAmount, 0);
     const totalEstimatedTeacherPayroll = teachers.reduce(
       (sum, t) => sum + t.estimatedPayAmount,
       0
@@ -411,11 +415,12 @@ export class PayrollService {
     callerUserId: string,
     branchScope?: BranchScopeContext
   ): Promise<TeacherPayoutDetails> {
-    const start = new Date(data.periodStart);
-    const end = new Date(data.periodEnd);
-    if (isNaN(start.getTime()) || isNaN(end.getTime()) || start >= end) {
+    const asked = { start: new Date(data.periodStart), end: new Date(data.periodEnd) };
+    if (isNaN(asked.start.getTime()) || isNaN(asked.end.getTime()) || asked.start >= asked.end) {
       throw new BadRequestException('Invalid payroll period start/end dates');
     }
+    const timezone = await studioTimezone(tenantId);
+    const { start, end } = studioPeriod(asked, timezone);
 
     const member = await prisma.organizationMember.findFirst({
       where: { tenantId, userId: data.instructorId, status: 'ACTIVE' },
@@ -428,14 +433,13 @@ export class PayrollService {
     await this.assertInstructorBranchScope(tenantId, data.instructorId, branchScope, { start, end });
     const sessionBranchFilter = applyBranchFilter('branchId', undefined, branchScope);
 
-    const [profile, classes, timezone] = await Promise.all([
+    const [profile, classes] = await Promise.all([
       prisma.instructorProfile.findUnique({
         where: { tenantId_userId: { tenantId, userId: data.instructorId } },
       }),
       loadTeacherClasses(tenantId, start, end, sessionBranchFilter, data.instructorId),
-      studioTimezone(tenantId),
     ]);
-    const pay = teacherPay(classes, profile, start, end, timezone);
+    const pay = teacherPay(classes, profile, start, end, timezone, false);
     const { payModel, rate, baseAmount } = pay;
     const attendanceNote = pay.absent ? `Attendance: ${pay.absent} absent, ₹${pay.attendanceCut} not paid.` : '';
 
@@ -443,27 +447,42 @@ export class PayrollService {
     const deductionAmount = Number(data.deductionAmount ?? 0);
     const netAmount = Math.max(0, Math.round((baseAmount + bonusAmount - deductionAmount) * 100) / 100);
 
-    const created = await prisma.teacherPayout.create({
-      data: {
-        tenantId,
-        instructorId: data.instructorId,
-        periodStart: start,
-        periodEnd: end,
-        payModelSnapshot: payModel,
-        rateSnapshot: rate,
-        sessionsCount: pay.sessionsCount,
-        totalHours: pay.totalHours,
-        baseAmount,
-        bonusAmount,
-        deductionAmount,
-        netAmount,
-        status: PayrollStatus.APPROVED,
-        notes: [attendanceNote, data.notes?.trim()].filter(Boolean).join(' ') || null,
-        createdByUserId: callerUserId,
-      },
-      include: {
-        instructor: { select: { fullName: true, email: true } },
-      },
+    const created = await prisma.$transaction(async (tx) => {
+      // One payslip per teacher and period. The lock makes two clicks at the same moment wait for each other.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`payslip:${tenantId}:${data.instructorId}`}, 0))`;
+      const existing = await tx.teacherPayout.findFirst({
+        where: { tenantId, instructorId: data.instructorId, status: { not: PayrollStatus.CANCELLED }, periodStart: { lte: end }, periodEnd: { gte: start } },
+        select: { status: true },
+      });
+      if (existing) {
+        throw new ConflictException(
+          existing.status === PayrollStatus.PAID
+            ? 'This teacher is already paid for this period.'
+            : 'A payslip for this period already exists. Mark it paid, or cancel it to make a new one.'
+        );
+      }
+      return tx.teacherPayout.create({
+        data: {
+          tenantId,
+          instructorId: data.instructorId,
+          periodStart: start,
+          periodEnd: end,
+          payModelSnapshot: payModel,
+          rateSnapshot: rate,
+          sessionsCount: pay.sessionsCount,
+          totalHours: pay.totalHours,
+          baseAmount,
+          bonusAmount,
+          deductionAmount,
+          netAmount,
+          status: PayrollStatus.APPROVED,
+          notes: [attendanceNote, data.notes?.trim()].filter(Boolean).join(' ') || null,
+          createdByUserId: callerUserId,
+        },
+        include: {
+          instructor: { select: { fullName: true, email: true } },
+        },
+      });
     });
 
     await this.audit.log({
@@ -506,8 +525,9 @@ export class PayrollService {
       throw new BadRequestException('Cannot pay a cancelled payout');
     }
 
-    const updated = await prisma.teacherPayout.update({
-      where: { id: existing.id },
+    // Only an unpaid payslip changes, so two clicks record one payment.
+    const { count } = await prisma.teacherPayout.updateMany({
+      where: { id: existing.id, tenantId, status: { in: UNPAID } },
       data: {
         status: PayrollStatus.PAID,
         paymentMode: data.paymentMode as PaymentMode,
@@ -516,6 +536,10 @@ export class PayrollService {
         paidByUserId: callerUserId,
         notes: data.notes?.trim() || existing.notes,
       },
+    });
+    if (!count) throw new BadRequestException('This payslip was already handled. Refresh the page.');
+    const updated = await prisma.teacherPayout.findUniqueOrThrow({
+      where: { id: existing.id },
       include: {
         instructor: { select: { fullName: true, email: true } },
       },
@@ -535,6 +559,24 @@ export class PayrollService {
     });
 
     return this.mapPayout(updated);
+  }
+
+  /** Cancels an unpaid payslip, for example after a wrong rate or missing attendance. It stays in the history. */
+  async cancelPayout(tenantId: string, payoutId: string, callerUserId: string, branchScope?: BranchScopeContext): Promise<TeacherPayoutDetails> {
+    const existing = await prisma.teacherPayout.findFirst({ where: { id: payoutId, tenantId } });
+    if (!existing) throw new NotFoundException('Teacher payout record not found');
+    await this.assertInstructorBranchScope(tenantId, existing.instructorId, branchScope, { start: existing.periodStart, end: existing.periodEnd });
+    const { count } = await prisma.teacherPayout.updateMany({ where: { id: existing.id, tenantId, status: { in: UNPAID } }, data: { status: PayrollStatus.CANCELLED } });
+    if (!count) throw new BadRequestException('Only an unpaid payslip can be cancelled');
+    await this.audit.log({
+      tenantId,
+      userId: callerUserId,
+      action: 'TEACHER_PAYOUT_CANCELLED',
+      resourceType: 'TeacherPayout',
+      resourceId: existing.id,
+      details: { instructorId: existing.instructorId, netAmount: Number(existing.netAmount) },
+    });
+    return this.mapPayout(await prisma.teacherPayout.findUniqueOrThrow({ where: { id: existing.id }, include: { instructor: { select: { fullName: true, email: true } } } }));
   }
 
   async getMyPayroll(

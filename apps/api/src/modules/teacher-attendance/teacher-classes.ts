@@ -75,13 +75,14 @@ type Rates = { payModel?: InstructorPayModel; hourlyRate?: Prisma.Decimal | null
 /**
  * Pay for the classes of one teacher. Absent classes are not paid; late, paid leave and classes without
  * attendance are. From a monthly salary, one day of the month is cut for each day with only absent classes and the
- * matching part of a day when some of its classes were absent.
+ * matching part of a day when some of its classes were absent. A payslip passes `planned` = false: it only pays classes
+ * that took place.
  */
-export function teacherPay(classes: TeacherClass[], profile: Rates, start: Date, end: Date, timezone: string) {
+export function teacherPay(classes: TeacherClass[], profile: Rates, start: Date, end: Date, timezone: string, planned = true) {
   const payModel = profile?.payModel ?? InstructorPayModel.PER_SESSION;
   const done = classes.filter((c) => c.ended);
   // Before the first class of the period the estimate shows the planned classes.
-  const paid = done.length ? done.filter((c) => c.paid) : classes;
+  const paid = done.length || !planned ? done.filter((c) => c.paid) : classes;
   const absent = done.filter((c) => c.status === 'ABSENT');
   const hours = (list: TeacherClass[]) => money(list.reduce((n, c) => n + c.minutes, 0) / 60);
   // Marks count at once, also for a class that is still to end.

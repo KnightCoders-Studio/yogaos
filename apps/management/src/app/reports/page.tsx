@@ -246,7 +246,7 @@ export default function ReportsAndOperationsPage() {
             <div className="flex justify-between"><span>Gross Collections</span><strong className="font-mono">{money(data.finance.grossCollections, data.currency)}</strong></div>
             <div className="flex justify-between"><span>Refunds</span><strong className="font-mono text-rose-600">{money(data.finance.totalRefunds, data.currency)}</strong></div>
             <div className="flex justify-between"><span>Net Collections</span><strong className="font-mono text-emerald-700">{money(data.finance.netCollections, data.currency)}</strong></div>
-            <div className="flex justify-between"><span>Outstanding Dues</span><strong className="font-mono text-amber-700">{money(data.finance.outstandingDues, data.currency)}</strong></div>
+            <div className="flex justify-between"><span>Unpaid invoices</span><strong className="font-mono text-amber-700">{money(data.finance.outstandingDues, data.currency)}</strong></div>
             <div className="flex justify-between"><span>Studio Expenses</span><strong className="font-mono">{money(data.finance.studioExpenses, data.currency)}</strong></div>
           </CardContent>
         </Card>

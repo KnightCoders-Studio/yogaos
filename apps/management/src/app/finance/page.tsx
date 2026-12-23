@@ -26,12 +26,19 @@ function money(amount: number, currency = 'INR') {
   }
 }
 
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** First and last day of a month; `back` = 1 is last month. */
+const monthDays = (back: number) => {
+  const now = new Date();
+  return [localDay(new Date(now.getFullYear(), now.getMonth() - back, 1)), localDay(new Date(now.getFullYear(), now.getMonth() - back + 1, 0))] as const;
+};
+
 export default function UnifiedFinancePage() {
   const { activeRole, activeTenantId, token, isLoading } = useAuth();
   const [data, setData] = useState<FinanceDashboardResponse | null>(null);
   const [branches, setBranches] = useState<any[]>([]);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(() => monthDays(0)[0]);
+  const [dateTo, setDateTo] = useState(() => monthDays(0)[1]);
   const [branchId, setBranchId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -148,16 +155,16 @@ export default function UnifiedFinancePage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
             <Wallet className="h-6 w-6 text-emerald-700" />
-            Unified Studio Finance
+            Finance summary
           </h1>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Consolidated view of verified collections, refunds, dues, teacher payouts, and expenses from canonical records.
+            Money in, money out and what is left. Only confirmed payments are counted.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/billing/invoices"><Button variant="outline" size="sm">Invoices &amp; PDFs</Button></Link>
+          <Link href="/billing/invoices"><Button variant="outline" size="sm">Payments &amp; invoices</Button></Link>
           <Link href="/payroll"><Button variant="outline" size="sm">Teacher Payroll</Button></Link>
-          <Link href="/website/registrations"><Button variant="outline" size="sm">Website Payments</Button></Link>
+          <Link href="/website/registrations"><Button variant="outline" size="sm">Join requests</Button></Link>
           <Button variant="outline" size="sm" onClick={() => void handleExportCsv('transactions')}>
             <Download className="h-3.5 w-3.5 mr-1" /> Transactions CSV
           </Button>
@@ -184,8 +191,14 @@ export default function UnifiedFinancePage() {
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Period">
+          {([['This month', ...monthDays(0)], ['Last month', ...monthDays(1)], ['All time', '', '']] as const).map(([label, from, to]) => (
+            <button key={label} type="button" aria-pressed={dateFrom === from && dateTo === to} onClick={() => { setDateFrom(from); setDateTo(to); }}
+              className={`rounded px-2.5 py-1.5 font-semibold ${dateFrom === from && dateTo === to ? 'bg-emerald-700 text-white' : 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300'}`}>{label}</button>
+          ))}
+        </div>
         <Button variant="outline" size="sm" onClick={() => void loadDashboard()}>
-          <RefreshCw className="h-3.5 w-3.5 mr-1" /> Apply
+          <RefreshCw className="h-3.5 w-3.5 mr-1" /> Refresh
         </Button>
       </div>
 
@@ -198,18 +211,71 @@ export default function UnifiedFinancePage() {
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">{error}</div>}
 
-      {/* Core KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Gross Collections</p><p className="mt-1 text-2xl font-bold">{money(totals.grossCollections, cur)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Refunds</p><p className="mt-1 text-2xl font-bold text-rose-700">{money(totals.totalRefunds, cur)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Net Collected Revenue</p><p className="mt-1 text-2xl font-bold text-emerald-700">{money(totals.netCollectedRevenue, cur)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Outstanding Dues</p><p className="mt-1 text-2xl font-bold text-amber-700">{money(totals.outstandingDuesAmount, cur)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Pending Payments ({totals.pendingPaymentsCount})</p><p className="mt-1 text-xl font-bold">{money(totals.pendingPaymentsAmount, cur)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Failed Payments ({totals.failedPaymentsCount})</p><p className="mt-1 text-xl font-bold text-rose-600">{money(totals.failedPaymentsAmount, cur)}</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Teacher Payouts (Paid / Pending)</p><p className="mt-1 text-base font-bold">{money(totals.teacherPayoutsPaid, cur)} / {money(totals.teacherPayoutsPending, cur)}</p><p className="text-[10px] text-stone-400">Recorded payouts — not proof of bank transfer</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Store Sales</p><p className="mt-1 text-xl font-bold text-emerald-700">{money(totals.storeSalesTotal, cur)}</p><p className="text-[10px] text-stone-500">Paid shop orders and counter sales</p></CardContent></Card>
-        <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Studio Expenses</p><p className="mt-1 text-xl font-bold">{money(totals.studioExpensesTotal, cur)}</p><p className="text-[10px] text-stone-500">Net Cash Position: {money(totals.netOperatingCashPosition, cur)}</p></CardContent></Card>
-      </div>
+      {/* Money in − money out = money left */}
+      {(() => {
+        const moneyIn = totals.netCollectedRevenue + totals.storeSalesTotal, moneyOut = totals.teacherPayoutsPaid + totals.studioExpensesTotal, left = totals.netOperatingCashPosition;
+        const line = (label: string, value: number, href?: string) => (
+          <div key={label} className="flex justify-between gap-3 py-1 text-xs">
+            {href ? <Link href={href} className="underline decoration-stone-300 underline-offset-2">{label}</Link> : <span>{label}</span>}
+            <span className="font-semibold tabular-nums">{money(value, cur)}</span>
+          </div>
+        );
+        return (
+          <div className="grid gap-3 md:grid-cols-3">
+            <Card><CardContent className="pt-5">
+              <p className="text-sm font-semibold text-stone-600 dark:text-stone-300">Money in</p>
+              <p className="mt-1 mb-3 text-2xl font-bold text-emerald-700 dark:text-emerald-400">{money(moneyIn, cur)}</p>
+              {line('Student fees', totals.grossCollections, '/billing/invoices')}
+              {totals.totalRefunds > 0 && line('Refunds given', -totals.totalRefunds, '/billing')}
+              {line('Shop sales', totals.storeSalesTotal, '/inventory')}
+            </CardContent></Card>
+            <Card><CardContent className="pt-5">
+              <p className="text-sm font-semibold text-stone-600 dark:text-stone-300">Money out</p>
+              <p className="mt-1 mb-3 text-2xl font-bold text-rose-700 dark:text-rose-400">{money(moneyOut, cur)}</p>
+              {line('Teacher salary paid', totals.teacherPayoutsPaid, '/payroll')}
+              {line('Rent and other expenses', totals.studioExpensesTotal, '/institute?section=expenses')}
+              <p className="mt-1 text-[11px] text-stone-500">Salary counts once marked paid. It is a record, not proof of bank transfer.</p>
+            </CardContent></Card>
+            <Card className={left < 0 ? 'border-rose-300' : 'border-emerald-300'}><CardContent className="pt-5">
+              <p className="text-sm font-semibold text-stone-600 dark:text-stone-300">{left < 0 ? 'Loss' : 'Money left'}</p>
+              <p className="mt-1 mb-3 text-2xl font-bold">{money(left, cur)}</p>
+              <p className="text-xs text-stone-500">Money in − money out</p>
+            </CardContent></Card>
+          </div>
+        );
+      })()}
+
+      {/* Not counted above */}
+      <section aria-labelledby="not-counted" className="space-y-2">
+        <h2 id="not-counted" className="text-sm font-semibold text-stone-600 dark:text-stone-300">Not counted yet</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Fees due from students ({data.studentDues.length})</p><p className="mt-1 text-xl font-bold text-amber-700 dark:text-amber-400">{money(totals.outstandingDuesAmount, cur)}</p><p className="text-[11px] text-stone-500">Unpaid invoices and overdue class fees, as of today</p></CardContent></Card>
+          <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Payments waiting for you to confirm ({totals.pendingPaymentsCount})</p><p className="mt-1 text-xl font-bold">{money(totals.pendingPaymentsAmount, cur)}</p><p className="text-[11px] text-stone-500">{totals.failedPaymentsCount > 0 ? `${totals.failedPaymentsCount} failed or cancelled: ${money(totals.failedPaymentsAmount, cur)}` : 'Counted once you confirm them'}</p></CardContent></Card>
+          <Card><CardContent className="pt-5"><p className="text-xs text-stone-500">Payslips to pay</p><p className="mt-1 text-xl font-bold">{money(totals.teacherPayoutsPending, cur)}</p><p className="text-[11px] text-stone-500">Made but not marked paid, as of today</p></CardContent></Card>
+        </div>
+      </section>
+
+      {data.studentDues.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-base">Fees due from students</CardTitle></CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-stone-200 text-stone-500 dark:border-stone-800"><tr><th className="py-2 pr-3">Student</th><th className="py-2 pr-3">For</th><th className="py-2 pr-3">Due</th><th className="py-2 text-right">Collect</th></tr></thead>
+              <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                {data.studentDues.slice(0, 50).map((d) => (
+                  <tr key={`${d.invoiceId ?? d.batchId}-${d.studentId}`}>
+                    <td className="py-2 pr-3"><p className="font-medium">{d.studentName}</p><p className="text-stone-500">{d.mobilePhone}</p></td>
+                    <td className="py-2 pr-3">{d.batchName ? `Class fee, ${d.batchName}` : 'Invoice'}{d.status === 'OVERDUE' && <Badge variant="destructive" className="ml-2">Overdue</Badge>}</td>
+                    <td className="py-2 pr-3 font-semibold tabular-nums">{money(d.balanceDue, d.currency)}</td>
+                    <td className="py-2 text-right"><Link className="font-semibold text-emerald-700 underline dark:text-emerald-400" href={d.batchId ? `/classes/batches/${d.batchId}?tab=fees` : `/billing/invoices/${d.invoiceId}`}>Collect</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {data.studentDues.length > 50 && <p className="pt-2 text-xs text-stone-500">First 50 shown. Dues CSV has everyone.</p>}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Attention Items */}
       {data.attentionItems.length > 0 && (
@@ -217,7 +283,7 @@ export default function UnifiedFinancePage() {
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-amber-600" />
-              Items Requiring Attention ({data.attentionItems.length})
+              Needs your attention ({data.attentionItems.length})
             </CardTitle>
           </CardHeader>
           <CardContent className="divide-y divide-amber-200/70 text-xs dark:divide-amber-900/50">
@@ -257,16 +323,16 @@ export default function UnifiedFinancePage() {
         return (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Branch</CardTitle></CardHeader>
-              <CardContent className="space-y-3 text-xs">{renderBarList(data.byBranch, 'No collections yet.')}</CardContent>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Fees by branch</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-xs">{renderBarList(data.byBranch, 'No fees in this period.')}</CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Payment Method</CardTitle></CardHeader>
-              <CardContent className="space-y-3 text-xs">{renderBarList(data.byPaymentMethod, 'No collections yet.')}</CardContent>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Fees by payment method</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-xs">{renderBarList(data.byPaymentMethod, 'No fees in this period.')}</CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">Revenue by Batch</CardTitle></CardHeader>
-              <CardContent className="space-y-3 text-xs">{renderBarList(data.byBatch, 'No batch-linked website collections yet.')}</CardContent>
+              <CardHeader className="pb-2"><CardTitle className="text-base">Fees by batch</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-xs">{renderBarList(data.byBatch, 'No class fees in this period.')}</CardContent>
             </Card>
           </div>
         );
@@ -275,11 +341,11 @@ export default function UnifiedFinancePage() {
       {/* Recent Transactions */}
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Recent Transactions ({data.recentTransactions.length})</CardTitle>
+          <CardTitle className="text-base">Student payments ({data.recentTransactions.length})</CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {data.recentTransactions.length === 0 ? (
-            <p className="py-6 text-center text-xs text-stone-500">No payment transactions recorded yet.</p>
+            <p className="py-6 text-center text-xs text-stone-500">No payments in this period.</p>
           ) : (
             <table className="w-full text-left text-xs">
               <thead className="border-b border-stone-200 text-stone-500 dark:border-stone-800">
@@ -290,7 +356,6 @@ export default function UnifiedFinancePage() {
                   <th className="py-2 pr-3">Method</th>
                   <th className="py-2 pr-3">Amount</th>
                   <th className="py-2 pr-3">Status</th>
-                  <th className="py-2">Recon</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -299,10 +364,9 @@ export default function UnifiedFinancePage() {
                     <td className="py-2 pr-3 whitespace-nowrap">{new Date(t.paidAt).toLocaleDateString()}</td>
                     <td className="py-2 pr-3 font-mono">{t.receiptNumber || '—'}</td>
                     <td className="py-2 pr-3 font-medium">{t.studentName}</td>
-                    <td className="py-2 pr-3">{t.paymentMode}{t.isSandbox ? ' (SANDBOX)' : ''}</td>
+                    <td className="py-2 pr-3">{t.paymentMode}{t.isSandbox ? ' (test)' : ''}</td>
                     <td className="py-2 pr-3 font-mono font-semibold">{money(t.amount, t.currency)}</td>
-                    <td className="py-2 pr-3"><Badge variant={t.status === 'COMPLETED' ? 'success' : 'outline'}>{t.status}</Badge></td>
-                    <td className="py-2">{t.reconciliationStatus}</td>
+                    <td className="py-2 pr-3"><Badge variant={t.status === 'COMPLETED' ? 'success' : 'outline'}>{({ COMPLETED: 'Received', PENDING: 'Waiting', FAILED: 'Failed', REFUNDED: 'Refunded', PARTIALLY_REFUNDED: 'Part refunded' } as Record<string, string>)[t.status] ?? t.status}</Badge></td>
                   </tr>
                 ))}
               </tbody>

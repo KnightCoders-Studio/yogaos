@@ -13,6 +13,7 @@ import {
   ReconciliationStatus,
   RefundStatus,
 } from '@yogaos/database';
+import { studioInstant, studioLocalDate } from '@yogaos/contracts';
 import type {
   FinanceAttentionItem,
   FinanceBreakdownItem,
@@ -24,6 +25,7 @@ import type {
   RecordOfflinePaymentRequest,
 } from '@yogaos/contracts';
 import { AuditService } from '../../common/services/audit.service.js';
+import { BatchFeesService } from '../classes/batch-fees.service.js';
 import {
   buildCsv,
   computeDueStatus,
@@ -38,7 +40,7 @@ function makeReceiptNumber(): string {
 
 @Injectable()
 export class FinanceService {
-  constructor(private readonly audit: AuditService) {}
+  constructor(private readonly audit: AuditService, private readonly batchFees: BatchFeesService) {}
 
   async getDashboard(
     tenantId: string,
@@ -49,6 +51,7 @@ export class FinanceService {
       select: {
         id: true,
         currency: true,
+        timezone: true,
         isGstRegistered: true,
         gstin: true,
         legalEntityName: true,
@@ -57,8 +60,11 @@ export class FinanceService {
     if (!org) throw new NotFoundException('Organization not found.');
 
     const paidAtFilter: any = {};
-    if (query.dateFrom) paidAtFilter.gte = new Date(`${query.dateFrom}T00:00:00.000Z`);
-    if (query.dateTo) paidAtFilter.lte = new Date(`${query.dateTo}T23:59:59.999Z`);
+    if (query.dateFrom) paidAtFilter.gte = studioInstant(query.dateFrom, '00:00', org.timezone);
+    if (query.dateTo) {
+      const nextDay = new Date(Date.parse(`${query.dateTo}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      paidAtFilter.lt = studioInstant(nextDay, '00:00', org.timezone);
+    }
     const hasDateFilter = Boolean(query.dateFrom || query.dateTo);
 
     const txWhere: any = {
@@ -76,6 +82,7 @@ export class FinanceService {
       publicRegs,
       branches,
       storeSales,
+      classFees,
     ] = await Promise.all([
       prisma.paymentTransaction.findMany({
         where: txWhere,
@@ -85,7 +92,6 @@ export class FinanceService {
           batchEnrollment: { select: { batchId: true, batch: { select: { name: true } } } },
         },
         orderBy: { paidAt: 'desc' },
-        take: 500,
       }),
       prisma.refundRecord.findMany({
         where: {
@@ -116,12 +122,15 @@ export class FinanceService {
           branch: { select: { name: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 200,
       }),
       prisma.teacherPayout.findMany({
         where: {
           tenantId,
-          ...(hasDateFilter ? { periodEnd: paidAtFilter } : {}),
+          // Money that left in this period, plus every payslip that is still unpaid today.
+          OR: [
+            { status: PayrollStatus.PAID, ...(hasDateFilter ? { paidAt: paidAtFilter } : {}) },
+            { status: { in: [PayrollStatus.DRAFT, PayrollStatus.APPROVED] } },
+          ],
         },
         select: {
           id: true,
@@ -130,12 +139,12 @@ export class FinanceService {
           periodStart: true,
           periodEnd: true,
           createdAt: true,
+          instructor: { select: { fullName: true } },
         },
       }),
       prisma.instituteExpense.findMany({
         where: { tenantId },
         orderBy: { createdAt: 'desc' },
-        take: 300,
       }),
       prisma.publicBatchRegistration.findMany({
         where: {
@@ -161,6 +170,7 @@ export class FinanceService {
         },
         _sum: { totalMinor: true },
       }),
+      this.batchFees.feesDue(tenantId, query.branchId ? { allBranches: false, allowedBranchIds: [query.branchId] } : undefined),
     ]);
 
     const batchIds = [...new Set(publicRegs.map((r) => r.batchId))];
@@ -205,7 +215,9 @@ export class FinanceService {
           studentName: inv.student?.fullName ?? 'Student',
           mobilePhone: inv.student?.mobilePhone ?? '',
           branchName: inv.branch?.name ?? 'Studio',
+          batchId: null,
           batchName: null,
+          invoiceId: inv.id,
           expectedFee: expected,
           paidAmount: paid,
           balanceDue: balance,
@@ -215,6 +227,24 @@ export class FinanceService {
         };
       })
       .filter((d) => d.balanceDue > 0);
+    // Class fees have no invoice: a student owes the next fee once their paid period is over.
+    for (const fee of classFees.rows) {
+      if (fee.feeStatus !== 'OVERDUE' || !fee.packagePrice) continue;
+      studentDues.push({
+        studentId: fee.studentId,
+        studentName: fee.studentName,
+        mobilePhone: fee.studentPhone,
+        branchName: fee.branchName,
+        batchId: fee.batchId,
+        batchName: fee.batchName,
+        expectedFee: fee.packagePrice,
+        paidAmount: 0,
+        balanceDue: fee.packagePrice,
+        currency: fee.currency,
+        status: 'OVERDUE',
+        source: 'BATCH_ENROLLMENT',
+      });
+    }
 
     const outstandingDuesAmount = sumMoney(studentDues.map((d) => d.balanceDue));
 
@@ -371,21 +401,21 @@ export class FinanceService {
     }
     for (const d of studentDues.filter((x) => x.status === 'OVERDUE').slice(0, 10)) {
       attentionItems.push({
-        id: `due-${d.studentId}`,
+        id: `due-${d.invoiceId ?? d.batchId}-${d.studentId}`,
         type: 'OVERDUE_INVOICE',
-        title: `Overdue dues: ${d.studentName}`,
-        subtitle: d.branchName,
+        title: `Fee overdue: ${d.studentName}`,
+        subtitle: d.batchName ?? d.branchName,
         amount: d.balanceDue,
         currency: d.currency,
         createdAt: new Date().toISOString(),
       });
     }
-    for (const p of payouts.filter((x) => x.status === PayrollStatus.DRAFT).slice(0, 5)) {
+    for (const p of payouts.filter((x) => x.status !== PayrollStatus.PAID).slice(0, 5)) {
       attentionItems.push({
         id: `pay-${p.id}`,
         type: 'PENDING_PAYOUT',
-        title: 'Draft teacher payout awaiting approval',
-        subtitle: `${p.periodStart.toISOString().slice(0, 10)} – ${p.periodEnd.toISOString().slice(0, 10)}`,
+        title: `Salary to pay: ${p.instructor.fullName}`,
+        subtitle: `${studioLocalDate(p.periodStart, org.timezone)} to ${studioLocalDate(p.periodEnd, org.timezone)}`,
         amount: Number(p.netAmount),
         currency: org.currency,
         createdAt: p.createdAt.toISOString(),
@@ -558,11 +588,12 @@ export class FinanceService {
   async exportDuesCsv(tenantId: string, query: FinanceQuery = {}): Promise<string> {
     const dashboard = await this.getDashboard(tenantId, query);
     return buildCsv(
-      ['Student', 'Phone', 'Branch', 'Expected Fee', 'Paid', 'Balance Due', 'Currency', 'Status'],
+      ['Student', 'Phone', 'Branch', 'For', 'Expected Fee', 'Paid', 'Balance Due', 'Currency', 'Status'],
       dashboard.studentDues.map((d) => [
         d.studentName,
         d.mobilePhone,
         d.branchName,
+        d.batchName ?? 'Invoice',
         d.expectedFee,
         d.paidAmount,
         d.balanceDue,

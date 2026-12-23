@@ -161,7 +161,7 @@ function InvoiceList() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Link href={access.financials ? "/billing" : "/dashboard"} className="text-xs text-stone-500 hover:text-emerald-700">
-              ← {access.financials ? "Billing overview" : "Dashboard"}
+              ← {access.financials ? "Refunds & payment setup" : "Dashboard"}
             </Link>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900">Payments & invoices</h1>

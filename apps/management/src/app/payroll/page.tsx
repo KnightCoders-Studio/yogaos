@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
@@ -8,7 +8,6 @@ import type {
   InstructorCompensationRow,
   InstructorPayModelType,
   PayrollOverviewResponse,
-  StudentFeeLedgerRow,
   TeacherPayoutDetails,
 } from '@yogaos/contracts';
 import {
@@ -24,10 +23,6 @@ import {
   Banknote,
   CheckCircle2,
   Clock,
-  GraduationCap,
-  IndianRupee,
-  Plus,
-  Receipt,
   Settings2,
   Users,
   Wallet,
@@ -52,7 +47,21 @@ function formatInr(amount: number): string {
   return `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 }
 
-export default function PayrollAndFeesPage() {
+const PAY_LABEL: Record<InstructorPayModelType, string> = { PER_SESSION: 'Per class', HOURLY: 'Per hour', FIXED_MONTHLY: 'Monthly salary' };
+const SLIP_LABEL: Record<TeacherPayoutDetails['status'], string> = { DRAFT: 'To pay', APPROVED: 'To pay', PAID: 'Paid', CANCELLED: 'Cancelled' };
+const MODE_LABEL: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', CASH: 'Cash' };
+
+/** The month a payslip is for. The middle of the period is in that month in every timezone. */
+function slipMonth(p: TeacherPayoutDetails): string {
+  const middle = new Date((Date.parse(p.periodStart) + Date.parse(p.periodEnd)) / 2);
+  return middle.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+}
+
+function rateOf(t: InstructorCompensationRow): number {
+  return (t.payModel === 'HOURLY' ? t.hourlyRate : t.payModel === 'FIXED_MONTHLY' ? t.monthlySalary : t.perSessionRate) ?? 0;
+}
+
+export default function PayrollPage() {
   const { user, activeTenantId, activeRole, token } = useAuth();
 
   const [selectedMonth, setSelectedMonth] = useState<string>(getMonthInputValue());
@@ -60,11 +69,7 @@ export default function PayrollAndFeesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'teachers' | 'payouts' | 'students'>('teachers');
-
-  // Student filter
-  const [studentSearch, setStudentSearch] = useState('');
-  const [studentDueOnly, setStudentDueOnly] = useState(false);
+  const [activeTab, setActiveTab] = useState<'teachers' | 'payouts'>('teachers');
 
   // Set Teacher Rate Modal
   const [rateTeacher, setRateTeacher] = useState<InstructorCompensationRow | null>(null);
@@ -86,24 +91,12 @@ export default function PayrollAndFeesPage() {
   const [payoutRef, setPayoutRef] = useState('');
   const [payingPayout, setPayingPayout] = useState(false);
 
-  // Student Fee Challan Modal
-  const [showChallanModal, setShowChallanModal] = useState(false);
-  const [challanStudentId, setChallanStudentId] = useState('');
-  const [challanTitle, setChallanTitle] = useState('Monthly Yoga Tuition Fee');
-  const [challanAmount, setChallanAmount] = useState('');
-  const [challanDueDate, setChallanDueDate] = useState('');
-  const [creatingChallan, setCreatingChallan] = useState(false);
-
-  // Collect Student Fee Modal
-  const [collectTarget, setCollectTarget] = useState<StudentFeeLedgerRow | null>(null);
-  const [collectInvoiceId, setCollectInvoiceId] = useState('');
-  const [collectAmount, setCollectAmount] = useState('');
-  const [collectMode, setCollectMode] = useState<'UPI' | 'CASH' | 'CARD' | 'BANK_TRANSFER'>('UPI');
-  const [collectUtr, setCollectUtr] = useState('');
-  const [collectingFee, setCollectingFee] = useState(false);
+  // Cancel Payslip Modal
+  const [cancelItem, setCancelItem] = useState<TeacherPayoutDetails | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const canManagePayroll = activeRole === 'OWNER' || activeRole === 'MANAGER';
-  const canViewPage = canManagePayroll || activeRole === 'RECEPTIONIST';
+  const canViewPage = canManagePayroll || activeRole === 'ACCOUNTANT';
 
   const loadOverview = useCallback(async () => {
     if (!activeTenantId || !token) return;
@@ -117,7 +110,7 @@ export default function PayrollAndFeesPage() {
       const res = await client.getPayrollOverview(range);
       setOverview(res);
     } catch (err: any) {
-      setError(err?.message || 'Failed to load payroll & fees overview');
+      setError(err?.message || 'Failed to load payroll');
     } finally {
       setLoading(false);
     }
@@ -127,19 +120,8 @@ export default function PayrollAndFeesPage() {
     loadOverview();
   }, [loadOverview]);
 
-  const filteredStudents = useMemo(() => {
-    if (!overview) return [];
-    const q = studentSearch.trim().toLowerCase();
-    return overview.studentFees.filter((s) => {
-      if (studentDueOnly && s.pendingDue <= 0) return false;
-      if (!q) return true;
-      return (
-        s.fullName.toLowerCase().includes(q) ||
-        s.mobilePhone.toLowerCase().includes(q) ||
-        (s.email || '').toLowerCase().includes(q)
-      );
-    });
-  }, [overview, studentSearch, studentDueOnly]);
+  const monthLabel = new Date(`${selectedMonth}-15T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const monthRunning = selectedMonth >= getMonthInputValue();
 
   const openRateModal = (t: InstructorCompensationRow) => {
     setRateTeacher(t);
@@ -199,12 +181,11 @@ export default function PayrollAndFeesPage() {
         deductionAmount: Number(deductionAmount || 0),
         notes: payoutNotes.trim() || null,
       });
-      setSuccessMsg(`Generated payslip for ${payoutTeacher.fullName}.`);
+      setSuccessMsg(`Payslip for ${payoutTeacher.fullName} is ready. Pay the teacher, then press Mark paid.`);
       setPayoutTeacher(null);
       setBonusAmount('0');
       setDeductionAmount('0');
       setPayoutNotes('');
-      setActiveTab('payouts');
       await loadOverview();
     } catch (err: any) {
       setError(err?.message || 'Failed to generate payslip');
@@ -226,7 +207,7 @@ export default function PayrollAndFeesPage() {
         paymentMode: payoutPayMode,
         payoutReference: payoutRef.trim() || null,
       });
-      setSuccessMsg(`Marked payout to ${payModalItem.instructorName} as PAID.`);
+      setSuccessMsg(`${payModalItem.instructorName} is marked as paid.`);
       setPayModalItem(null);
       setPayoutRef('');
       await loadOverview();
@@ -237,74 +218,29 @@ export default function PayrollAndFeesPage() {
     }
   };
 
-  const handleCreateChallan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token || !activeTenantId || !challanStudentId) return;
+  const handleCancelPayslip = async () => {
+    if (!cancelItem || !token || !activeTenantId) return;
     try {
-      setCreatingChallan(true);
+      setCancelling(true);
       setError(null);
       const client = getApiClient();
       client.setAuthToken(token);
       client.setTenantId(activeTenantId);
-      await client.createStudentFeeChallan({
-        studentId: challanStudentId,
-        title: challanTitle.trim(),
-        amount: Number(challanAmount),
-        dueDate: challanDueDate ? new Date(challanDueDate).toISOString() : null,
-      });
-      setSuccessMsg('Student fee challan issued successfully.');
-      setShowChallanModal(false);
-      setChallanAmount('');
-      setChallanDueDate('');
-      setActiveTab('students');
+      await client.cancelTeacherPayout(cancelItem.id);
+      setSuccessMsg(`Payslip of ${cancelItem.instructorName} cancelled. You can make a new one.`);
       await loadOverview();
     } catch (err: any) {
-      setError(err?.message || 'Failed to issue fee challan');
+      setError(err?.message || 'Failed to cancel the payslip');
     } finally {
-      setCreatingChallan(false);
-    }
-  };
-
-  const openCollectModal = (row: StudentFeeLedgerRow) => {
-    setCollectTarget(row);
-    const firstInv = row.openInvoices[0];
-    setCollectInvoiceId(firstInv?.id || '');
-    setCollectAmount(firstInv ? String(firstInv.balanceDue) : '');
-    setCollectUtr('');
-  };
-
-  const handleCollectFee = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!collectTarget || !token || !activeTenantId) return;
-    try {
-      setCollectingFee(true);
-      setError(null);
-      const client = getApiClient();
-      client.setAuthToken(token);
-      client.setTenantId(activeTenantId);
-      const res = await client.collectStudentFee({
-        studentId: collectTarget.studentId,
-        invoiceId: collectInvoiceId || null,
-        amount: Number(collectAmount),
-        paymentMode: collectMode,
-        utrReference: collectUtr.trim() || null,
-      });
-      setSuccessMsg(
-        `Collected ${formatInr(Number(collectAmount))} from ${collectTarget.fullName} (Receipt #${res.receiptNumber || res.id}).`
-      );
-      setCollectTarget(null);
-      await loadOverview();
-    } catch (err: any) {
-      setError(err?.message || 'Failed to collect fee');
-    } finally {
-      setCollectingFee(false);
+      setCancelItem(null);
+      setCancelling(false);
     }
   };
 
   if (!user || !activeTenantId) {
     return (
       <div className="py-16 text-center text-sm text-stone-500">
-        Please sign in to access Payroll &amp; Fees.
+        Please sign in to access Payroll.
       </div>
     );
   }
@@ -334,36 +270,25 @@ export default function PayrollAndFeesPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100 flex items-center gap-2">
             <Wallet className="h-6 w-6 text-emerald-600" />
-            Teacher Payroll &amp; Student Fees
+            Teacher Payroll
           </h1>
           <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
-            Manage instructor pay rates, monthly payouts &amp; payslips alongside student fee dues and collections.
+            Money the studio pays to teachers. Student fees are in{' '}
+            <Link href="/billing/invoices" className="font-semibold underline">Payments &amp; invoices</Link>.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs font-medium text-stone-600 dark:text-stone-400">
-            Pay Period:
+          <label htmlFor="salary-month" className="text-xs font-medium text-stone-600 dark:text-stone-400">
+            Salary month
           </label>
           <input
+            id="salary-month"
             type="month"
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            onChange={(e) => e.target.value && setSelectedMonth(e.target.value)}
             className="rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
           />
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              if (overview && overview.studentFees.length > 0 && !challanStudentId) {
-                setChallanStudentId(overview.studentFees[0].studentId);
-              }
-              setShowChallanModal(true);
-            }}
-          >
-            <Plus className="h-3.5 w-3.5 mr-1" />
-            Issue Student Fee
-          </Button>
         </div>
       </div>
 
@@ -382,71 +307,30 @@ export default function PayrollAndFeesPage() {
         </div>
       )}
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="p-4 pb-1">
-            <CardTitle className="text-xs font-semibold uppercase text-stone-500 flex items-center gap-1.5">
-              <Users className="h-4 w-4 text-emerald-600" />
-              Est. Teacher Payroll
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1">
-            <div className="text-2xl font-extrabold text-stone-900 dark:text-stone-100">
-              {formatInr(overview?.summary.totalEstimatedTeacherPayroll ?? 0)}
-            </div>
-            <p className="text-xs text-stone-500 mt-1">
-              Paid: {formatInr(overview?.summary.totalPaidToTeachers ?? 0)}
-            </p>
-          </CardContent>
-        </Card>
+      <ol className="grid gap-2 text-xs text-stone-600 sm:grid-cols-4 dark:text-stone-300">
+        {['Set the pay rate once', 'Attendance counts the classes', 'Create one payslip at month end', 'Pay the teacher, then Mark paid'].map((step, i) => (
+          <li key={step} className="flex items-center gap-2 rounded-lg bg-stone-100 px-3 py-2 dark:bg-stone-800">
+            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-600 text-[11px] font-bold text-white">{i + 1}</span>
+            {step}
+          </li>
+        ))}
+      </ol>
 
-        <Card>
-          <CardHeader className="p-4 pb-1">
-            <CardTitle className="text-xs font-semibold uppercase text-stone-500 flex items-center gap-1.5">
-              <Clock className="h-4 w-4 text-amber-500" />
-              Pending Teacher Payouts
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1">
-            <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">
-              {formatInr(overview?.summary.totalPendingTeacherPayouts ?? 0)}
-            </div>
-            <p className="text-xs text-stone-500 mt-1">Approved / Draft payslips</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="p-4 pb-1">
-            <CardTitle className="text-xs font-semibold uppercase text-stone-500 flex items-center gap-1.5">
-              <IndianRupee className="h-4 w-4 text-emerald-600" />
-              Student Fees Collected
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1">
-            <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400">
-              {formatInr(overview?.summary.totalStudentFeesCollected ?? 0)}
-            </div>
-            <p className="text-xs text-stone-500 mt-1">Total received payments</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="p-4 pb-1">
-            <CardTitle className="text-xs font-semibold uppercase text-stone-500 flex items-center gap-1.5">
-              <GraduationCap className="h-4 w-4 text-rose-600" />
-              Student Pending Dues
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1">
-            <div className="text-2xl font-extrabold text-rose-700 dark:text-rose-400">
-              {formatInr(overview?.summary.totalStudentPendingDues ?? 0)}
-            </div>
-            <p className="text-xs text-stone-500 mt-1">
-              {overview?.summary.studentsWithDuesCount ?? 0} student(s) with open dues
-            </p>
-          </CardContent>
-        </Card>
+      {/* Salary of the chosen month: total = paid + still to pay */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {([
+          ['Total salary', (overview?.summary.totalPaidToTeachers ?? 0) + (overview?.summary.totalPendingTeacherPayouts ?? 0), monthRunning ? 'Estimate until the month ends' : 'Paid + still to pay', Users, 'text-stone-900 dark:text-stone-100'],
+          ['Paid', overview?.summary.totalPaidToTeachers ?? 0, 'Payslips marked paid', CheckCircle2, 'text-emerald-700 dark:text-emerald-400'],
+          ['Still to pay', overview?.summary.totalPendingTeacherPayouts ?? 0, 'Not marked paid yet', Clock, 'text-amber-700 dark:text-amber-400'],
+        ] as const).map(([label, amount, hint, Icon, tone]) => (
+          <Card key={label}>
+            <CardContent className="p-4">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-stone-500"><Icon className="h-4 w-4" />{label} · {monthLabel}</p>
+              <p className={`mt-1 text-2xl font-extrabold ${tone}`}>{formatInr(amount)}</p>
+              <p className="mt-1 text-xs text-stone-500">{hint}</p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       {/* Tabs */}
@@ -460,7 +344,7 @@ export default function PayrollAndFeesPage() {
               : 'bg-stone-100 text-stone-700 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300'
           }`}
         >
-          Teacher Payroll &amp; Rates ({overview?.teachers.length ?? 0})
+          Teachers ({overview?.teachers.length ?? 0})
         </button>
         <button
           type="button"
@@ -471,18 +355,7 @@ export default function PayrollAndFeesPage() {
               : 'bg-stone-100 text-stone-700 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300'
           }`}
         >
-          Payslips &amp; Payouts ({overview?.payouts.length ?? 0})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('students')}
-          className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-            activeTab === 'students'
-              ? 'bg-emerald-600 text-white'
-              : 'bg-stone-100 text-stone-700 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300'
-          }`}
-        >
-          Student Fees &amp; Dues ({overview?.studentFees.length ?? 0})
+          All payslips ({overview?.payouts.length ?? 0})
         </button>
         <Link href="/payroll/attendance" className="rounded-lg bg-stone-100 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300">
           Teacher Attendance
@@ -494,9 +367,9 @@ export default function PayrollAndFeesPage() {
       {activeTab === 'teachers' && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Instructor Compensation &amp; Session Breakdown</CardTitle>
+            <CardTitle className="text-lg">Salary for {monthLabel}</CardTitle>
             <CardDescription>
-              Set per-class, hourly, or monthly salary rates and generate payslips from scheduled/completed sessions.
+              Absent classes are not paid. One payslip per teacher for each month.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -504,12 +377,12 @@ export default function PayrollAndFeesPage() {
               <table className="w-full text-left text-sm text-stone-700 dark:text-stone-300">
                 <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500 dark:border-stone-800 dark:bg-stone-950">
                   <tr>
-                    <th className="px-4 py-3">Teacher / Instructor</th>
-                    <th className="px-4 py-3">Pay Model &amp; Rate</th>
-                    <th className="px-4 py-3">Period Sessions / Hrs</th>
-                    <th className="px-4 py-3">Estimated Pay</th>
-                    <th className="px-4 py-3">Paid / Pending</th>
-                    {canManagePayroll && <th className="px-4 py-3 text-right">Actions</th>}
+                    <th className="px-4 py-3">Teacher</th>
+                    <th className="px-4 py-3">Pay rate</th>
+                    <th className="px-4 py-3">Classes</th>
+                    <th className="px-4 py-3">Salary</th>
+                    <th className="px-4 py-3">Status</th>
+                    {canManagePayroll && <th className="px-4 py-3 text-right">Next step</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -527,12 +400,8 @@ export default function PayrollAndFeesPage() {
                     </tr>
                   ) : (
                     overview.teachers.map((t) => {
-                      const rateDisplay =
-                        t.payModel === 'HOURLY'
-                          ? `${formatInr(t.hourlyRate ?? 0)} / hr`
-                          : t.payModel === 'FIXED_MONTHLY'
-                          ? `${formatInr(t.monthlySalary ?? 0)} / mo`
-                          : `${formatInr(t.perSessionRate ?? 0)} / class`;
+                      const rate = rateOf(t);
+                      const slip = t.payslip;
 
                       return (
                         <tr key={t.instructorId} className="hover:bg-stone-50/50 dark:hover:bg-stone-900/40">
@@ -545,12 +414,8 @@ export default function PayrollAndFeesPage() {
                             </div>
                           </td>
                           <td className="px-4 py-3">
-                            <Badge variant="outline" className="mr-1.5">
-                              {t.payModel.replace('_', ' ')}
-                            </Badge>
-                            <span className="font-medium text-stone-900 dark:text-stone-100">
-                              {rateDisplay}
-                            </span>
+                            <div className="font-medium text-stone-900 dark:text-stone-100">{rate > 0 ? formatInr(rate) : 'Not set'}</div>
+                            <div className="text-xs text-stone-500">{PAY_LABEL[t.payModel]}</div>
                           </td>
                           <td className="px-4 py-3 text-xs">
                             <span className="font-semibold">{t.periodSessionsCount}</span> classes (
@@ -563,43 +428,50 @@ export default function PayrollAndFeesPage() {
                             )}
                           </td>
                           <td className="px-4 py-3 font-bold text-stone-900 dark:text-stone-100">
-                            {formatInr(t.estimatedPayAmount)}
-                            {t.attendanceCut > 0 && (
+                            {formatInr(slip ? slip.netAmount : t.estimatedPayAmount)}
+                            {!slip && t.attendanceCut > 0 && (
                               <span className="block text-xs font-medium text-rose-700 dark:text-rose-400">{formatInr(t.attendanceCut)} cut for absence</span>
                             )}
                           </td>
                           <td className="px-4 py-3 text-xs">
-                            <div className="text-emerald-700 dark:text-emerald-400 font-medium">
-                              Paid: {formatInr(t.paidThisPeriodAmount)}
-                            </div>
-                            <div className="text-amber-600 dark:text-amber-400">
-                              Pending: {formatInr(t.pendingPayoutAmount)}
-                            </div>
+                            {!slip ? <Badge variant="outline">No payslip yet</Badge> : (
+                              <Badge variant={slip.status === 'PAID' ? 'success' : 'warning'}>
+                                {slip.status === 'PAID' ? 'Paid' : 'Payslip ready, not paid'}
+                              </Badge>
+                            )}
                           </td>
                           {canManagePayroll && (
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex items-center gap-2">
                                 <Button
                                   size="sm"
-                                  variant="outline"
+                                  variant={rate > 0 ? 'outline' : 'primary'}
                                   onClick={() => openRateModal(t)}
                                 >
                                   <Settings2 className="h-3.5 w-3.5 mr-1" />
-                                  Set Rate
+                                  {rate > 0 ? 'Change rate' : 'Set rate'}
                                 </Button>
-                                <Button
-                                  size="sm"
-                                  variant="primary"
-                                  onClick={() => {
-                                    setPayoutTeacher(t);
-                                    setBonusAmount('0');
-                                    setDeductionAmount('0');
-                                    setPayoutNotes('');
-                                  }}
-                                >
-                                  <Banknote className="h-3.5 w-3.5 mr-1" />
-                                  Generate Payslip
-                                </Button>
+                                {rate > 0 && !slip && (t.payModel === 'FIXED_MONTHLY' || t.periodCompletedSessions > 0) && (
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    onClick={() => {
+                                      setPayoutTeacher(t);
+                                      setBonusAmount('0');
+                                      setDeductionAmount('0');
+                                      setPayoutNotes('');
+                                    }}
+                                  >
+                                    <Banknote className="h-3.5 w-3.5 mr-1" />
+                                    Create payslip
+                                  </Button>
+                                )}
+                                {slip && slip.status !== 'PAID' && (
+                                  <Button size="sm" variant="primary" onClick={() => { setPayModalItem(slip); setPayoutRef(''); }}>
+                                    <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                                    Mark paid
+                                  </Button>
+                                )}
                               </div>
                             </td>
                           )}
@@ -618,9 +490,9 @@ export default function PayrollAndFeesPage() {
       {activeTab === 'payouts' && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Teacher Payslips &amp; Payout History</CardTitle>
+            <CardTitle className="text-lg">All payslips</CardTitle>
             <CardDescription>
-              Track approved and disbursed salary payouts with payment reference numbers.
+              Every month's payslips. If an unpaid payslip is wrong, cancel it and make a new one.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -628,11 +500,11 @@ export default function PayrollAndFeesPage() {
               <table className="w-full text-left text-sm text-stone-700 dark:text-stone-300">
                 <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500 dark:border-stone-800 dark:bg-stone-950">
                   <tr>
-                    <th className="px-4 py-3">Instructor</th>
-                    <th className="px-4 py-3">Period</th>
-                    <th className="px-4 py-3">Work Snapshot</th>
-                    <th className="px-4 py-3">Breakdown</th>
-                    <th className="px-4 py-3">Net Pay</th>
+                    <th className="px-4 py-3">Teacher</th>
+                    <th className="px-4 py-3">Month</th>
+                    <th className="px-4 py-3">Classes</th>
+                    <th className="px-4 py-3">How it adds up</th>
+                    <th className="px-4 py-3">Salary</th>
                     <th className="px-4 py-3">Status</th>
                     {canManagePayroll && <th className="px-4 py-3 text-right">Action</th>}
                   </tr>
@@ -641,7 +513,7 @@ export default function PayrollAndFeesPage() {
                   {!overview || overview.payouts.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-8 text-center text-stone-500">
-                        No payslips generated yet. Go to "Teacher Payroll &amp; Rates" to create one.
+                        No payslips yet. Make one from the Teachers tab.
                       </td>
                     </tr>
                   ) : (
@@ -650,20 +522,19 @@ export default function PayrollAndFeesPage() {
                         <td className="px-4 py-3 font-semibold text-stone-900 dark:text-stone-100">
                           {p.instructorName}
                           <div className="text-[11px] font-normal text-stone-500">
-                            {p.payModelSnapshot.replace('_', ' ')} @ {formatInr(p.rateSnapshot)}
+                            {PAY_LABEL[p.payModelSnapshot]}, {formatInr(p.rateSnapshot)}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          {new Date(p.periodStart).toLocaleDateString()} –{' '}
-                          {new Date(p.periodEnd).toLocaleDateString()}
+                          {slipMonth(p)}
                         </td>
                         <td className="px-4 py-3 text-xs">
                           {p.sessionsCount} classes • {p.totalHours} hrs
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          Base: {formatInr(p.baseAmount)}
-                          {p.bonusAmount > 0 && ` + Bonus ${formatInr(p.bonusAmount)}`}
-                          {p.deductionAmount > 0 && ` - Ded. ${formatInr(p.deductionAmount)}`}
+                          Classes {formatInr(p.baseAmount)}
+                          {p.bonusAmount > 0 && ` + bonus ${formatInr(p.bonusAmount)}`}
+                          {p.deductionAmount > 0 && ` − deduction ${formatInr(p.deductionAmount)}`}
                         </td>
                         <td className="px-4 py-3 font-bold text-stone-900 dark:text-stone-100">
                           {formatInr(p.netAmount)}
@@ -675,33 +546,34 @@ export default function PayrollAndFeesPage() {
                                 ? 'success'
                                 : p.status === 'CANCELLED'
                                 ? 'destructive'
-                                : 'default'
+                                : 'warning'
                             }
                           >
-                            {p.status}
+                            {SLIP_LABEL[p.status]}
                           </Badge>
                           {p.paidAt && (
                             <div className="text-[11px] text-stone-500 mt-0.5">
-                              {p.paymentMode} {p.payoutReference ? `• ${p.payoutReference}` : ''}
+                              {MODE_LABEL[p.paymentMode ?? ''] ?? p.paymentMode} {p.payoutReference ? `• ${p.payoutReference}` : ''}
                             </div>
                           )}
                         </td>
                         {canManagePayroll && (
                           <td className="px-4 py-3 text-right">
-                            {p.status !== 'PAID' && p.status !== 'CANCELLED' ? (
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => {
-                                  setPayModalItem(p);
-                                  setPayoutRef('');
-                                }}
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
-                                Mark Paid
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-stone-400">Settled</span>
+                            {p.status !== 'PAID' && p.status !== 'CANCELLED' && (
+                              <div className="inline-flex items-center gap-2">
+                                <Button size="sm" variant="outline" onClick={() => setCancelItem(p)}>Cancel</Button>
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  onClick={() => {
+                                    setPayModalItem(p);
+                                    setPayoutRef('');
+                                  }}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5 mr-1" />
+                                  Mark paid
+                                </Button>
+                              </div>
                             )}
                           </td>
                         )}
@@ -715,137 +587,6 @@ export default function PayrollAndFeesPage() {
         </Card>
       )}
 
-      {/* TAB 3: STUDENT FEES & PENDING DUES */}
-      {activeTab === 'students' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={studentSearch}
-                onChange={(e) => setStudentSearch(e.target.value)}
-                placeholder="Search student name or mobile..."
-                className="w-64 rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
-              />
-              <button
-                type="button"
-                onClick={() => setStudentDueOnly((v) => !v)}
-                className={`rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                  studentDueOnly
-                    ? 'border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-                    : 'border-stone-300 bg-white text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300'
-                }`}
-              >
-                {studentDueOnly ? 'Showing Pending Dues Only ✓' : 'Filter: Pending Dues Only'}
-              </button>
-            </div>
-            <Link href="/billing">
-              <Button variant="outline" size="sm">
-                <Receipt className="h-3.5 w-3.5 mr-1.5" />
-                Full Billing &amp; Invoices
-              </Button>
-            </Link>
-          </div>
-
-          <Card>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm text-stone-700 dark:text-stone-300">
-                  <thead className="border-b border-stone-200 bg-stone-50 text-xs uppercase text-stone-500 dark:border-stone-800 dark:bg-stone-950">
-                    <tr>
-                      <th className="px-4 py-3">Student</th>
-                      <th className="px-4 py-3">Active Plan</th>
-                      <th className="px-4 py-3">Total Billed</th>
-                      <th className="px-4 py-3">Total Paid</th>
-                      <th className="px-4 py-3">Pending Due</th>
-                      <th className="px-4 py-3">Last Payment</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                    {filteredStudents.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-stone-500">
-                          No student fee records match the current filter.
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredStudents.map((s) => (
-                        <tr key={s.studentId}>
-                          <td className="px-4 py-3">
-                            <Link
-                              href={`/students/${s.studentId}`}
-                              className="font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
-                            >
-                              {s.fullName}
-                            </Link>
-                            <div className="text-xs text-stone-500">
-                              {s.mobilePhone} • {s.branchName}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-xs">
-                            {s.activePlanName ? (
-                              <div>
-                                <span className="font-medium text-stone-900 dark:text-stone-100">
-                                  {s.activePlanName}
-                                </span>
-                                <Badge variant="outline" className="ml-1.5 text-[10px]">
-                                  {s.membershipStatus}
-                                </Badge>
-                              </div>
-                            ) : (
-                              <span className="text-stone-400">No active plan</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 font-medium">{formatInr(s.totalInvoiced)}</td>
-                          <td className="px-4 py-3 font-medium text-emerald-700 dark:text-emerald-400">
-                            {formatInr(s.totalPaid)}
-                          </td>
-                          <td className="px-4 py-3">
-                            {s.pendingDue > 0 ? (
-                              <Badge variant="destructive">
-                                Due: {formatInr(s.pendingDue)} ({s.unpaidInvoicesCount})
-                              </Badge>
-                            ) : (
-                              <Badge variant="success">Settled ✓</Badge>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-stone-500">
-                            {s.lastPaymentAt
-                              ? `${new Date(s.lastPaymentAt).toLocaleDateString()} (${s.lastPaymentMode})`
-                              : '—'}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <Button
-                                size="sm"
-                                variant={s.pendingDue > 0 ? 'primary' : 'outline'}
-                                onClick={() => openCollectModal(s)}
-                              >
-                                Collect Fee
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setChallanStudentId(s.studentId);
-                                  setShowChallanModal(true);
-                                }}
-                              >
-                                + Challan
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
       </div>
 
       {/* MODAL 1: SET TEACHER COMPENSATION */}
@@ -922,13 +663,18 @@ export default function PayrollAndFeesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-stone-900 dark:border dark:border-stone-800">
             <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-              Generate Payslip — {payoutTeacher.fullName}
+              Payslip for {payoutTeacher.fullName}
             </h2>
             <p className="text-xs text-stone-500 mt-1 mb-4">
-              Period {selectedMonth} • {payoutTeacher.periodSessionsCount} classes ({payoutTeacher.periodTotalHours} hrs) • Base Pay {formatInr(payoutTeacher.estimatedPayAmount)}
+              {monthLabel} • {payoutTeacher.periodSessionsCount} classes ({payoutTeacher.periodTotalHours} hrs) • Salary {formatInr(payoutTeacher.estimatedPayAmount)}
               {payoutTeacher.attendanceCut > 0 && ` (${formatInr(payoutTeacher.attendanceCut)} already cut for ${payoutTeacher.absentClasses} absent)`}
               {payoutTeacher.unmarkedClasses > 0 && `. Classes without teacher attendance: ${payoutTeacher.unmarkedClasses}.`}
             </p>
+            {monthRunning && (
+              <p className="mb-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                {monthLabel} is not over yet. Classes taken after this payslip will not be added to it, so it is better to make it at month end.
+              </p>
+            )}
             <form onSubmit={handleCreatePayout} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -959,7 +705,7 @@ export default function PayrollAndFeesPage() {
                 </div>
               </div>
               <div className="rounded-lg bg-emerald-50 p-3 text-sm font-bold text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-                Net Payout:{' '}
+                Amount to pay:{' '}
                 {formatInr(
                   Math.max(
                     0,
@@ -999,15 +745,18 @@ export default function PayrollAndFeesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-stone-900 dark:border dark:border-stone-800">
             <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-              Disburse Payout — {payModalItem.instructorName}
+              Mark paid: {payModalItem.instructorName}
             </h2>
             <p className="text-sm font-semibold text-emerald-700 mt-1 mb-4">
-              Net Amount: {formatInr(payModalItem.netAmount)}
+              {slipMonth(payModalItem)} • {formatInr(payModalItem.netAmount)}
+            </p>
+            <p className="mb-4 rounded-lg bg-stone-100 p-3 text-xs text-stone-600 dark:bg-stone-800 dark:text-stone-300">
+              First send the money yourself. This only records it; no money is transferred from here.
             </p>
             <form onSubmit={handleMarkPaid} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                  Payment Mode *
+                  How did you pay? *
                 </label>
                 <select
                   value={payoutPayMode}
@@ -1021,7 +770,7 @@ export default function PayrollAndFeesPage() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                  Transaction / UTR Reference
+                  UTR / reference (optional)
                 </label>
                 <input
                   type="text"
@@ -1036,7 +785,7 @@ export default function PayrollAndFeesPage() {
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={payingPayout}>
-                  {payingPayout ? 'Recording...' : 'Confirm & Mark Paid'}
+                  {payingPayout ? 'Recording...' : 'Mark paid'}
                 </Button>
               </div>
             </form>
@@ -1044,174 +793,18 @@ export default function PayrollAndFeesPage() {
         </div>
       )}
 
-      {/* MODAL 4: ISSUE STUDENT FEE CHALLAN */}
-      {showChallanModal && overview && (
+      {/* MODAL 4: CANCEL PAYSLIP */}
+      {cancelItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-stone-900 dark:border dark:border-stone-800">
-            <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-              Issue Student Fee Challan
-            </h2>
-            <p className="text-xs text-stone-500 mt-1 mb-4">
-              Creates an invoice/fee due under the student&apos;s fee ledger and Student Portal.
+          <div role="dialog" aria-modal="true" aria-labelledby="cancel-slip" className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl dark:border dark:border-stone-800 dark:bg-stone-900">
+            <h2 id="cancel-slip" className="text-lg font-bold text-stone-900 dark:text-stone-100">Cancel this payslip?</h2>
+            <p className="mt-2 text-sm text-stone-600 dark:text-stone-300">
+              {cancelItem.instructorName}, {slipMonth(cancelItem)}, {formatInr(cancelItem.netAmount)}. It has not been paid. You can make a corrected one afterwards.
             </p>
-            <form onSubmit={handleCreateChallan} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                  Student *
-                </label>
-                <select
-                  required
-                  value={challanStudentId}
-                  onChange={(e) => setChallanStudentId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                >
-                  <option value="">Select student...</option>
-                  {overview.studentFees.map((s) => (
-                    <option key={s.studentId} value={s.studentId}>
-                      {s.fullName} ({s.mobilePhone})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                  Fee Description *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={challanTitle}
-                  onChange={(e) => setChallanTitle(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                    Amount (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    required
-                    value={challanAmount}
-                    onChange={(e) => setChallanAmount(e.target.value)}
-                    placeholder="2500"
-                    className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                    Due Date (Optional)
-                  </label>
-                  <input
-                    type="date"
-                    value={challanDueDate}
-                    onChange={(e) => setChallanDueDate(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" onClick={() => setShowChallanModal(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" disabled={creatingChallan}>
-                  {creatingChallan ? 'Issuing...' : 'Issue Fee Challan'}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 5: COLLECT STUDENT FEE */}
-      {collectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-stone-900 dark:border dark:border-stone-800">
-            <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
-              Collect Fee — {collectTarget.fullName}
-            </h2>
-            <p className="text-xs text-stone-500 mt-1 mb-4">
-              Pending balance: {formatInr(collectTarget.pendingDue)}
-            </p>
-            <form onSubmit={handleCollectFee} className="space-y-4">
-              {collectTarget.openInvoices.length > 0 && (
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                    Apply to Open Invoice
-                  </label>
-                  <select
-                    value={collectInvoiceId}
-                    onChange={(e) => {
-                      setCollectInvoiceId(e.target.value);
-                      const found = collectTarget.openInvoices.find((i) => i.id === e.target.value);
-                      if (found) setCollectAmount(String(found.balanceDue));
-                    }}
-                    className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                  >
-                    <option value="">Unlinked / Advance Payment (does not activate a package)</option>
-                    {collectTarget.openInvoices.map((inv) => (
-                      <option key={inv.id} value={inv.id}>
-                        {inv.invoiceNumber} — Due {formatInr(inv.balanceDue)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                    Amount (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="0.01"
-                    required
-                    value={collectAmount}
-                    onChange={(e) => setCollectAmount(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                    Payment Mode *
-                  </label>
-                  <select
-                    value={collectMode}
-                    onChange={(e) => setCollectMode(e.target.value as any)}
-                    className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                  >
-                    <option value="UPI">UPI</option>
-                    <option value="CASH">Cash</option>
-                    <option value="CARD">Card</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                  UTR / Receipt Reference (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={collectUtr}
-                  onChange={(e) => setCollectUtr(e.target.value)}
-                  placeholder="e.g. UPI ref"
-                  className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="outline" onClick={() => setCollectTarget(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" disabled={collectingFee}>
-                  {collectingFee ? 'Recording...' : 'Record Fee Payment'}
-                </Button>
-              </div>
-            </form>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setCancelItem(null)}>Keep it</Button>
+              <Button type="button" variant="danger" disabled={cancelling} onClick={() => void handleCancelPayslip()}>{cancelling ? 'Cancelling...' : 'Cancel payslip'}</Button>
+            </div>
           </div>
         </div>
       )}

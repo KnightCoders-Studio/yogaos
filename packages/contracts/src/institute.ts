@@ -809,6 +809,7 @@ export const instituteResources: Record<string, InstituteResource> = {
           "TRAVEL",
           "PROFESSIONAL_FEES",
           "TAXES_LICENCES",
+          "STAFF_SALARY",
           "OTHER"
         ]
       },
@@ -836,59 +837,6 @@ export const instituteResources: Record<string, InstituteResource> = {
     "unique": [],
     "immutable": [],
     "createOnly": true
-  },
-  "staffSalaries": {
-    "model": "InstituteStaffSalary",
-    "label": "Staff salary records",
-    "permission": "payroll:manage",
-    "fields": [
-      {
-        "key": "staffName",
-        "label": "Staff name",
-        "type": "text",
-        "required": true
-      },
-      {
-        "key": "period",
-        "label": "Salary month",
-        "type": "month",
-        "required": true
-      },
-      {
-        "key": "amountMinor",
-        "label": "Net salary (₹)",
-        "type": "int",
-        "required": true,
-        "min": 1,
-        "max": 100000000
-      },
-      {
-        "key": "status",
-        "label": "Status",
-        "type": "select",
-        "required": true,
-        "options": [
-          "PENDING",
-          "PAID"
-        ]
-      },
-      {
-        "key": "reference",
-        "label": "Payment reference",
-        "type": "text",
-        "required": false
-      }
-    ],
-    "unique": [
-      "staffName",
-      "period"
-    ],
-    "immutable": [
-      "staffName",
-      "period",
-      "amountMinor"
-    ],
-    "createOnly": false
   },
   "feedback": {
     "model": "InstituteFeedback",

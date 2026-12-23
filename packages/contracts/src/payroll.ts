@@ -27,51 +27,6 @@ export type UpdateInstructorCompensationRequest = z.input<
   typeof UpdateInstructorCompensationSchema
 >;
 
-export const InstructorCompensationRowSchema = z.object({
-  instructorId: z.string().uuid(),
-  fullName: z.string(),
-  email: z.string(),
-  role: z.string(),
-  payModel: InstructorPayModelEnum,
-  hourlyRate: z.number().nullable(),
-  perSessionRate: z.number().nullable(),
-  monthlySalary: z.number().nullable(),
-  bankAccountHint: z.string().nullable(),
-  periodSessionsCount: z.number().int(),
-  periodCompletedSessions: z.number().int(),
-  /** Hours of the classes that are paid */
-  periodTotalHours: z.number(),
-  lateClasses: z.number().int(),
-  absentClasses: z.number().int(),
-  leaveClasses: z.number().int(),
-  unmarkedClasses: z.number().int(),
-  /** Already taken off estimatedPayAmount */
-  attendanceCut: z.number(),
-  estimatedPayAmount: z.number(),
-  paidThisPeriodAmount: z.number(),
-  pendingPayoutAmount: z.number(),
-});
-export type InstructorCompensationRow = z.infer<
-  typeof InstructorCompensationRowSchema
->;
-
-export const CreateTeacherPayoutSchema = z.object({
-  instructorId: z.string().uuid(),
-  periodStart: z.string().datetime(),
-  periodEnd: z.string().datetime(),
-  bonusAmount: z.coerce.number<number>().min(0).default(0),
-  deductionAmount: z.coerce.number<number>().min(0).default(0),
-  notes: z.string().max(500).optional().nullable(),
-});
-export type CreateTeacherPayoutRequest = z.input<typeof CreateTeacherPayoutSchema>;
-
-export const MarkTeacherPayoutPaidSchema = z.object({
-  paymentMode: PaymentModeEnum,
-  payoutReference: z.string().max(120).optional().nullable(),
-  notes: z.string().max(500).optional().nullable(),
-});
-export type MarkTeacherPayoutPaidRequest = z.input<typeof MarkTeacherPayoutPaidSchema>;
-
 export const TeacherPayoutDetailsSchema = z.object({
   id: z.string().uuid(),
   tenantId: z.string().uuid(),
@@ -96,6 +51,54 @@ export const TeacherPayoutDetailsSchema = z.object({
   createdAt: z.string(),
 });
 export type TeacherPayoutDetails = z.infer<typeof TeacherPayoutDetailsSchema>;
+
+export const InstructorCompensationRowSchema = z.object({
+  instructorId: z.string().uuid(),
+  fullName: z.string(),
+  email: z.string(),
+  role: z.string(),
+  payModel: InstructorPayModelEnum,
+  hourlyRate: z.number().nullable(),
+  perSessionRate: z.number().nullable(),
+  monthlySalary: z.number().nullable(),
+  bankAccountHint: z.string().nullable(),
+  periodSessionsCount: z.number().int(),
+  periodCompletedSessions: z.number().int(),
+  /** Hours of the classes that are paid */
+  periodTotalHours: z.number(),
+  lateClasses: z.number().int(),
+  absentClasses: z.number().int(),
+  leaveClasses: z.number().int(),
+  unmarkedClasses: z.number().int(),
+  /** Already taken off estimatedPayAmount */
+  attendanceCut: z.number(),
+  estimatedPayAmount: z.number(),
+  paidThisPeriodAmount: z.number(),
+  /** Still to pay: the unpaid payslip, or the estimate while there is no payslip */
+  pendingPayoutAmount: z.number(),
+  /** Payslip of this period (one per teacher), null when none was made yet */
+  payslip: TeacherPayoutDetailsSchema.nullable(),
+});
+export type InstructorCompensationRow = z.infer<
+  typeof InstructorCompensationRowSchema
+>;
+
+export const CreateTeacherPayoutSchema = z.object({
+  instructorId: z.string().uuid(),
+  periodStart: z.string().datetime(),
+  periodEnd: z.string().datetime(),
+  bonusAmount: z.coerce.number<number>().min(0).default(0),
+  deductionAmount: z.coerce.number<number>().min(0).default(0),
+  notes: z.string().max(500).optional().nullable(),
+});
+export type CreateTeacherPayoutRequest = z.input<typeof CreateTeacherPayoutSchema>;
+
+export const MarkTeacherPayoutPaidSchema = z.object({
+  paymentMode: PaymentModeEnum,
+  payoutReference: z.string().max(120).optional().nullable(),
+  notes: z.string().max(500).optional().nullable(),
+});
+export type MarkTeacherPayoutPaidRequest = z.input<typeof MarkTeacherPayoutPaidSchema>;
 
 export const StudentFeeLedgerRowSchema = z.object({
   studentId: z.string().uuid(),

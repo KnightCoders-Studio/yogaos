@@ -26,6 +26,9 @@ export const DashboardSessionOverviewSchema = z.object({
   instructorName: z.string(),
   startTime: z.string(),
   endTime: z.string(),
+  /** Students of the batch plus single bookings, each counted once */
+  studentsCount: z.number().int(),
+  presentCount: z.number().int(),
   bookedCount: z.number(),
   attendedCount: z.number(),
   status: z.string(),
@@ -111,3 +114,35 @@ export const DashboardOperationsDataSchema = z.object({
   integrations: DashboardIntegrationsSummarySchema,
 });
 export type DashboardOperationsData = z.infer<typeof DashboardOperationsDataSchema>;
+
+export const DashboardAnalyticsQuerySchema = z.object({
+  range: z.enum(['7d', 'month', '6m', '12m']).default('month'),
+  branchId: z.string().uuid().optional(),
+});
+export type DashboardAnalyticsQuery = z.infer<typeof DashboardAnalyticsQuerySchema>;
+
+export interface DashboardAnalyticsTotals {
+  /** Fees after refunds plus paid shop orders. Null when the user may not see money. */
+  moneyIn: number | null;
+  /** Salary paid plus expenses. Null for one branch too, as these are recorded for the whole studio. */
+  moneyOut: number | null;
+  newStudents: number;
+  present: number;
+  absent: number;
+}
+export interface DashboardAnalytics {
+  range: DashboardAnalyticsQuery['range'];
+  /** First and last studio day of the range (YYYY-MM-DD) */
+  from: string;
+  to: string;
+  currency: string;
+  activeStudents: number;
+  totals: DashboardAnalyticsTotals;
+  /** The same number of days or months just before, up to the same day */
+  previous: DashboardAnalyticsTotals;
+  /** One entry per day (YYYY-MM-DD) or month (YYYY-MM) */
+  buckets: Array<DashboardAnalyticsTotals & { key: string }>;
+  sources: Array<{ key: 'CLASSES' | 'YTTC' | 'SHOP' | 'OTHER'; amount: number }> | null;
+  classes: Array<{ key: string; name: string; present: number; absent: number }>;
+  leads: Array<{ status: string; count: number }>;
+}

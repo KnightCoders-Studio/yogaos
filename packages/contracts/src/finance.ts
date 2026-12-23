@@ -88,7 +88,10 @@ export interface FinanceStudentDueRow {
   studentName: string;
   mobilePhone: string;
   branchName: string;
+  /** Set for a class fee; null for an invoice */
+  batchId: string | null;
   batchName: string | null;
+  invoiceId?: string;
   expectedFee: number;
   paidAmount: number;
   balanceDue: number;

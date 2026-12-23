@@ -148,6 +148,8 @@ import {
   GenerateTtsInput,
   SaveTtsAudioInput,
   TtsVoiceOption,
+  DashboardAnalytics,
+  DashboardAnalyticsQuery,
   DashboardOperationsQuery,
   DashboardOperationsData,
   PayrollOverviewResponse,
@@ -1700,6 +1702,13 @@ export class ApiClient {
     return this.request<DashboardOperationsData>(`/dashboard/operations${qs}`);
   }
 
+  async getDashboardAnalytics(query: { range?: DashboardAnalyticsQuery['range']; branchId?: string } = {}): Promise<DashboardAnalytics> {
+    const params = new URLSearchParams();
+    if (query.range) params.set('range', query.range);
+    if (query.branchId) params.set('branchId', query.branchId);
+    return this.request<DashboardAnalytics>(`/dashboard/analytics?${params.toString()}`);
+  }
+
   async retryBillingReminder(reminderId: string): Promise<any> {
     return this.request<any>(`/billing/reminders/${reminderId}/retry`, {
       method: 'POST',
@@ -1747,6 +1756,11 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  /** Cancels an unpaid payslip so a corrected one can be made. */
+  async cancelTeacherPayout(payoutId: string): Promise<TeacherPayoutDetails> {
+    return this.request<TeacherPayoutDetails>(`/payroll/teachers/payouts/${payoutId}/cancel`, { method: 'POST' });
   }
 
   async createStudentFeeChallan(data: CreateStudentFeeChallanRequest): Promise<any> {

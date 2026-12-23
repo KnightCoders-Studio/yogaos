@@ -265,9 +265,9 @@ export default function BillingDashboardPage() {
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-stone-900">Billing & Revenue Operations</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-900">Refunds & payment setup</h1>
           <p className="text-sm text-stone-500">
-            Multi-mode payments, gateways, automated reminders, and daily reconciliation.
+            Refunds, fee reminders, online payment gateway, daily cash check and GST settings.
           </p>
           {loading && (
             <p role="status" className="mt-1 text-xs font-medium text-stone-400 animate-pulse">
@@ -278,7 +278,7 @@ export default function BillingDashboardPage() {
         <div className="flex items-center gap-3">
           <Link href="/billing/invoices">
             <Button variant="outline" size="sm">
-              View Tax Invoices
+              Payments & invoices
             </Button>
           </Link>
           {canOperate && (

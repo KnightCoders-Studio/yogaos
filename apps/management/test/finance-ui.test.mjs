@@ -26,10 +26,17 @@ test('Finance API enforces OWNER/ACCOUNTANT RBAC, canonical model reuse, idempot
 test('Unified Finance page restricts access, separates revenue/payouts/expenses, and supports CSV export', () => {
   const page = readRepo('apps/management/src/app/finance/page.tsx');
   assert.match(page, /activeRole === 'OWNER' \|\| activeRole === 'ACCOUNTANT'/);
-  assert.match(page, /Gross Collections/);
-  assert.match(page, /Net Collected Revenue/);
-  assert.match(page, /Outstanding Dues/);
+  for (const label of ['Money in', 'Money out', 'Money left', 'Fees due from students']) assert.ok(page.includes(label), label);
   assert.match(page, /not proof of bank transfer/);
   assert.match(page, /Transactions CSV/);
   assert.match(page, /Dues CSV/);
+});
+
+test('Money has one home: payroll only pays teachers, and salaries are not kept a second time', () => {
+  const payroll = readRepo('apps/management/src/app/payroll/page.tsx');
+  assert.doesNotMatch(payroll, /collectStudentFee|createStudentFeeChallan/);
+  assert.match(payroll, /cancelTeacherPayout/);
+  assert.match(payroll, /rate > 0 && !slip/);
+  assert.doesNotMatch(readRepo('packages/contracts/src/institute.ts'), /staffSalaries/);
+  assert.doesNotMatch(readRepo('apps/management/src/app/institute/page.tsx'), /staffSalaries/);
 });

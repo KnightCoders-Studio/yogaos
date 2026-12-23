@@ -6,6 +6,7 @@ import { staffAccess } from '../../lib/staff-access';
 import { studioInstant, studioLocalDate } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
 import { StudioOnboardingWizard } from '../../components/onboarding-wizard';
+import { DashboardAnalyticsView, RANGES, type AnalyticsRange } from '../../components/dashboard-analytics';
 import { FeesDueCard } from '../../components/fees-due-card';
 import { JoinRequestsCard } from '../../components/join-requests-card';
 import { ShopOrdersCard } from '../../components/shop-orders-card';
@@ -27,14 +28,10 @@ import {
 } from '@yogaos/ui';
 import {
   Calendar,
-  Users,
   Building2,
   RefreshCw,
   Plus,
-  Play,
   AlertTriangle,
-  ArrowUpRight,
-  TrendingUp,
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -46,6 +43,8 @@ export default function DashboardPage() {
   const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [dateFilter, setDateFilter] = useState('');
+  const [range, setRange] = useState<AnalyticsRange>('month');
+  const [refresh, setRefresh] = useState(0);
   const [timezone, setTimezone] = useState('');
   const latestRequest = React.useRef(0);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
@@ -176,7 +175,7 @@ export default function DashboardPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => fetchDashboardData()}
+            onClick={() => { setRefresh((n) => n + 1); void fetchDashboardData(); }}
             disabled={loadingMetrics}
             className="h-9 px-3 text-xs font-medium shadow-2xs"
           >
@@ -219,31 +218,6 @@ export default function DashboardPage() {
 
       {activeOrg ? (
         <>
-          <nav aria-label="Studio tasks" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              ...(access.invoices ? [['Pending fees', '/billing/invoices?status=due',
-                data?.financialSummary && !selectedBranchId && !loadingMetrics
-                  ? `${data.financialSummary.pendingInvoicesCount} unpaid or partially paid · Review payments`
-                  : 'Find a student, record payment and view receipts']] : []),
-              ['Classes & attendance', '/classes/schedule', 'Open calendar, take session attendance or manage batches'],
-              ['Students', '/students', 'View student records and profiles'],
-              ...(access.admissions ? [['Course admissions', '/admissions', 'Review applications and confirm enrollment']] : []),
-              ...(access.academics ? [['YTTC management', '/yttc', 'Publish a batch, collect fees and track trainees']] : []),
-              ...(access.recruitment ? [['Teacher hiring', '/admissions?tab=teachers', 'Review candidates and schedule interviews']] : []),
-            ].map(([label, href, description]) => <Link key={href} href={href}
-              className="group rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/70 hover:shadow-md focus-visible:ring-2 focus-visible:ring-emerald-600 dark:border-stone-800 dark:bg-stone-900 dark:hover:border-emerald-600">
-              <span className="flex items-center justify-between gap-2 text-sm font-bold text-emerald-800 dark:text-emerald-300">{label}<ArrowUpRight size={16} aria-hidden className="transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></span>
-              <span className="mt-1 block text-xs leading-5 text-stone-600 dark:text-stone-300">{description}</span>
-            </Link>)}
-          </nav>
-          <div className="flex flex-wrap gap-x-5 gap-y-3 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
-            {isOwnerOrManager && <>
-              <Link href="/classes">Classes &amp; batches</Link><Link href="/institute">Institute &amp; reports</Link>
-              <Link href="/teachers">Teachers</Link><Link href="/payroll">Payroll</Link><Link href="/settings">Studio settings</Link>
-            </>}
-            <Link href={`${process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000'}/site/${activeOrg.organizationSlug}`}>Public institute page ↗</Link>
-          </div>
-
           {branchesLoaded && branches.length === 0 && isOwnerOrManager && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs sm:text-sm text-amber-900">
               <div>
@@ -260,171 +234,27 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Operational Filter Control Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-white p-3 sm:px-4 shadow-2xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-stone-400 shrink-0" />
-                <label htmlFor="branch-select" className="text-xs font-semibold text-stone-600">Branch:</label>
-                <select
-                  id="branch-select"
-                  value={selectedBranchId}
-                  onChange={(e) => setSelectedBranchId(e.target.value)}
-                  className="min-w-0 max-w-44 rounded-lg border border-stone-200 bg-stone-50/70 px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:border-emerald-500 focus:bg-white focus:outline-none cursor-pointer"
-                >
-                  <option value="">All Branches</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {/* Waiting for the studio; these hide when there is nothing to do */}
+          {userRole === 'OWNER' && <JoinRequestsCard />}
+          {userRole === 'OWNER' && <CoursePurchasesCard hideWhenEmpty />}
+          <ShopOrdersCard />
 
-              <div className="h-4 w-[1px] bg-stone-200 hidden sm:block" />
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Calendar className="h-4 w-4 text-stone-400 shrink-0" />
-                <label htmlFor="date-filter" className="text-xs font-semibold text-stone-600">Date:</label>
-                <input
-                  id="date-filter"
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setDateFilter(e.target.value)}
-                  className="rounded-lg border border-stone-200 bg-stone-50/70 px-2 py-1 text-xs font-medium text-stone-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setDateFilter(timezone ? studioLocalDate(new Date(), timezone) : '')}
-                  className="rounded-md bg-stone-100 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 transition-colors"
-                >
-                  Today
-                </button>
-              </div>
+          {/* One filter row for every figure and chart below */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div role="group" aria-label="Period" className="flex flex-wrap gap-1 rounded-xl border border-stone-200 bg-white p-1 dark:border-stone-800 dark:bg-stone-900">
+              {RANGES.map(([key, label]) => <button key={key} type="button" aria-pressed={range === key} onClick={() => setRange(key)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${range === key ? 'bg-emerald-700 text-white' : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800'}`}>{label}</button>)}
             </div>
-
-            <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
-              <span className="h-1.5 w-1.5 rounded-full bg-stone-400" />
-              <span>{timezone}</span>
-            </div>
+            {branches.length > 1 && <select aria-label="Branch" value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)}
+              className="min-w-0 max-w-52 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-300">
+              <option value="">All branches</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>}
           </div>
 
-          {/* Operational KPI Metric Cards */}
-          {data && (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {/* Classes & Capacity Card */}
-              <Card className="hover:border-stone-300 dark:hover:border-stone-700 transition-colors">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardDescription className="text-[11px] uppercase font-bold tracking-wider text-stone-500">
-                    Scheduled Sessions
-                  </CardDescription>
-                  <div className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    <Calendar className="h-4 w-4" />
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-2xl sm:text-3xl font-extrabold text-stone-900">
-                    {data.attendanceSummary.totalScheduledToday}{' '}
-                    <span className="text-sm font-semibold text-stone-500">Classes</span>
-                  </div>
-                  <div className="space-y-1.5 pt-1 border-t border-stone-100 text-xs text-stone-600">
-                    <div className="flex justify-between items-center">
-                      <span className="text-stone-500">Booked Students:</span>
-                      <span className="font-medium text-stone-800">
-                        {data.attendanceSummary.totalBooked}
-                      </span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+          <DashboardAnalyticsView range={range} branchId={selectedBranchId} refresh={refresh} showMoneyLinks={userRole === 'OWNER'} key={activeTenantId} />
 
-              {/* Attendance Card */}
-              <Card className="hover:border-stone-300 dark:hover:border-stone-700 transition-colors">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardDescription className="text-[11px] uppercase font-bold tracking-wider text-stone-500">
-                    Attendance
-                  </CardDescription>
-                  <div className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    <Users className="h-4 w-4" />
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  <div className="text-2xl sm:text-3xl font-extrabold text-emerald-700 dark:text-emerald-400">
-                    {data.attendanceSummary.attendanceRatePercentage}%{' '}
-                    <span className="text-sm font-semibold text-stone-500">Rate</span>
-                  </div>
-                  <div className="space-y-1.5 pt-1 border-t border-stone-100 text-xs text-stone-600">
-                    <div className="flex justify-between items-center">
-                      <span className="text-stone-500">Attended Check-ins:</span>
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                        {data.attendanceSummary.totalAttended}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-stone-500">No-Shows / Late Cancels:</span>
-                      <span className="font-semibold text-amber-700 dark:text-amber-300">
-                        {data.attendanceSummary.totalNoShow} / {data.attendanceSummary.totalLateCancel}
-                      </span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-
-            </div>
-          )}
-
-          {userRole === 'OWNER' && <JoinRequestsCard />}
-          {userRole === 'OWNER' && <CoursePurchasesCard />}
-          <ShopOrdersCard />
           {['OWNER', 'MANAGER', 'RECEPTIONIST', 'ACCOUNTANT'].includes(userRole) && <FeesDueCard />}
-
-          {/* Lead Pipeline Overview Bar */}
-          {data && (
-            <Card>
-              <CardHeader className="py-3.5 px-4 sm:px-6">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="h-4 w-4 text-emerald-700" />
-                    <CardTitle className="text-sm sm:text-base font-bold text-stone-900">
-                      Lead & Enquiry Pipeline
-                    </CardTitle>
-                  </div>
-                  <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60">
-                    Conversion Rate: {data.leadPipeline.conversionRatePercentage}% ({data.leadPipeline.convertedLeads} enrolled)
-                  </span>
-                </div>
-              </CardHeader>
-              <CardContent className="pt-0 px-4 sm:px-6 pb-4">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5 text-center">
-                  <div className="rounded-lg border border-stone-200/80 bg-stone-50/80 p-2.5 dark:border-stone-800 dark:bg-stone-800/70">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Total Leads</p>
-                    <p className="mt-1 text-lg sm:text-xl font-extrabold text-stone-900">{data.leadPipeline.totalLeads}</p>
-                  </div>
-                  <div className="rounded-lg border border-blue-200/80 bg-blue-50/50 p-2.5 dark:border-blue-900/60 dark:bg-blue-950/40">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">New</p>
-                    <p className="mt-1 text-lg sm:text-xl font-extrabold text-blue-900 dark:text-blue-200">{data.leadPipeline.newLeads}</p>
-                  </div>
-                  <div className="rounded-lg border border-purple-200/80 bg-purple-50/50 p-2.5 dark:border-purple-900/60 dark:bg-purple-950/40">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-purple-600 dark:text-purple-400">Contacted</p>
-                    <p className="mt-1 text-lg sm:text-xl font-extrabold text-purple-900 dark:text-purple-200">{data.leadPipeline.contactedLeads}</p>
-                  </div>
-                  <div className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-2.5 dark:border-amber-900/60 dark:bg-amber-950/40">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">Trial Booked</p>
-                    <p className="mt-1 text-lg sm:text-xl font-extrabold text-amber-900 dark:text-amber-200">{data.leadPipeline.trialBookedLeads}</p>
-                  </div>
-                  <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/60 p-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/40">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Converted</p>
-                    <p className="mt-1 text-lg sm:text-xl font-extrabold text-emerald-900 dark:text-emerald-200">{data.leadPipeline.convertedLeads}</p>
-                  </div>
-                  <div className="rounded-lg border border-stone-200/80 bg-stone-50 p-2.5 dark:border-stone-800 dark:bg-stone-800/70">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">Lost</p>
-                    <p className="mt-1 text-lg sm:text-xl font-extrabold text-stone-600 dark:text-stone-300">{data.leadPipeline.lostLeads}</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
           {/* Today's Scheduled Sessions Table & Conductor Quick Launch */}
           <Card>
@@ -432,11 +262,21 @@ export default function DashboardPage() {
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                   <CardTitle className="text-base sm:text-lg font-bold text-stone-900">
-                    Class schedule &amp; attendance
+                    Classes on this day
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    {selectedDate} · {timezone} · Open a roster to take attendance.
+                    Open a class to take or check attendance.
                   </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="Class date"
+                    value={selectedDate}
+                    onChange={(e) => setDateFilter(e.target.value)}
+                    className="rounded-lg border border-stone-200 bg-stone-50/70 px-2 py-1.5 text-xs font-medium text-stone-800 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-800 dark:text-stone-100"
+                  />
+                  {dateFilter && <button type="button" onClick={() => setDateFilter('')} className="rounded-lg bg-stone-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:bg-stone-800 dark:text-emerald-300">Today</button>}
                 </div>
               </div>
             </CardHeader>
@@ -447,7 +287,7 @@ export default function DashboardPage() {
                   {data.todaySessions.map(session => <div key={session.id} className="space-y-2 py-4 text-sm">
                     <p className="font-bold">{session.classTemplateName} · {session.batchName}</p>
                     <p>{new Date(session.startTime).toLocaleTimeString([], {timeZone: timezone, hour:'2-digit', minute:'2-digit'})} · {session.branchName}</p>
-                    <p>{session.instructorName} · {session.bookedCount} booked</p>
+                    <p>{session.instructorName} · {session.presentCount} of {session.studentsCount} present</p>
                     <Link href={`/classes/sessions/${session.id}/attendance`} className="inline-block rounded-lg bg-emerald-800 px-4 py-3 text-white">Attendance</Link>
                   </div>)}
                 </div>
@@ -459,7 +299,7 @@ export default function DashboardPage() {
                         <th className="py-3 px-4">Class & Batch</th>
                         <th className="py-3 px-4">Branch</th>
                         <th className="py-3 px-4">Instructor</th>
-                        <th className="py-3 px-4">Booked</th>
+                        <th className="py-3 px-4">Present</th>
                         <th className="py-3 px-4">Status</th>
                         <th className="py-3 px-4 text-right">Action</th>
                       </tr>
@@ -481,11 +321,11 @@ export default function DashboardPage() {
                           </td>
                           <td className="py-3 px-4 text-stone-700 font-medium">{session.instructorName}</td>
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <span className="font-bold text-stone-900">{session.bookedCount}</span>
+                            <span className="font-bold text-stone-900">{session.presentCount}</span> of {session.studentsCount}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             <Badge variant="outline" className="text-[10px] font-bold">
-                              {session.status}
+                              {({ SCHEDULED: 'Scheduled', IN_PROGRESS: 'Running', COMPLETED: 'Done', CANCELLED: 'Cancelled' } as Record<string, string>)[session.status] ?? session.status}
                             </Badge>
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -499,8 +339,8 @@ export default function DashboardPage() {
               ) : (
                 <div className="py-10 text-center text-stone-500 px-4">
                   <Calendar className="mx-auto h-8 w-8 text-stone-300 mb-2" />
-                  <p className="text-sm font-semibold text-stone-700">No classes scheduled for this date & branch filter.</p>
-                  <p className="text-xs text-stone-400 mt-1">Select another branch or date, or schedule a new class batch.</p>
+                  <p className="text-sm font-semibold text-stone-700">No classes on this day.</p>
+                  <p className="text-xs text-stone-400 mt-1">Pick another date, or add a class from Classes & batches.</p>
                 </div>
               )}
             </CardContent>

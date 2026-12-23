@@ -158,6 +158,17 @@ export class PayrollController {
     };
   }
 
+  @Post('teachers/payouts/:id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(Permissions.PAYROLL_MANAGE)
+  async cancelPayout(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    if (!user.activeTenantId) {
+      throw new BadRequestException('No active organization context selected');
+    }
+    const data = await this.payrollService.cancelPayout(user.activeTenantId, id, user.id, extractUserBranchScope(user));
+    return { success: true, data, timestamp: new Date().toISOString() };
+  }
+
   @Post('students/fee-challan')
   @HttpCode(HttpStatus.CREATED)
   @RequirePermission(Permissions.BILLING_RECORD_PAYMENT)

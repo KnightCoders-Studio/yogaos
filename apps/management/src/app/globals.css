@@ -21,6 +21,11 @@
   --yoga-accent-soft: #ecfdf5;
   --yoga-accent-text: #065f46;
   --yoga-ring: rgba(5, 150, 105, 0.35);
+  --chart-1: #047857;
+  --chart-2: #ea6a1e;
+  --chart-3: #2563eb;
+  --chart-4: #d6457f;
+  --chart-5: #8b5cf6;
   --background: var(--yoga-bg);
   --foreground: var(--yoga-text);
   color-scheme: light;
@@ -43,6 +48,11 @@ html.dark {
   --yoga-accent-soft: rgba(6, 78, 59, 0.38);
   --yoga-accent-text: #a7f3d0;
   --yoga-ring: rgba(52, 211, 153, 0.38);
+  --chart-1: #10a37a;
+  --chart-2: #e76624;
+  --chart-3: #3b82f6;
+  --chart-4: #d6457f;
+  --chart-5: #9268f0;
   --background: var(--yoga-bg);
   --foreground: var(--yoga-text);
   color-scheme: dark;

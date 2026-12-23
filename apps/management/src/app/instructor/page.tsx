@@ -1054,7 +1054,7 @@ export default function InstructorHubPage() {
               ) : !payroll || payroll.payouts.length === 0 ? (
                 <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
                   No payslips generated yet. Your studio manager creates monthly payslips from
-                  Payroll &amp; Fees.
+                  Teacher payroll.
                 </p>
               ) : (
                 <div className="divide-y divide-stone-200 dark:divide-stone-800">
@@ -1066,13 +1066,12 @@ export default function InstructorHubPage() {
                           {p.totalHours} hrs)
                         </div>
                         <div className="text-stone-500 dark:text-stone-400">
-                          {new Date(p.periodStart).toLocaleDateString()} –{' '}
-                          {new Date(p.periodEnd).toLocaleDateString()}
+                          {new Date((Date.parse(p.periodStart) + Date.parse(p.periodEnd)) / 2).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
                           {p.payoutReference ? ` • Ref: ${p.payoutReference}` : ''}
                         </div>
                       </div>
                       <Badge variant={p.status === 'PAID' ? 'success' : 'default'}>
-                        {p.status}
+                        {p.status === 'PAID' ? 'Paid' : p.status === 'CANCELLED' ? 'Cancelled' : 'Payment due'}
                       </Badge>
                     </div>
                   ))}
