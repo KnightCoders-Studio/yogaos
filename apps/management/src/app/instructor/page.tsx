@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { TeacherYttcClasses } from '../../components/yttc-schedule';
 import { getApiClient } from '@yogaos/api-client';
 import type {
   InstructorBatchSummary,
@@ -641,6 +642,8 @@ export default function InstructorHubPage() {
         </Card>
       </div>
 
+      {token && <TeacherYttcClasses token={token} tenantId={activeTenantId} teacherId={targetInstructorId ?? user.id} />}
+
       {/* Next Class Spotlight */}
       {!loading && nextClass && (
         <Card variant="sage" className="shadow-sm">
@@ -801,6 +804,7 @@ export default function InstructorHubPage() {
               </Button>
             </Link>
           </div>
+          {token && <TeacherYttcClasses token={token} tenantId={activeTenantId} teacherId={targetInstructorId ?? user.id} />}
           {/* Today's Classes */}
           <Card>
             <CardHeader className="pb-2">

@@ -50,6 +50,7 @@ import {
   type CalendarViewMode,
 } from '../../../../components/studio-calendar-grid';
 import { ClassSessionDetailDrawer } from '../../../../components/class-session-detail-drawer';
+import { YttcBatchCalendar } from '../../../../components/yttc-schedule';
 import { BatchStudentsTab } from '../../../../components/batch-students-tab';
 import { BatchFeesTab } from '../../../../components/batch-fees-tab';
 import { Users, Wallet } from 'lucide-react';
@@ -434,7 +435,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
 
   const tabs: Array<{ id: WorkspaceTab; label: string; count?: number; Icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'overview', label: 'Overview', Icon: LayoutGrid },
-    { id: 'calendar', label: 'Calendar', count: sessions.length, Icon: CalendarClock },
+    { id: 'calendar', label: 'Calendar', count: batch.category === 'YTTC' ? undefined : sessions.length, Icon: CalendarClock },
     { id: 'students', label: 'Students', Icon: Users },
     { id: 'fees', label: 'Fees', Icon: Wallet },
     { id: 'pricing', label: 'Pricing', count: batch.pricingPackages?.length ?? 0, Icon: Tag },
@@ -556,7 +557,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
         </nav>
       </div>
 
-      {isEditable && batch.category === 'YTTC' && (batch.status === 'DRAFT' || batch.status === 'PUBLISHED') && (
+      {isEditable && batch.category === 'YTTC' && (batch.status === 'DRAFT' || (batch.status === 'PUBLISHED' && activeTab !== 'calendar')) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100">
           <p>
             {batch.status === 'DRAFT'
@@ -816,7 +817,18 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
       )}
 
       {/* TAB: UNIFIED CALENDAR (Weekly Routine + Dated Classes) */}
-      {activeTab === 'calendar' && (
+      {activeTab === 'calendar' && batch.category === 'YTTC' && (
+        <YttcBatchCalendar
+          batchId={batch.id}
+          timezone={orgTimezone}
+          viewMode={calendarViewMode}
+          anchorDate={calendarAnchorDate}
+          canEdit={isEditable}
+          onViewModeChange={setCalendarViewMode}
+          onAnchorDateChange={setCalendarAnchorDate}
+        />
+      )}
+      {activeTab === 'calendar' && batch.category !== 'YTTC' && (
         <div className="space-y-4">
           {/* Unified Calendar Control & Routine Summary Strip */}
           <Card>

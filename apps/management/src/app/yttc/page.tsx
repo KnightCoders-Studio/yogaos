@@ -84,6 +84,7 @@ export default function YttcManagement() {
     if (!data || initializedView.current) return;
     initializedView.current = true;
     const applicationId = window.location.hash.match(/^#application-(.+)$/)?.[1];
+    if (new URLSearchParams(window.location.search).has('syllabus')) { setView('syllabus'); return; }
     const pickedBatch = new URLSearchParams(window.location.search).get('batch');
     if (pickedBatch) {
       setView('setup');

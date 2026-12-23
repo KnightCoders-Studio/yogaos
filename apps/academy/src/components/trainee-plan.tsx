@@ -8,7 +8,7 @@ import { buttonStyle, cardStyle, instituteRequest, secondaryStyle } from '../lib
 
 type Kind = 'THEORY' | 'PRACTICAL' | 'TEACHING';
 type Lesson = {
-  id: string; dayNumber: number; startTime: string | null; kind: Kind; title: string; minutes: number; open: boolean; attendance: 'PRESENT' | 'ABSENT' | null; attendedOn: string | null;
+  id: string; dayNumber: number; date: string | null; startTime: string | null; kind: Kind; title: string; minutes: number; open: boolean; attendance: 'PRESENT' | 'ABSENT' | null; attendedOn: string | null;
   notes: string | null; linkUrl: string | null; media: { title: string; type: string; url: string | null } | null; sequence: { title: string; steps: { title: string; durationMs: number }[] } | null;
 };
 type Plan = {
@@ -26,6 +26,8 @@ const h = (minutes: number) => `${Math.round(minutes / 6) / 10}`;
 const pct = (n: number, d: number) => d > 0 ? Math.min(100, Math.floor((n * 100) / d)) : 0;
 const clock = (minutes: number) => new Date(2000, 0, 1, 0, minutes).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 const classTime = (start: string, minutes: number) => { const [hh, mm] = start.split(':').map(Number), from = hh! * 60 + mm!; return `${clock(from)} – ${clock(from + minutes)}`; };
+/** Date of a course day, from its next class: "Mon, 28 Dec". Empty once the day is over. */
+const dayDate = (rows: Lesson[]) => { const d = rows.find((l) => l.date && !l.attendance)?.date; return d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : ''; };
 const total = (rows: Lesson[]) => rows.reduce((n, l) => n + l.minutes, 0);
 const mmss = (ms: number) => ms >= 60000 ? `${Math.round(ms / 6000) / 10} min` : `${Math.round(ms / 1000)} sec`;
 
@@ -94,12 +96,12 @@ function CoursePlan({ plan, token, reload }: { plan: Plan; token: string; reload
 
       <article className={cardStyle}><h3 className="text-lg font-semibold">Hours by part</h3><div className="mt-4 grid gap-4 sm:grid-cols-3">{(Object.keys(KINDS) as Kind[]).map((k) => { const rows = lessons.filter((l) => l.kind === k), did = total(rows.filter((l) => l.attendance === 'PRESENT')), all = total(rows); return all ? <div key={k}><div className="mb-1.5 flex justify-between gap-2 text-sm"><span>{KINDS[k].label}</span><strong className="tabular-nums">{h(did)}/{h(all)} h</strong></div><div className="h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800"><div className={`h-full rounded-full ${KINDS[k].bar}`} style={{ width: `${pct(did, all)}%` }} /></div></div> : null; })}</div></article>
 
-      {plan.currentDay !== null && <article className={cardStyle}><h3 className="text-lg font-semibold">Day {plan.currentDay} lessons</h3><p className="mt-1 text-xs text-stone-500">Your teacher marks you present in each class, and its hours are added here. The next day opens when this day is complete.</p><ul className="mt-3 divide-y divide-stone-100 dark:divide-stone-800">{today.map(row)}</ul></article>}
+      {plan.currentDay !== null && <article className={cardStyle}><h3 className="text-lg font-semibold">Day {plan.currentDay} lessons{dayDate(today) && ` · ${dayDate(today)}`}</h3><p className="mt-1 text-xs text-stone-500">Your teacher marks you present in each class, and its hours are added here. The next day opens when this day is complete. If a class day is not held, the dates after it move.</p><ul className="mt-3 divide-y divide-stone-100 dark:divide-stone-800">{today.map(row)}</ul></article>}
 
       <article className={cardStyle}><h3 className="text-lg font-semibold">Full syllabus</h3><div className="mt-3 space-y-2">{weeks.map((w) => {
         const rows = lessons.filter((l) => Math.ceil(l.dayNumber / 7) === w), did = rows.filter((l) => l.attendance === 'PRESENT').length;
         return <details key={w} className="rounded-xl border border-stone-200 dark:border-stone-800"><summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm"><strong>Week {w}</strong><span className="text-stone-500">{did}/{rows.length} attended · {h(total(rows))} h</span><ChevronDown size={16} className="ml-auto text-stone-400" aria-hidden /></summary>
-          <div className="space-y-4 border-t border-stone-200 p-4 dark:border-stone-800">{dayNumbers.filter((d) => Math.ceil(d / 7) === w).map((d) => <div key={d}><h4 className="flex items-center gap-2 text-sm font-bold">Day {d}{!lessons.find((l) => l.dayNumber === d)!.open && <span className="inline-flex items-center gap-1 text-xs font-normal text-stone-500"><LockKeyhole size={12} aria-hidden />Opens after the earlier days</span>}</h4><ul className="divide-y divide-stone-100 dark:divide-stone-800">{rows.filter((l) => l.dayNumber === d).map(row)}</ul></div>)}</div>
+          <div className="space-y-4 border-t border-stone-200 p-4 dark:border-stone-800">{dayNumbers.filter((d) => Math.ceil(d / 7) === w).map((d) => <div key={d}><h4 className="flex items-center gap-2 text-sm font-bold">Day {d}{dayDate(rows.filter((l) => l.dayNumber === d)) && <span className="font-normal text-stone-500">{dayDate(rows.filter((l) => l.dayNumber === d))}</span>}{!lessons.find((l) => l.dayNumber === d)!.open && <span className="inline-flex items-center gap-1 text-xs font-normal text-stone-500"><LockKeyhole size={12} aria-hidden />Opens after the earlier days</span>}</h4><ul className="divide-y divide-stone-100 dark:divide-stone-800">{rows.filter((l) => l.dayNumber === d).map(row)}</ul></div>)}</div>
         </details>;
       })}</div></article>
     </>}

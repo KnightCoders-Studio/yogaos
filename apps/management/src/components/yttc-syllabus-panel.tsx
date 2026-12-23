@@ -5,6 +5,8 @@ import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react
 import { BookOpen, Check, Dumbbell, Pencil, Plus, Presentation, Trash2 } from 'lucide-react';
 import { LessonFilePicker } from './lesson-file-picker';
 import { YttcAttendance, classTime } from './yttc-attendance';
+import { useYttcSchedule } from './yttc-schedule';
+import { formatDay } from '../lib/yttc-schedule';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../lib/institute-api';
 
 type Kind = 'THEORY' | 'PRACTICAL' | 'TEACHING';
@@ -31,6 +33,10 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
   const [courses, setCourses] = useState<{ id: string; name: string }[] | null>(null);
   const [courseId, setCourseId] = useState('');
   const [data, setData] = useState<Workspace | null>(null);
+  const { data: schedule, reload: reloadSchedule } = useYttcSchedule(token, tenantId);
+  const batches = (schedule?.groups ?? []).filter((g) => g.courseId === courseId && g.batchId);
+  /** Date of a course day in each batch that follows this syllabus. */
+  const datesOf = (day: number) => batches.flatMap((g) => { const date = g.classes.find((l) => l.dayNumber === day && l.date)?.date; return date ? [`${batches.length > 1 ? `${g.batchName}: ` : ''}${formatDay(date)}`] : []; }).join(' · ');
   const [tab, setTab] = useState<'plan' | 'attendance' | 'trainees'>('plan');
   const [editing, setEditing] = useState<Partial<Lesson> | null>(null);
   const [openTrainee, setOpenTrainee] = useState('');
@@ -45,7 +51,8 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
         if (!alive) return;
         const list = rows.filter((c) => c.kind === 'YTTC').sort((a, b) => Number(b.status === 'OPEN') - Number(a.status === 'OPEN'));
         setCourses(list);
-        setCourseId(list[0]?.id ?? '');
+        const asked = new URLSearchParams(window.location.search).get('syllabus');
+        setCourseId((list.find((c) => c.id === asked) ?? list[0])?.id ?? '');
       })
       .catch((e) => { if (alive) { setCourses([]); setError(e instanceof Error ? e.message : 'Could not load courses'); } });
     return () => { alive = false; };
@@ -60,7 +67,7 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
 
   const run = async (path: string, method: string, body: unknown, done: string) => {
     setBusy(true); setError(''); setMessage('');
-    try { await instituteRequest(`/institute/syllabus/${path}`, token, tenantId, method, body); setMessage(done); await load(); return true; }
+    try { await instituteRequest(`/institute/syllabus/${path}`, token, tenantId, method, body); setMessage(done); await Promise.all([load(), reloadSchedule()]); return true; }
     catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong'); return false; }
     finally { setBusy(false); }
   };
@@ -131,6 +138,9 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
         {planned > 0 && planned < required && <p className="mt-3 text-xs font-medium text-amber-800 dark:text-amber-300">Add {hours(required - planned)} more. The certificate needs all {data.course.hours} hours.</p>}
       </div>
 
+      {data.lessons.length > 0 && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-sm dark:border-emerald-900 dark:bg-emerald-950/20">
+        {batches.length ? <><span>This syllabus is the schedule of:</span>{batches.map((g) => <Link key={g.batchId} href={`/classes/batches/${g.batchId}?tab=calendar`} className="font-semibold text-emerald-800 underline dark:text-emerald-300">{g.batchName}</Link>)}</> : <span>Assign a YTTC batch to this course to see these days as dates in the calendar.</span>}
+      </div>}
       {!data.lessons.length && !editing && <div className="rounded-xl border border-dashed border-stone-300 p-6 text-center dark:border-stone-700">
         <p className="font-semibold">No syllabus yet</p>
         <p className="mx-auto mt-1 max-w-lg text-sm text-stone-500">{data.course.hours === 200 ? 'Start with a ready-made 200-hour plan (25 days, 8 hours a day: practical, theory and teaching practice) and change anything you like.' : 'Add the first lesson. Each day can have theory, practical and teaching practice.'}</p>
@@ -145,7 +155,7 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
       {weeks.map(([week, list], i) => <details key={week} open={i === 0} className="rounded-xl border border-stone-200 dark:border-stone-800">
         <summary className="cursor-pointer px-4 py-3 font-semibold">Week {week} <span className="ml-1 text-xs font-normal text-stone-500">Day {list[0]![0]}–{list.at(-1)![0]} · {hours(sum(list.flatMap((d) => d[1])))}</span></summary>
         <div className="space-y-4 border-t border-stone-200 p-4 dark:border-stone-800">{list.map(([day, lessons]) => <div key={day}>
-          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold">Day {day} <span className="font-normal text-stone-500">· {hours(sum(lessons))}</span></h3><button type="button" onClick={() => setEditing({ dayNumber: day })} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><Plus size={13} aria-hidden />Add to day {day}</button></div>
+          <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-bold">Day {day} <span className="font-normal text-stone-500">· {hours(sum(lessons))}{datesOf(day) && ` · ${datesOf(day)}`}</span></h3><button type="button" onClick={() => setEditing({ dayNumber: day })} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"><Plus size={13} aria-hidden />Add to day {day}</button></div>
           <ul className="mt-2 divide-y divide-stone-100 rounded-lg border border-stone-100 dark:divide-stone-800 dark:border-stone-800">{lessons.map((l) => <li key={l.id} className="p-3">
             {editing?.id === l.id ? form : <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="w-36 shrink-0 text-xs tabular-nums text-stone-500">{classTime(l)}</span><KindBadge kind={l.kind} />
@@ -159,7 +169,7 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
       </details>)}
     </>}
 
-    {tab === 'attendance' && courseId && <YttcAttendance token={token} tenantId={tenantId} courseId={courseId} onSaved={() => void load()} />}
+    {tab === 'attendance' && courseId && <YttcAttendance token={token} tenantId={tenantId} courseId={courseId} onSaved={() => { void load(); void reloadSchedule(); }} />}
 
     {data && tab === 'trainees' && (data.trainees.length ? <div className="space-y-3">{data.trainees.map((t) => {
       const rec = new Map(t.records.map((r) => [r.lessonId, r])), open = openTrainee === t.enrollmentId;

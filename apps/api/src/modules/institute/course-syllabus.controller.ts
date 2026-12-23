@@ -15,6 +15,8 @@ export class CourseSyllabusController {
   @Get('attendance') async attendanceCourses(@CurrentUser() u: AuthenticatedUser) { return ok(await this.service.attendanceCourses(u)); }
   @Get('attendance/:courseId') async attendanceSheet(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string) { return ok(await this.service.attendanceSheet(u, courseId)); }
   @Post('attendance/:courseId') async takeAttendance(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string, @Body() body: unknown) { return ok(await this.service.takeAttendance(u, courseId, body)); }
+  @Get('schedule') async schedule(@CurrentUser() u: AuthenticatedUser) { return ok(await this.service.schedule(u)); }
+  @Post('schedule/:batchId/start') async start(@CurrentUser() u: AuthenticatedUser, @Param('batchId') batchId: string, @Body() body: unknown) { return ok(await this.service.setStart(u, batchId, body)); }
   @Get(':courseId') async workspace(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string) { return ok(await this.service.workspace(u, courseId)); }
   @Post(':courseId/lessons') async add(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string, @Body() body: unknown) { return ok(await this.service.addLesson(u, courseId, body)); }
   @Post(':courseId/template') async template(@CurrentUser() u: AuthenticatedUser, @Param('courseId') courseId: string) { return ok(await this.service.applyTemplate(u, courseId)); }

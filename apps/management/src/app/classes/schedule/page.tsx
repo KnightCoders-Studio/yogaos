@@ -20,6 +20,8 @@ import {
   type CalendarViewMode,
 } from '../../../components/studio-calendar-grid';
 import { ClassSessionDetailDrawer } from '../../../components/class-session-detail-drawer';
+import { YttcClassModal, useYttcSchedule } from '../../../components/yttc-schedule';
+import { filterYttcGroups, isYttcEntry, yttcCalendarItems, yttcEntries } from '../../../lib/yttc-schedule';
 import { MakeupSessionModal } from '../../../components/makeup-session-modal';
 
 export default function ScheduleCalendarPage() {
@@ -52,6 +54,10 @@ export default function ScheduleCalendarPage() {
 
   // Selected session for Class Detail Drawer
   const [selectedSession, setSelectedSession] = useState<SessionDetails | null>(null);
+
+  // YTTC classes come from the course syllabus, not from class sessions
+  const { data: yttc, error: yttcError } = useYttcSchedule(token, activeTenantId);
+  const [selectedYttc, setSelectedYttc] = useState('');
 
   // Makeup Modal
   const [makeupModalState, setMakeupModalState] = useState<{
@@ -155,6 +161,19 @@ export default function ScheduleCalendarPage() {
     );
   }
 
+  const yttcGroups = filterYttcGroups(yttc?.groups ?? [], {
+    batchId: selectedBatch,
+    branchId: selectedBranch,
+    teacherId: selectedInstructor,
+  });
+  const calendarWindow = timezone ? getCalendarWindow(anchorDate, viewMode, timezone) : null;
+  const yttcItems = calendarWindow
+    ? yttcCalendarItems(yttcGroups, calendarWindow.rangeStartIso, calendarWindow.rangeEndIso).filter(
+        (s) => !selectedStatus || s.status === selectedStatus
+      )
+    : [];
+  const yttcEntry = yttcEntries(yttcGroups).find((e) => e.key === selectedYttc);
+
   const selectedSessionBatch =
     selectedSession?.batchId
       ? batches.find((b) => b.id === selectedSession.batchId) ?? null
@@ -220,6 +239,12 @@ export default function ScheduleCalendarPage() {
         </div>
       )}
 
+      {yttcError && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
+          YTTC classes could not be loaded: {yttcError}
+        </p>
+      )}
+
       {/* Cross-Batch Filters */}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-stone-200 bg-white p-3.5 shadow-xs dark:border-stone-800 dark:bg-stone-900">
         <select
@@ -281,7 +306,7 @@ export default function ScheduleCalendarPage() {
       {/* Shared Studio Calendar Grid */}
       {timezone ? (
         <StudioCalendarGrid
-          sessions={sessions}
+          sessions={[...sessions, ...yttcItems].sort((a, b) => a.startTimestamp.localeCompare(b.startTimestamp))}
           timezone={timezone}
           viewMode={viewMode}
           anchorDate={anchorDate}
@@ -291,13 +316,15 @@ export default function ScheduleCalendarPage() {
           emptyDescription="Adjust filters, navigate to another week or month, or open a Batch Workspace to configure its weekly routine."
           onViewModeChange={setViewMode}
           onAnchorDateChange={setAnchorDate}
-          onSelectSession={(s) => setSelectedSession(s)}
+          onSelectSession={(s) => (isYttcEntry(s) ? setSelectedYttc(s.id) : setSelectedSession(s))}
         />
       ) : (
         <div className="rounded-xl border border-stone-200 bg-white py-10 text-center text-sm text-stone-500 dark:border-stone-800 dark:bg-stone-900">
           Loading studio calendar…
         </div>
       )}
+
+      {yttcEntry && <YttcClassModal entry={yttcEntry} onClose={() => setSelectedYttc('')} />}
 
       {/* Shared Class Detail Drawer */}
       {timezone && (

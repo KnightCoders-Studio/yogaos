@@ -10,6 +10,8 @@ import { CryptoService } from '../../common/services/crypto.service.js';
 import { assertAllBranchesAccess, extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
 import { ARRIVAL_LEAD_MINUTES, classForArrival, type CameraCoverage, type CameraMark } from '../classes/arrival-window.js';
+import { LIVE_BATCH_STATUSES } from './course-batch.js';
+import { courseDayToday, isSunday, lessonDates, shiftDay as shift } from './course-schedule.js';
 import { yttcProgress } from './yttc-progress.js';
 import { YTTC_200_TEMPLATE } from './yttc-syllabus-template.js';
 
@@ -18,12 +20,10 @@ type LessonMark = 'PRESENT' | 'ABSENT' | 'CLEAR';
 const KINDS = ['THEORY', 'PRACTICAL', 'TEACHING'];
 const LESSON_ORDER: Prisma.CourseLessonOrderByWithRelationInput[] = [{ dayNumber: 'asc' }, { startTime: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }];
 const dayKey = (d: Date, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-const shift = (key: string, days: number) => { const d = new Date(`${key}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const minuteOfDay = (d: Date, timeZone: string) => {
   const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).split(':').map(Number);
   return h! * 60 + m!;
 };
-const isSunday = (key: string) => new Date(`${key}T00:00:00Z`).getUTCDay() === 0;
 
 /** Days in a row with an attended class. A Sunday without lessons (weekly rest) does not break the streak. */
 export function studyStreak(days: string[], today: string): { current: number; best: number } {
@@ -150,6 +150,73 @@ export class CourseSyllabusService {
     return { added: YTTC_200_TEMPLATE.length };
   }
 
+  // ---------------------------------------------------------------- schedule
+  /** Dates of all lessons for one group of trainees (a batch, or trainees of the course without one). */
+  private async datesFor(tenantId: string, courseId: string, batchId: string | null, start: string | null, today: string, lessons: { id: string; dayNumber: number }[]) {
+    const taken = await prisma.courseLessonProgress.findMany({
+      where: { tenantId, attendance: { not: null }, attendedOn: { not: null }, enrollment: { courseId, batchId } },
+      select: { lessonId: true, attendedOn: true, lesson: { select: { dayNumber: true } } },
+    });
+    return { dates: lessonDates(lessons, taken.map((t) => ({ lessonId: t.lessonId, attendedOn: t.attendedOn!, dayNumber: t.lesson.dayNumber })), start, today), started: taken.length > 0 };
+  }
+
+  /** The dated classes of every running YTTC batch, straight from the syllabus. Teachers get their own batches. */
+  async schedule(u: AuthenticatedUser) {
+    const tenantId = u.activeTenantId;
+    if (!tenantId) throw new ForbiddenException('Choose a studio');
+    const { timezone } = await prisma.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { timezone: true } });
+    const today = dayKey(new Date(), timezone);
+    // Everyone with the calendar asks; those without a YTTC batch get an empty list.
+    const scope = await this.attendanceScope(u).catch((e) => { if (e instanceof ForbiddenException) return null; throw e; });
+    if (!scope) return { today, timezone, groups: [] };
+    const all = !!(extractUserBranchScope(u).allBranches && u.effectivePermissions?.includes('institute:academics_manage'));
+    const batch = { select: { id: true, name: true, status: true, deliveryMode: true, startDate: true, branch: { select: { id: true, name: true } }, instructor: { select: { id: true, fullName: true } } } } as const;
+    const [offerings, enrollments] = await Promise.all([
+      // An assigned batch has a schedule before its first trainee joins.
+      prisma.courseOffering.findMany({ where: { tenantId, status: 'PUBLISHED', course: { kind: 'YTTC' }, batch: { deletedAt: null, status: { in: [...LIVE_BATCH_STATUSES] } }, ...(all ? {} : { OR: [{ batch: { instructorId: u.id } }, { course: { rel_instructorId: { userId: u.id } }, batch: { instructorId: null } }] }) }, select: { courseId: true, batch } }),
+      prisma.instituteEnrollment.findMany({ where: scope.enrollments, select: { courseId: true, rel_batchId: batch } }),
+    ]);
+    const groups = new Map<string, { courseId: string; batch: (typeof offerings)[number]['batch'] | null; trainees: number }>();
+    for (const o of offerings) groups.set(`${o.courseId}/${o.batch.id}`, { courseId: o.courseId, batch: o.batch, trainees: 0 });
+    for (const e of enrollments) {
+      const key = `${e.courseId}/${e.rel_batchId?.id ?? ''}`, g = groups.get(key) ?? { courseId: e.courseId, batch: e.rel_batchId, trainees: 0 };
+      groups.set(key, { ...g, trainees: g.trainees + 1 });
+    }
+    const courses = await prisma.instituteCourse.findMany({
+      where: { tenantId, id: { in: [...groups.values()].map((g) => g.courseId) } },
+      select: { id: true, name: true, rel_instructorId: { select: { displayName: true, userId: true } }, lessons: { orderBy: LESSON_ORDER, select: { id: true, dayNumber: true, startTime: true, kind: true, title: true, minutes: true, sequence: { select: { title: true } } } } },
+    });
+    return { today, timezone, groups: await Promise.all([...groups.values()].map(async ({ courseId, batch: b, trainees }) => {
+      const course = courses.find((c) => c.id === courseId)!, start = b ? dayKey(b.startDate, timezone) : null;
+      const { dates, started } = await this.datesFor(tenantId, courseId, b?.id ?? null, start, today, course.lessons);
+      const running = !b || !['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(b.status);
+      return {
+        courseId, courseName: course.name, batchId: b?.id ?? null, batchName: b?.name ?? null, branchId: b?.branch.id ?? null, branchName: b?.branch.name ?? null, deliveryMode: b?.deliveryMode ?? 'OFFLINE',
+        teacherId: b?.instructor?.id ?? course.rel_instructorId?.userId ?? null, teacherName: b?.instructor?.fullName ?? course.rel_instructorId?.displayName ?? null,
+        startDate: start, started, running, trainees,
+        classes: course.lessons.map(({ sequence, ...l }) => {
+          const d = dates.get(l.id)!, date = running || d.state === 'HELD' ? d.date : null;
+          const startsAt = date && l.startTime ? studioInstant(date, l.startTime, timezone) : null;
+          return { ...l, sequenceTitle: sequence?.title ?? null, state: d.state, date, startsAt: startsAt?.toISOString() ?? null, endsAt: startsAt ? new Date(startsAt.getTime() + l.minutes * 60_000).toISOString() : null };
+        }),
+      };
+    })) };
+  }
+
+  /** The day a batch begins its training. Fixed once attendance was taken: from then on the dates follow the classes. */
+  async setStart(u: AuthenticatedUser, batchId: string, raw: unknown) {
+    const tenantId = this.staff(u), value = (raw as { startDate?: unknown } | null)?.startDate;
+    const date = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && shift(value, 0) === value ? value : bad('Choose the first day of the training');
+    const batch = await prisma.classBatch.findFirst({ where: { id: batchId, tenantId, category: 'YTTC', deletedAt: null }, select: { id: true, endDate: true } });
+    if (!batch) throw new NotFoundException('YTTC batch not found');
+    const startDate = new Date(`${date}T00:00:00.000Z`);
+    if (batch.endDate && startDate > batch.endDate) bad('The start is after the end date of this batch');
+    if (await prisma.courseLessonProgress.count({ where: { tenantId, attendance: { not: null }, enrollment: { batchId } } })) bad('This batch has already started, so its dates follow the attendance');
+    await prisma.classBatch.update({ where: { id: batchId, tenantId }, data: { startDate } });
+    await prisma.auditLog.create({ data: { tenantId, userId: u.id, action: 'YTTC_BATCH_START', resourceType: 'ClassBatch', resourceId: batchId, details: { startDate: date } } });
+    return { startDate: date };
+  }
+
   // ---------------------------------------------------------------- attendance
   /** Academic staff may take every YTTC class; a teacher only the courses and batches assigned to them. */
   private async attendanceScope(u: AuthenticatedUser): Promise<{ tenantId: string; enrollments: Prisma.InstituteEnrollmentWhereInput }> {
@@ -239,10 +306,7 @@ export class CourseSyllabusService {
       tx.courseLesson.findMany({ where: { tenantId, courseId }, orderBy: LESSON_ORDER }),
       tx.courseLessonProgress.findMany({ where: { tenantId, attendance: { not: null }, attendedOn: { not: null }, enrollment: { courseId, batchId } }, select: { attendedOn: true, lesson: { select: { dayNumber: true } } } }),
     ]);
-    const lastDay = (f: (on: string) => boolean) => Math.max(0, ...taken.filter((t) => f(t.attendedOn!)).map((t) => t.lesson.dayNumber));
-    const before = lastDay((on) => on < today), marked = lastDay((on) => on === today);
-    // A lower day marked today is a missed class that was made up, not today's class.
-    const day = marked > before ? marked : lessons.find((l) => l.dayNumber > before)?.dayNumber;
+    const { day } = courseDayToday(lessons.map((l) => l.dayNumber), taken.map((t) => ({ dayNumber: t.lesson.dayNumber, attendedOn: t.attendedOn! })), today);
     return lessons.flatMap((l) => {
       if (l.dayNumber !== day || !l.startTime) return [];
       const [h, m] = l.startTime.split(':').map(Number), start = h! * 60 + m!;
@@ -427,11 +491,12 @@ export class CourseSyllabusService {
     const tenantId = s.tenantId, timeZone = s.organization.timezone;
     const enrollments = await prisma.instituteEnrollment.findMany({
       where: { tenantId, studentId: s.studentId, status: { in: ['ACTIVE', 'COMPLETED'] }, rel_courseId: { kind: 'YTTC' } },
-      include: { rel_courseId: { select: { name: true, hours: true, durationDays: true } }, InstituteCertificate_enrollmentId_back: { select: { number: true } } }, orderBy: { createdAt: 'desc' },
+      include: { rel_batchId: { select: { startDate: true } }, rel_courseId: { select: { name: true, hours: true, durationDays: true } }, InstituteCertificate_enrollmentId_back: { select: { number: true } } }, orderBy: { createdAt: 'desc' },
     });
     return Promise.all(enrollments.map(async (e) => {
       const [{ lessons, records, byLesson, currentDay, isOpen }, [progress]] = await Promise.all([this.plan(tenantId, e.courseId, e.id), yttcProgress(tenantId, e.id)]);
       const today = dayKey(new Date(), timeZone);
+      const { dates } = await this.datesFor(tenantId, e.courseId, e.batchId, e.rel_batchId ? dayKey(e.rel_batchId.startDate, timeZone) : null, today, lessons);
       const doneDays = records.flatMap((r) => (r.attendance === 'PRESENT' && r.attendedOn ? [r.attendedOn] : []));
       const steps = await this.sequenceSteps(tenantId, lessons.flatMap((l) => (l.sequence && !l.sequence.deletedAt && isOpen(l.dayNumber) ? [l.sequence.id] : [])));
       const minutesOf = (f: (id: string) => boolean) => lessons.reduce((n, l) => n + (f(l.id) ? l.minutes : 0), 0);
@@ -445,7 +510,7 @@ export class CourseSyllabusService {
           const r = byLesson.get(l.id), open = isOpen(l.dayNumber);
           const media = open && l.mediaAsset && !l.mediaAsset.deletedAt ? l.mediaAsset : null, seq = open && l.sequence && !l.sequence.deletedAt ? l.sequence : null;
           return {
-            id: l.id, dayNumber: l.dayNumber, startTime: l.startTime, kind: l.kind, title: l.title, minutes: l.minutes, open, attendance: r?.attendance ?? null, attendedOn: r?.attendedOn ?? null,
+            id: l.id, dayNumber: l.dayNumber, date: e.status === 'ACTIVE' ? dates.get(l.id)?.date ?? null : null, startTime: l.startTime, kind: l.kind, title: l.title, minutes: l.minutes, open, attendance: r?.attendance ?? null, attendedOn: r?.attendedOn ?? null,
             notes: open ? l.notes : null, linkUrl: open ? l.linkUrl : null,
             media: media ? { title: media.title, type: media.mediaType, url: media.mediaType === 'DOCUMENT' ? null : media.url } : null,
             sequence: seq ? { title: seq.title, steps: steps.get(seq.id) ?? [] } : null,
