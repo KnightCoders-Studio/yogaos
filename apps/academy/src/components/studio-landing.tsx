@@ -233,7 +233,7 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
           <Leaf className="mx-auto text-lime-400" size={32} />
           <p className="mt-4 text-lg font-semibold">New batches are being scheduled</p>
           <p className="mt-1 text-sm text-emerald-100/80">Send an enquiry and we&apos;ll share the latest timings and fees with you.</p>
-          <button onClick={() => pick('Class timings & fees')} className="mt-6 inline-flex items-center gap-2 rounded-full bg-lime-400 px-6 py-3 text-sm font-bold text-[#052e16] hover:bg-lime-300">Ask for timings <ArrowRight size={16} /></button>
+          <button onClick={() => pick('Class timings & fees')} className="mt-6 inline-flex items-center gap-2 rounded-full bg-lime-400 px-6 py-3 text-sm font-bold text-[rgb(var(--site-main-950,5_46_22))] hover:bg-lime-300">Ask for timings <ArrowRight size={16} /></button>
         </div>}
       </div>
     </section>
@@ -385,7 +385,7 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
         <h2 className="max-w-xl font-serif text-3xl font-bold sm:text-4xl">{landing.cta.title}</h2>
         <p className="mt-3 max-w-xl text-emerald-50">{landing.cta.text}</p>
         <div className="mt-7 flex flex-wrap gap-3">
-          {studio && <Link href={`/book/${studio.slug}`} className="inline-flex items-center gap-2 rounded-full bg-lime-300 px-6 py-3 text-sm font-bold text-[#052e16] hover:bg-lime-200">Book free trial <ArrowRight size={16} /></Link>}
+          {studio && <Link href={`/book/${studio.slug}`} className="inline-flex items-center gap-2 rounded-full bg-lime-300 px-6 py-3 text-sm font-bold text-[rgb(var(--site-main-950,5_46_22))] hover:bg-lime-200">Book free trial <ArrowRight size={16} /></Link>}
           <button onClick={() => pick('Free trial class')} className="inline-flex items-center gap-2 rounded-full border border-white/50 px-6 py-3 text-sm font-semibold hover:bg-white/10">Request a call back</button>
         </div>
       </div>
@@ -405,7 +405,7 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
         <h1 key={slideIndex} className="mt-5 max-w-2xl whitespace-pre-line font-serif text-4xl font-bold leading-tight text-white sm:text-6xl">{current?.title || brand}</h1>
         <p className="mt-5 max-w-xl text-base text-emerald-50/90 sm:text-lg">{current?.text}</p>
         <div className="mt-8 flex flex-wrap gap-3">
-          <button onClick={() => pick('Free trial class')} className="inline-flex items-center gap-2 rounded-full bg-lime-400 px-6 py-3 text-sm font-bold text-[#052e16] shadow-lg shadow-lime-900/30 transition hover:bg-lime-300">Book a free trial <ArrowRight size={16} /></button>
+          <button onClick={() => pick('Free trial class')} className="inline-flex items-center gap-2 rounded-full bg-lime-400 px-6 py-3 text-sm font-bold text-[rgb(var(--site-main-950,5_46_22))] shadow-lg shadow-black/20 transition hover:bg-lime-300">Book a free trial <ArrowRight size={16} /></button>
           <a href="#classes" className="inline-flex items-center gap-2 rounded-full border border-white/40 px-6 py-3 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/10">View classes</a>
         </div>
       </div>
@@ -459,7 +459,7 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
     <div className="fixed bottom-5 right-4 z-30 flex flex-col gap-3">
       {contact.whatsapp && <a href={waLink(contact.whatsapp)} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp" className="flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition hover:scale-110"><MessageCircle size={22} /></a>}
       {contact.phone && <a href={`tel:${contact.phone}`} aria-label="Call us" className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white shadow-lg transition hover:scale-110"><Phone size={20} /></a>}
-      <button onClick={() => pick('Free trial class')} aria-label="Send an enquiry" className="flex h-12 w-12 items-center justify-center rounded-full bg-lime-400 text-[#052e16] shadow-lg transition hover:scale-110"><Mail size={20} /></button>
+      <button onClick={() => pick('Free trial class')} aria-label="Send an enquiry" className="flex h-12 w-12 items-center justify-center rounded-full bg-lime-400 text-[rgb(var(--site-main-950,5_46_22))] shadow-lg transition hover:scale-110"><Mail size={20} /></button>
     </div>
   </div>;
 }
