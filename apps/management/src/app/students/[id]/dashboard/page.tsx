@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
@@ -14,6 +14,12 @@ import {
 import { AlertCircle } from 'lucide-react';
 import { useAuth } from '../../../../context/auth-context';
 
+const ACADEMY = (process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:3000').replace(/\/$/, '');
+
+/**
+ * Opens the student's own dashboard (the academy site, read only) for the owner. When it cannot open,
+ * for example for an inactive student, the summary below is shown instead.
+ */
 export default function DelegatedStudentDashboardPage() {
   const params = useParams();
   const studentId = String(params?.id || '');
@@ -22,6 +28,8 @@ export default function DelegatedStudentDashboardPage() {
   const [dashboard, setDashboard] = useState<StudentV2DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const opened = useRef(false);
 
   const isOwner = activeRole === 'OWNER';
 
@@ -46,8 +54,19 @@ export default function DelegatedStudentDashboardPage() {
   }, [activeTenantId, token, studentId, isOwner]);
 
   useEffect(() => {
-    void loadDashboard();
-  }, [loadDashboard]);
+    if (!activeTenantId || !token || !studentId || !isOwner || opened.current) return;
+    opened.current = true;
+    const client = getApiClient();
+    client.setAuthToken(token);
+    client.setTenantId(activeTenantId);
+    client
+      .openStudentDashboardView(studentId)
+      .then((view) => window.location.replace(`${ACADEMY}/owner-view#view=${view.token}`))
+      .catch((err: any) => {
+        setNotice(`${err?.message || "The student's own dashboard could not be opened."} Showing a summary instead.`);
+        void loadDashboard();
+      });
+  }, [activeTenantId, token, studentId, isOwner, loadDashboard]);
 
   if (!user || !activeTenantId) {
     return (
@@ -80,8 +99,17 @@ export default function DelegatedStudentDashboardPage() {
     );
   }
 
+  if (!notice) {
+    return (
+      <p role="status" className="py-12 text-center text-sm text-stone-500 dark:text-stone-400">
+        Opening the student&apos;s dashboard…
+      </p>
+    );
+  }
+
   return (
-    <div className="w-full py-2">
+    <div className="w-full space-y-4 py-2">
+      <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">{notice}</p>
       <StudentV2DashboardView
         mode="OWNER_DELEGATED"
         dashboard={dashboard}

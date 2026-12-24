@@ -1562,6 +1562,8 @@ export class ApiClient {
     );
   }
   async getDelegatedStudentDashboard(studentId: string): Promise<any> { return this.request<any>(`/students/${encodeURIComponent(studentId)}/dashboard`); }
+  /** A read-only session on the student's own dashboard, for the studio owner. */
+  async openStudentDashboardView(studentId: string): Promise<{ token: string; academyJourney: 'student' | 'training'; fullName: string; expiresAt: string }> { return this.request(`/students/${encodeURIComponent(studentId)}/dashboard-view`, { method: 'POST' }); }
   async setOwnerStudentPassword(studentId: string, input: import('@yogaos/contracts').OwnerStudentPasswordInput): Promise<import('@yogaos/contracts').OwnerStudentPasswordResult> {
     return this.request(`/students/${encodeURIComponent(studentId)}/login-access/password`, { method: 'POST', body: JSON.stringify(input) });
   }

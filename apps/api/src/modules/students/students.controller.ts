@@ -96,6 +96,25 @@ export class StudentsController {
     };
   }
 
+  @Post(':id/dashboard-view')
+  @Header('Cache-Control', 'no-store')
+  @RequireRoles('OWNER')
+  @HttpCode(HttpStatus.OK)
+  async openDashboardView(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    if (!user.activeTenantId || user.activeRole !== 'OWNER') throw new BadRequestException('Owner organization context required');
+    const { homeBranchId, view } = await this.studentPortalService.openOwnerView(user.activeTenantId, id, user.sessionId);
+    await this.audit.log({
+      tenantId: user.activeTenantId,
+      branchId: homeBranchId,
+      userId: user.id,
+      action: 'STUDENT_DASHBOARD_OPENED_BY_OWNER',
+      resourceType: 'Student',
+      resourceId: id,
+      details: { readOnly: true, expiresAt: view.expiresAt },
+    });
+    return { success: true, data: view, timestamp: new Date().toISOString() };
+  }
+
   @Post(':id/login-access/password')
   @Header('Cache-Control', 'no-store')
   @RequireRoles('OWNER')

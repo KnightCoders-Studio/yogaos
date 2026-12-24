@@ -1,5 +1,6 @@
 'use client';
 
+import { signInStorage } from '../../lib/owner-view';
 import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -40,8 +41,8 @@ function ActivateForm() {
       });
       const journey = await getApiClient().getStudentPortalDashboard(res.token).then(d => (d.academyJourney === 'training' ? 'training' : 'student')).catch(() => 'student' as const);
       saveJourney(journey);
-      localStorage.setItem('yogaos_student_token', res.token);
-      localStorage.setItem(
+      signInStorage.setItem('yogaos_student_token', res.token);
+      signInStorage.setItem(
         'yogaos_student_profile',
         JSON.stringify({
           fullName: res.student.fullName,

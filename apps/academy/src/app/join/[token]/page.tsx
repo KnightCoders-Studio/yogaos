@@ -1,5 +1,6 @@
 'use client';
 
+import { signInStorage } from '../../../lib/owner-view';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -26,7 +27,7 @@ export default function ClassPassPage() {
   }, [token]);
 
   useEffect(() => {
-    setStudentToken(localStorage.getItem('yogaos_student_token') || '');
+    setStudentToken(signInStorage.getItem('yogaos_student_token') || '');
     void loadPass();
     const timer = window.setInterval(() => void loadPass(), 2000);
     return () => clearInterval(timer);

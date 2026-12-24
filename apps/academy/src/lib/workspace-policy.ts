@@ -30,6 +30,7 @@ export function workspaceNavigation(role:Journey|null,hasAccount:boolean,hasLear
   ['Chats','/chats'],
   ...(hasLearning?[['My learning','/training#learning'],['My classes','/training#booked-week'],['Progress & rewards','/training#rewards'],['Shop','/shop']]:[]),
   hasLearning&&!hasAccount?['YTTC courses','/training#yttc-courses']:['YTTC programs','/training#opportunities'],
-  ...(hasAccount?[['My applications','/applications'],['Payments & receipts','/training#payment-history']]:[]),
+  ...(hasAccount?[['My applications','/applications']]:[]),
+  ...(hasAccount||hasLearning?[['Payments & receipts','/training#payment-history']]:[]),
  ];
 }

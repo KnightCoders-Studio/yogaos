@@ -2,8 +2,14 @@ import {prisma} from '@yogaos/database';
 import {UnauthorizedException} from '@nestjs/common';
 import {isLearningJourney,journeyCourseFilter} from '../guards/academy-role.js';
 import {isYttcTrainee} from '../../modules/institute/yttc-trainee.js';
-export async function assertStudentSessionOrigin(s:{parentSessionId:string|null;tenantId:string;studentId:string;academyJourney:string;student:{academyUserId:string|null}}){
+export async function assertStudentSessionOrigin(s:{parentSessionId:string|null;viewerSessionId?:string|null;tenantId:string;studentId:string;academyJourney:string;student:{academyUserId:string|null}}){
  if(!isLearningJourney(s.academyJourney))throw new UnauthorizedException('Invalid student account type');
+ // A studio owner looking at the student's dashboard: valid only while that owner is signed in and still owns the studio.
+ if(s.viewerSessionId){
+  const v=await prisma.session.findUnique({where:{id:s.viewerSessionId},include:{user:{select:{deletedAt:true,memberships:{where:{tenantId:s.tenantId,role:'OWNER',status:'ACTIVE'},select:{id:true}}}}}});
+  if(!v||v.portal!=='MANAGEMENT'||v.revokedAt||v.expiresAt<=new Date()||v.user.deletedAt||!v.user.memberships.length)throw new UnauthorizedException('This owner view has ended. Open the dashboard again from the Students page.');
+  return;
+ }
  if(!s.parentSessionId){
   if(s.student.academyUserId||await prisma.courseApplication.count({where:{tenantId:s.tenantId,studentId:s.studentId}}))throw new UnauthorizedException('Sign in to your Academy account');
   if(s.academyJourney==='student')return;

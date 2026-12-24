@@ -22,6 +22,8 @@ import { PracticeActivitiesModule } from './modules/practice-activities/practice
 import { WebsiteModule } from './modules/website/website.module.js';
 import { EngagementModule } from './modules/engagement/engagement.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
+import { APP_GUARD } from '@nestjs/core';
+import { OwnerViewGuard } from './common/guards/owner-view.guard.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ChatsModule } from './modules/chats/chats.module.js';
 import { TeacherAttendanceModule } from './modules/teacher-attendance/teacher-attendance.module.js';
@@ -60,5 +62,6 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     FaceAttendanceModule,
     TeacherAttendanceModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: OwnerViewGuard }],
 })
 export class AppModule {}

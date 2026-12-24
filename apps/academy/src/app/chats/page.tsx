@@ -1,5 +1,6 @@
 'use client';
 
+import { signInStorage } from '../../lib/owner-view';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChatsWorkspace } from '@yogaos/ui';
@@ -12,9 +13,9 @@ export default function AcademyChatsPage() {
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    setStudentToken(localStorage.getItem('yogaos_student_token'));
-    setStaffToken(localStorage.getItem('yogaos_academy_token'));
-    setTenantId(localStorage.getItem('yogaos_academy_tenant_id'));
+    setStudentToken(signInStorage.getItem('yogaos_student_token'));
+    setStaffToken(signInStorage.getItem('yogaos_academy_token'));
+    setTenantId(signInStorage.getItem('yogaos_academy_tenant_id'));
     setChecked(true);
   }, []);
 

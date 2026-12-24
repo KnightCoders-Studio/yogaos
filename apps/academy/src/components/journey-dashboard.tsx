@@ -1,4 +1,5 @@
 'use client';
+import { signInStorage } from '../lib/owner-view';
 import {useEffect,useState,useCallback,useRef} from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
@@ -12,6 +13,7 @@ import {getApiClient} from '@yogaos/api-client';
 import {type Journey} from '../lib/journey';
 import {CourseCheckout,type AdmissionInvoice} from './course-checkout';
 import {AcademyPaymentHistory} from './academy-payment-history';
+import {PortalPaymentHistory} from './portal-payment-history';
 import {BookedWeekCalendar} from './weekly-membership-calendar';
 import {LearningOverview} from './learning-overview';
 import {StudentDashboardOverview} from './student-dashboard-overview';
@@ -67,10 +69,10 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
   void loadApplications();
   return()=>{requestId.current++};
  },[loadApplications,hasV2StudentView,activeV2Tab,admissionsLoaded]);
- useEffect(()=>{const sync=()=>setStudentToken(localStorage.getItem('yogaos_student_token'));sync();window.addEventListener('yogaos-student-auth-changed',sync);return()=>window.removeEventListener('yogaos-student-auth-changed',sync)},[]);
+ useEffect(()=>{const sync=()=>setStudentToken(signInStorage.getItem('yogaos_student_token'));sync();window.addEventListener('yogaos-student-auth-changed',sync);return()=>window.removeEventListener('yogaos-student-auth-changed',sync)},[]);
  useEffect(()=>{if(mode!=='student'||!studentToken){setV2Dashboard(null);return;}void loadV2Dashboard(studentToken);},[mode,studentToken,loadV2Dashboard]);
- useEffect(()=>{if(hasV2StudentView)return;let alive=true;setStudent(null);setStudentError('');const refresh=()=>{if(!studentToken)return;getApiClient().getStudentPortalDashboard(studentToken).then(d=>{if(!alive)return;if(d.academyJourney&&d.academyJourney!==mode){localStorage.removeItem('yogaos_student_token');localStorage.removeItem('yogaos_student_profile');window.dispatchEvent(new Event('yogaos-student-auth-changed'));setStudentError('Open a learning record for this account type.');return;}setStudent(d);setStudentError('')}).catch(e=>{if(!alive)return;setStudentError(e.message||'Student session unavailable.');if([401,403].includes(e.status)&&localStorage.getItem('yogaos_student_token')===studentToken){localStorage.removeItem('yogaos_student_token');localStorage.removeItem('yogaos_student_profile');window.dispatchEvent(new Event('yogaos-student-auth-changed'))}})};refresh();window.addEventListener('focus',refresh);return()=>{alive=false;window.removeEventListener('focus',refresh)}},[studentToken,mode,hasV2StudentView]);
- async function openEnrollment(id:string,destination:string){setBusy(id);setApplicationError('');try{const res=await instituteRequest<{token:string}>(`/academy/admissions/course/${id}/portal`,token,null,'POST');const previous=localStorage.getItem('yogaos_student_token');if(previous)await getApiClient().logoutStudentPortal(previous).catch(()=>{});localStorage.setItem('yogaos_student_token',res.token);localStorage.removeItem('yogaos_student_profile');window.dispatchEvent(new Event('yogaos-student-auth-changed'));router.push(destination)}catch(e){setApplicationError(e instanceof Error?e.message:'Unable to activate learning access')}finally{setBusy('')}}
+ useEffect(()=>{if(hasV2StudentView)return;let alive=true;setStudent(null);setStudentError('');const refresh=()=>{if(!studentToken)return;getApiClient().getStudentPortalDashboard(studentToken).then(d=>{if(!alive)return;if(d.academyJourney&&d.academyJourney!==mode){signInStorage.removeItem('yogaos_student_token');signInStorage.removeItem('yogaos_student_profile');window.dispatchEvent(new Event('yogaos-student-auth-changed'));setStudentError('Open a learning record for this account type.');return;}setStudent(d);setStudentError('')}).catch(e=>{if(!alive)return;setStudentError(e.message||'Student session unavailable.');if([401,403].includes(e.status)&&signInStorage.getItem('yogaos_student_token')===studentToken){signInStorage.removeItem('yogaos_student_token');signInStorage.removeItem('yogaos_student_profile');window.dispatchEvent(new Event('yogaos-student-auth-changed'))}})};refresh();window.addEventListener('focus',refresh);return()=>{alive=false;window.removeEventListener('focus',refresh)}},[studentToken,mode,hasV2StudentView]);
+ async function openEnrollment(id:string,destination:string){setBusy(id);setApplicationError('');try{const res=await instituteRequest<{token:string}>(`/academy/admissions/course/${id}/portal`,token,null,'POST');const previous=signInStorage.getItem('yogaos_student_token');if(previous)await getApiClient().logoutStudentPortal(previous).catch(()=>{});signInStorage.setItem('yogaos_student_token',res.token);signInStorage.removeItem('yogaos_student_profile');window.dispatchEvent(new Event('yogaos-student-auth-changed'));router.push(destination)}catch(e){setApplicationError(e instanceof Error?e.message:'Unable to activate learning access')}finally{setBusy('')}}
  const matchingApps=(apps?.courses||[]).filter(a=>mode==='student'?a.offering.course.kind==='GENERAL':a.offering.course.kind==='YTTC');const confirmed=matchingApps.filter(a=>a.status==='CONFIRMED');
  const autoEnrollment=confirmed.length===1?confirmed[0].id:null;
  useEffect(()=>{
@@ -84,10 +86,10 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
    setStudios(rows);
    const path=rows.length===1? `/studios/${rows[0].id}/portal`
     : rows.length===0&&autoEnrollment? `/course/${autoEnrollment}/portal` : null;
-   if(!path||localStorage.getItem('yogaos_student_token'))return;
+   if(!path||signInStorage.getItem('yogaos_student_token'))return;
    const result=await instituteRequest<{token:string}>(`/academy/admissions${path}`,token,null,'POST');
-   if(alive&&!localStorage.getItem('yogaos_student_token')){
-    localStorage.setItem('yogaos_student_token',result.token);
+   if(alive&&!signInStorage.getItem('yogaos_student_token')){
+    signInStorage.setItem('yogaos_student_token',result.token);
     window.dispatchEvent(new Event('yogaos-student-auth-changed'));
    }
   }
@@ -98,9 +100,9 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
   setBusy(id);setStudentError('');
   try{
    const result=await instituteRequest<{token:string}>(`/academy/admissions/studios/${id}/portal`,token,null,'POST');
-   const previous=localStorage.getItem('yogaos_student_token');
+   const previous=signInStorage.getItem('yogaos_student_token');
    if(previous)await getApiClient().logoutStudentPortal(previous).catch(()=>{});
-   localStorage.setItem('yogaos_student_token',result.token);
+   signInStorage.setItem('yogaos_student_token',result.token);
    window.dispatchEvent(new Event('yogaos-student-auth-changed'));
   }catch(e){setStudentError(e instanceof Error?e.message:'Could not switch studio')}finally{setBusy('')}
  }
@@ -139,7 +141,7 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
    onOpenLivePresentation={id=>{setLivePresSessionId(id);}}
    onTabChange={setActiveV2Tab}
    practiceSlot={<StudentEngagementPanel studentToken={studentToken}/>}
-   paymentsSlot={user&&token?<AcademyPaymentHistory key={`payments-${token}`} token={token}/>:<div className={cardStyle}><p className="text-sm text-stone-600 dark:text-stone-300">Payment history and receipts are available when signed in with an Academy account.</p></div>}
+   paymentsSlot={user&&token?<AcademyPaymentHistory key={`payments-${token}`} token={token}/>:<PortalPaymentHistory key={`payments-${studentToken}`} token={studentToken}/>}
    admissionsSlot={admissionsContent}
    classesSlot={<StudentClassesPanel studentToken={studentToken}/>}
    shopSlot={<ShopPanel token={studentToken}/>}
@@ -156,6 +158,7 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
  {!hasV2StudentView&&mode==='training'&&student&&studentToken&&<LearningOverview key={studentToken} mode={mode} student={student} token={studentToken} coursesHref={studioTrainee?'#yttc-courses':undefined}/>}
  {!hasV2StudentView&&student&&<BookedWeekCalendar dashboard={student} onOpen={()=>router.push(`/${mode}#learning`)}/>}
  {!hasV2StudentView&&user&&token&&<AcademyPaymentHistory key={`payments-${token}`} token={token}/>}
+ {studioTrainee&&studentToken&&student&&<PortalPaymentHistory key={`payments-${studentToken}`} token={studentToken}/>}
  {!hasV2StudentView&&mode==='student'&&student&&studentToken&&<LearningOverview key={studentToken} mode={mode} student={student} token={studentToken}/>}
  {!hasV2StudentView&&studentToken&&!student&&!studentError&&<p role="status" className={cardStyle}>Loading your learning workspace…</p>}
  {!hasV2StudentView&&user&&!studentToken&&apps&&<div className={cardStyle}><h2 className="font-semibold">{confirmed.length?'Choose your enrolled course':'Start your learning journey'}</h2><p className="mt-2 text-sm text-stone-500">{confirmed.length?'Open a confirmed admission below to connect your studio and view classes, attendance and academic progress.':'Your personal learning analytics become available once your institute confirms your enrollment. Browse the published courses below.'}</p></div>}

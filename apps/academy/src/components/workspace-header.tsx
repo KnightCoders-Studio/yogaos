@@ -1,5 +1,6 @@
 'use client';
 
+import { leaveOwnerView, readOwnerView, signInStorage } from '../lib/owner-view';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -32,9 +33,9 @@ export function WorkspaceHeader() {
   useEffect(() => {
     const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1').replace(/\/$/, '');
     const loadUnread = () => {
-      const st = typeof window !== 'undefined' ? localStorage.getItem('yogaos_student_token') : null;
-      const ut = typeof window !== 'undefined' ? localStorage.getItem('yogaos_academy_token') : null;
-      const tid = typeof window !== 'undefined' ? localStorage.getItem('yogaos_academy_tenant_id') : null;
+      const st = typeof window !== 'undefined' ? signInStorage.getItem('yogaos_student_token') : null;
+      const ut = typeof window !== 'undefined' ? signInStorage.getItem('yogaos_academy_token') : null;
+      const tid = typeof window !== 'undefined' ? signInStorage.getItem('yogaos_academy_tenant_id') : null;
       const tok = st || (ut && tid ? ut : null);
       if (!tok) {
         setUnreadChats(0);
@@ -86,9 +87,9 @@ export function WorkspaceHeader() {
   }, [activeHref, ready]);
 
   useEffect(() => {
-    setStudentToken(localStorage.getItem('yogaos_student_token') ?? '');
+    setStudentToken(signInStorage.getItem('yogaos_student_token') ?? '');
     try {
-      const profile = JSON.parse(localStorage.getItem('yogaos_student_profile') || 'null') as { fullName?: string } | null;
+      const profile = JSON.parse(signInStorage.getItem('yogaos_student_profile') || 'null') as { fullName?: string } | null;
       setStudentName(profile?.fullName ?? '');
     } catch { setStudentName(''); }
   }, [mobile, path]);
@@ -117,11 +118,12 @@ export function WorkspaceHeader() {
   };
 
   const signOut = async () => {
+    if (readOwnerView()) { leaveOwnerView(); return; }
     await stopAlertsOnThisDevice();
-    const studentToken = localStorage.getItem('yogaos_student_token');
+    const studentToken = signInStorage.getItem('yogaos_student_token');
     if (studentToken) await getApiClient().logoutStudentPortal(studentToken).catch(() => {});
-    localStorage.removeItem('yogaos_student_token');
-    localStorage.removeItem('yogaos_student_profile');
+    signInStorage.removeItem('yogaos_student_token');
+    signInStorage.removeItem('yogaos_student_profile');
     window.dispatchEvent(new Event('yogaos-student-auth-changed'));
     if (user) await logout();
     router.replace('/');

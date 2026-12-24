@@ -1,5 +1,6 @@
 'use client';
 
+import { signInStorage } from '../../lib/owner-view';
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -80,8 +81,8 @@ function AcademyUnifiedLoginContent() {
       // A studio-enrolled YTTC trainee signs in with their PIN too: open the workspace the server chose.
       const studentJourney = res.academyJourney === 'training' ? 'training' : 'student';
       saveJourney(studentJourney);
-      localStorage.setItem('yogaos_student_token', res.token);
-      localStorage.setItem(
+      signInStorage.setItem('yogaos_student_token', res.token);
+      signInStorage.setItem(
         'yogaos_student_profile',
         JSON.stringify({
           fullName: res.student.fullName,
@@ -94,13 +95,13 @@ function AcademyUnifiedLoginContent() {
     }
 
     if (res.portal === 'ACADEMY' && res.token) {
-      const oldStudent = localStorage.getItem('yogaos_student_token');
+      const oldStudent = signInStorage.getItem('yogaos_student_token');
       if (oldStudent) await getApiClient().logoutStudentPortal(oldStudent).catch(() => {});
-      localStorage.removeItem('yogaos_student_token');
-      localStorage.removeItem('yogaos_student_profile');
+      signInStorage.removeItem('yogaos_student_token');
+      signInStorage.removeItem('yogaos_student_profile');
       window.dispatchEvent(new Event('yogaos-student-auth-changed'));
 
-      localStorage.setItem('yogaos_academy_token', res.token);
+      signInStorage.setItem('yogaos_academy_token', res.token);
       if (res.academyJourney) saveJourney(res.academyJourney);
       await refreshProfile();
 
@@ -184,8 +185,8 @@ function AcademyUnifiedLoginContent() {
     // Ask the server which workspace this login belongs to (YTTC trainees get "training").
     const journey = await getApiClient().getStudentPortalDashboard(res.token).then(d => (d.academyJourney === 'training' ? 'training' : 'student')).catch(() => 'student' as const);
     saveJourney(journey);
-    localStorage.setItem('yogaos_student_token', res.token);
-    localStorage.setItem(
+    signInStorage.setItem('yogaos_student_token', res.token);
+    signInStorage.setItem(
       'yogaos_student_profile',
       JSON.stringify({
         fullName: res.student.fullName,
@@ -268,11 +269,11 @@ function AcademyUnifiedLoginContent() {
   };
 
   const handleSwitchAccount = async () => {
-    const oldStudent = localStorage.getItem('yogaos_student_token');
+    const oldStudent = signInStorage.getItem('yogaos_student_token');
     if (oldStudent) {
       await getApiClient().logoutStudentPortal(oldStudent).catch(() => {});
-      localStorage.removeItem('yogaos_student_token');
-      localStorage.removeItem('yogaos_student_profile');
+      signInStorage.removeItem('yogaos_student_token');
+      signInStorage.removeItem('yogaos_student_profile');
       window.dispatchEvent(new Event('yogaos-student-auth-changed'));
     }
     if (user) {

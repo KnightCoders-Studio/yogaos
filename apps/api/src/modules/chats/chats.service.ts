@@ -205,7 +205,8 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
         roleLabel: 'Student',
         sessionId: session.id,
       };
-      void this.touchPresence(actor);
+      // An owner looking at the student's chats must not make the student appear online.
+      if (!session.viewerSessionId) void this.touchPresence(actor);
       return actor;
     }
 

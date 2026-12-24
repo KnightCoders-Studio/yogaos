@@ -1,5 +1,6 @@
 'use client';
 
+import { signInStorage } from '../lib/owner-view';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Clock, CreditCard, Store } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
@@ -37,7 +38,7 @@ export function JoinClassForm({ slug, batch, selectedPkgId, onSelectPkg }: {
   // A signed-in student's name is filled in for them.
   useEffect(() => {
     try {
-      const profile = JSON.parse(localStorage.getItem('yogaos_student_profile') || 'null') as { fullName?: string } | null;
+      const profile = JSON.parse(signInStorage.getItem('yogaos_student_profile') || 'null') as { fullName?: string } | null;
       if (profile?.fullName) setFullName((v) => v || profile.fullName!);
     } catch { /* ignore */ }
   }, []);

@@ -1,5 +1,6 @@
 "use client";
 
+import { signInStorage } from '../lib/owner-view';
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { UserProfile, MembershipSummary } from "@yogaos/contracts";
 import { getApiClient, retryTransient, isTransientFailure } from "@yogaos/api-client";
@@ -39,8 +40,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = async () => {
     let restoredJourney: Journey | null = null;
     try {
-      const storedToken = localStorage.getItem("yogaos_academy_token");
-      const storedTenant = localStorage.getItem("yogaos_academy_tenant_id");
+      const storedToken = signInStorage.getItem("yogaos_academy_token");
+      const storedTenant = signInStorage.getItem("yogaos_academy_tenant_id");
 
       if (!storedToken) {
         setIsLoading(false);
@@ -57,17 +58,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Drop the saved institute only when the server refused it, not when it was unreachable.
         if (!storedTenant || isTransientFailure(err)) throw err;
         client.setTenantId(undefined);
-        localStorage.removeItem("yogaos_academy_tenant_id");
+        signInStorage.removeItem("yogaos_academy_tenant_id");
         profile = await retryTransient(() => client.getMe());
       }
       if (profile.portal !== "ACADEMY") throw Object.assign(new Error("Wrong portal session"), { status: 401 });
       client.setTenantId(profile.activeTenantId || undefined);
       if (profile.activeTenantId)
-        localStorage.setItem(
+        signInStorage.setItem(
           "yogaos_academy_tenant_id",
           profile.activeTenantId,
         );
-      else localStorage.removeItem("yogaos_academy_tenant_id");
+      else signInStorage.removeItem("yogaos_academy_tenant_id");
       if (!profile.academyJourney) throw Object.assign(new Error("Account type missing"), { status: 401 });
       restoredJourney = profile.academyJourney;
       saveJourney(profile.academyJourney);
@@ -82,8 +83,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Only clear stored token on genuine 401 (expired/revoked).
       // Transient network/restart/5xx/403 failures must never clear a valid session.
       if (status === 401) {
-        localStorage.removeItem("yogaos_academy_token");
-        localStorage.removeItem("yogaos_academy_tenant_id");
+        signInStorage.removeItem("yogaos_academy_token");
+        signInStorage.removeItem("yogaos_academy_tenant_id");
         setUser(null);
         setToken(null);
         setMemberships([]);
@@ -93,11 +94,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         client.setAuthToken(undefined);
       }
     }  finally {
-  const st = localStorage.getItem('yogaos_student_token');
+  const st = signInStorage.getItem('yogaos_student_token');
 
   const clearStudentSession = () => {
-    localStorage.removeItem('yogaos_student_token');
-    localStorage.removeItem('yogaos_student_profile');
+    signInStorage.removeItem('yogaos_student_token');
+    signInStorage.removeItem('yogaos_student_profile');
 
     window.dispatchEvent(
       new Event('yogaos-student-auth-changed')
@@ -142,10 +143,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     if (res.user.academyJourney !== journey)
       throw new Error("Wrong account type");
-    const previousStudent = localStorage.getItem("yogaos_student_token");
+    const previousStudent = signInStorage.getItem("yogaos_student_token");
     if (previousStudent) await client.logoutStudentPortal(previousStudent).catch(() => {});
-    localStorage.removeItem("yogaos_student_token");
-    localStorage.removeItem("yogaos_student_profile");
+    signInStorage.removeItem("yogaos_student_token");
+    signInStorage.removeItem("yogaos_student_profile");
     window.dispatchEvent(new Event("yogaos-student-auth-changed"));
     saveJourney(journey);
     setUser(res.user);
@@ -160,14 +161,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
       resolvedRole = activeMem?.role || null;
       setActiveRole(resolvedRole);
-      localStorage.setItem("yogaos_academy_tenant_id", res.activeTenantId);
+      signInStorage.setItem("yogaos_academy_tenant_id", res.activeTenantId);
     } else {
       setActiveRole(null);
       client.setTenantId(undefined);
-      localStorage.removeItem("yogaos_academy_tenant_id");
+      signInStorage.removeItem("yogaos_academy_tenant_id");
     }
 
-    localStorage.setItem("yogaos_academy_token", res.token);
+    signInStorage.setItem("yogaos_academy_token", res.token);
     return {
       activeRole: resolvedRole,
       activeTenantId: res.activeTenantId || null,
@@ -178,10 +179,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const revokePromise = client.logout().catch((err) => {
       console.warn("Error during logout:", err);
     });
-    localStorage.removeItem("yogaos_academy_token");
-    localStorage.removeItem("yogaos_academy_tenant_id");
-    localStorage.removeItem("yogaos_student_token");
-    localStorage.removeItem("yogaos_student_profile");
+    signInStorage.removeItem("yogaos_academy_token");
+    signInStorage.removeItem("yogaos_academy_tenant_id");
+    signInStorage.removeItem("yogaos_student_token");
+    signInStorage.removeItem("yogaos_student_profile");
     window.dispatchEvent(new Event("yogaos-student-auth-changed"));
     setUser(null);
     setMemberships([]);
@@ -197,7 +198,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await client.switchTenant(tenantId);
     setActiveTenantId(res.activeTenantId);
     setActiveRole(res.role);
-    localStorage.setItem("yogaos_academy_tenant_id", res.activeTenantId);
+    signInStorage.setItem("yogaos_academy_tenant_id", res.activeTenantId);
     await refreshProfile();
   };
 

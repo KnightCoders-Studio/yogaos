@@ -188,6 +188,21 @@ export class StudentPortalService {
     return rawToken;
   }
 
+  /** The student's own dashboard for the studio owner, without the student's password. Read only (see OwnerViewGuard). */
+  async openOwnerView(tenantId: string, studentId: string, ownerSessionId: string) {
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, tenantId, deletedAt: null },
+      select: { id: true, homeBranchId: true, fullName: true, status: true, academyUser: { select: { academyJourney: true } } },
+    });
+    if (!student) throw new NotFoundException('Student not found in this organization');
+    if (['INACTIVE', 'SUSPENDED'].includes(student.status)) throw new BadRequestException('This student is not active, so their own dashboard is closed.');
+    const academyJourney = student.academyUser?.academyJourney !== 'student' && (await isYttcTrainee(prisma, tenantId, studentId)) ? 'training' : 'student';
+    const token = `st_${crypto.randomBytes(32).toString('hex')}`;
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    await prisma.studentPortalSession.create({ data: { studentId, tenantId, tokenHash: this.cryptoService.hashToken(token), expiresAt, academyJourney, viewerSessionId: ownerSessionId } });
+    return { homeBranchId: student.homeBranchId, view: { token, academyJourney, fullName: student.fullName, expiresAt: expiresAt.toISOString() } };
+  }
+
   async verifyOtp(input: StudentVerifyOtpInput) {
     if(!localAuthDebugEnabled())throw new UnauthorizedException('SMS verification is not configured');
     const matches = await this.findMatchingStudents(input.mobilePhone, input.studioSlug);
