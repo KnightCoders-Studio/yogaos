@@ -313,6 +313,7 @@ model Organization {
   cameraRuns        CameraRun[]
   staffFaces        StaffFace[]
   teacherAttendance TeacherAttendance[]
+  onlinePresence    OnlinePresence[]
   notifications     Notification[]
   pushDevices       PushDevice[]
 
@@ -1039,6 +1040,7 @@ model ClassSessionInstance {
   makeupSessions          ClassSessionInstance[] @relation("MakeupOriginalSession")
   bookings                Booking[]
   sessionAttendances      SessionAttendance[]
+  onlinePresence          OnlinePresence[]
   teacherAttendance       TeacherAttendance[]
   waitlistEntries         WaitlistEntry[]
   conductorSession        ConductorSession?
@@ -1229,6 +1231,25 @@ model BatchEnrollment {
   @@index([tenantId, branchId])
   @@index([pricingPackageId])
   @@index([legacySourceType, legacySourceId])
+}
+
+/// Time a person was connected to the video room of an online class, added up over every join.
+model OnlinePresence {
+  id                String   @id @default(uuid())
+  tenantId          String
+  sessionInstanceId String
+  /// Name in the video room: enrolled-student-<studentId> or staff-<userId>
+  identity          String
+  joinedAt          DateTime
+  lastSeenAt        DateTime
+  activeMs          Int      @default(0)
+  joins             Int      @default(1)
+
+  organization Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session      ClassSessionInstance @relation(fields: [sessionInstanceId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionInstanceId, identity])
+  @@index([lastSeenAt])
 }
 
 model SessionAttendance {

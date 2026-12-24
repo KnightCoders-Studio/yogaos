@@ -90,7 +90,7 @@ export class TeacherAttendanceService {
       return {
         teacherId: t.id, name: t.fullName, faceRegistered: faces.some((f) => f.userId === t.id), payModel: pay.payModel,
         present: pay.present, late: pay.late, absent: pay.absent, leave: pay.leave, unmarked: pay.unmarked, paidHours: pay.totalHours, attendanceCut: pay.attendanceCut, payAmount: pay.baseAmount,
-        classes: mine.filter((c) => c.ended || c.status).reverse().map((c) => ({ key: c.key, kind: c.kind, title: c.title, startsAt: c.startsAt.toISOString(), minutes: c.minutes, branchName: c.branchName, online: c.online, status: c.status, byCamera: c.byCamera, seenAt: c.seenAt?.toISOString() ?? null, paid: c.paid })),
+        classes: mine.filter((c) => c.ended || c.status).reverse().map((c) => ({ key: c.key, kind: c.kind, title: c.title, startsAt: c.startsAt.toISOString(), minutes: c.minutes, branchName: c.branchName, online: c.online, status: c.status, byCamera: c.byCamera, seenAt: c.seenAt?.toISOString() ?? null, paid: c.paid, onlineMinutes: c.onlineMinutes ?? null })),
       };
     }) };
   }

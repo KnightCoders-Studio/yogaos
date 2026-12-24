@@ -780,6 +780,8 @@ export const SessionAttendanceRecordSchema = z.object({
 
 export type SessionAttendanceRecordDetails = z.infer<typeof SessionAttendanceRecordSchema>;
 
+const OnlineClassTimeSchema = z.object({ joinedAt: z.string(), lastSeenAt: z.string(), seconds: z.number(), joins: z.number().int(), classSeconds: z.number() });
+
 export const SessionAttendanceRosterItemSchema = z.object({
   enrollmentId: z.string().uuid().nullable(),
   enrollmentStatus: BatchEnrollmentStatusEnum.nullable(),
@@ -789,6 +791,7 @@ export const SessionAttendanceRosterItemSchema = z.object({
   studentEmail: z.string().nullable(),
   hasHealthAlert: z.boolean(),
   attendance: SessionAttendanceRecordSchema.nullable(),
+  online: OnlineClassTimeSchema.nullable().optional(),
 });
 
 export type SessionAttendanceRosterItem = z.infer<typeof SessionAttendanceRosterItemSchema>;
@@ -804,6 +807,8 @@ export const SessionAttendanceRosterResponseSchema = z.object({
     excused: z.number().int(),
     unmarked: z.number().int(),
   }),
+  /** Teachers in the video room of an online class. */
+  staffOnline: z.array(OnlineClassTimeSchema.extend({ name: z.string() })).optional(),
 });
 
 export type SessionAttendanceRosterResponse = z.infer<typeof SessionAttendanceRosterResponseSchema>;

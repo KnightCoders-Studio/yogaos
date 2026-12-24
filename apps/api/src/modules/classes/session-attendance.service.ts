@@ -10,8 +10,9 @@ import {
   prisma,
 } from '@yogaos/database';
 import { effectiveStudentAccessConfig } from "@yogaos/contracts";
-import { ONLINE_CLASS_HELD, ONLINE_LATE_AFTER_MS, onlineClassIsOpen } from "../../common/security/class-pass-policy.js";
-import { localDay } from "./batch-fees.service.js";
+import { ONLINE_LATE_AFTER_MS, onlineClassIsOpen } from "../../common/security/class-pass-policy.js";
+import { studioLocalDate } from "@yogaos/contracts";
+import { classLengthMs, joinStatus, plannedMs, presenceView, STAFF_PREFIX, staffIdentity, studentIdentity, tooShort } from "./online-presence.js";
 import type {
   BatchAttendanceSummary,
   BulkMarkSessionAttendanceRequest,
@@ -46,6 +47,10 @@ const ATTENDANCE_INCLUDE = {
 function utcDateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
+
+/** Notes of the marks an online class sets by itself. Only these are changed later; a mark by a person or the camera stays. */
+const JOINED_NOTE = 'Verified online classroom join', NOT_JOINED_NOTE = 'Did not join the online class', LEFT_NOTE = 'In the online class for less than a quarter of it';
+const AUTOMATIC_NOTES = [JOINED_NOTE, NOT_JOINED_NOTE, LEFT_NOTE];
 
 @Injectable()
 export class SessionAttendanceService {
@@ -304,10 +309,17 @@ export class SessionAttendanceService {
       else if (item.attendance.status === 'EXCUSED') summary.excused++;
     }
 
+    if (sessionDetails.deliveryMode === 'OFFLINE') return { session: sessionDetails, eligibleStudents, summary };
+    const presence = await prisma.onlinePresence.findMany({ where: { sessionInstanceId: sessionId }, orderBy: { joinedAt: 'asc' } });
+    const times = { status: sessionDetails.status, startTimestamp: new Date(sessionDetails.startTimestamp), endTimestamp: new Date(sessionDetails.endTimestamp) };
+    const classMs = classLengthMs(times, presence), seen = new Map(presence.map((p) => [p.identity, p]));
+    const staff = presence.filter((p) => p.identity.startsWith(STAFF_PREFIX));
+    const names = new Map((await prisma.user.findMany({ where: { id: { in: staff.map((p) => p.identity.slice(STAFF_PREFIX.length)) } }, select: { id: true, fullName: true } })).map((x) => [staffIdentity(x.id), x.fullName]));
     return {
       session: sessionDetails,
-      eligibleStudents,
+      eligibleStudents: eligibleStudents.map((x) => ({ ...x, online: presenceView(seen.get(studentIdentity(x.studentId)), classMs) })),
       summary,
+      staffOnline: staff.map((p) => ({ name: names.get(p.identity) ?? 'Teacher', ...presenceView(p, plannedMs(times))! })),
     };
   }
 
@@ -336,7 +348,7 @@ export class SessionAttendanceService {
   async recordVerifiedJoin(tenantId: string, sessionId: string, studentId: string) {
     const result = await serializableTransaction(async tx => {
       const now = new Date();
-      const session = await tx.classSessionInstance.findFirst({ where: { id: sessionId, tenantId }, include: { organization: { select: { timezone: true } } } });
+      const session = await tx.classSessionInstance.findFirst({ where: { id: sessionId, tenantId } });
       if (!session?.batchId || session.deliveryMode === 'OFFLINE' ||
           !onlineClassIsOpen(session, now) ||
           !effectiveStudentAccessConfig(session.studentAccessConfig).classTimeAccess) {
@@ -347,16 +359,12 @@ export class SessionAttendanceService {
       });
       const enrollment = enrollments.find(e => this.enrollmentCoversDate(e, session.sessionDate));
       if (!enrollment) throw new BadRequestException('Active enrollment required');
-      // A teacher may open the room a day early to try it out; that is not attendance for the class.
-      const timezone = session.organization.timezone || 'Asia/Kolkata';
-      if (localDay(now, timezone) < localDay(session.startTimestamp, timezone)) {
-        return { recorded: false, branchId: session.branchId };
-      }
-      const status = now.getTime() - session.startTimestamp.getTime() > ONLINE_LATE_AFTER_MS ? 'LATE' as const : 'PRESENT' as const;
+      const presence = await tx.onlinePresence.findMany({ where: { sessionInstanceId: sessionId } });
+      const status = joinStatus(session, presence, presence.find((p) => p.identity === studentIdentity(studentId))?.joinedAt ?? now);
       const created = await tx.sessionAttendance.createMany({
         data: [{
           tenantId, sessionInstanceId: sessionId, studentId, batchEnrollmentId: enrollment.id,
-          status, notes: 'Verified online classroom join',
+          status, notes: JOINED_NOTE,
         }],
         skipDuplicates: true,
       });
@@ -448,40 +456,72 @@ export class SessionAttendanceService {
   }
 
   /**
-   * Online classes that ended in the last day: students nobody marked and who never joined become absent.
-   * A class no staff member connected to (cancelled on the phone, held elsewhere, video down) stays with the teacher.
+   * Attendance of online classes from the time people were connected, for classes someone was in during the last day.
+   * Joining marks students and the teacher present or late. After the class, less than a quarter of it is an absence,
+   * and so is not joining at all. When no staff member was in the room (held elsewhere, video down) nobody becomes
+   * absent for not joining. In a hybrid class only those who came online are touched: the others may be at the studio.
    */
-  async markNotJoined(now: Date) {
-    const ended = await prisma.classSessionInstance.findMany({
-      where: {
-        batchId: { not: null }, deliveryMode: 'ONLINE', status: { not: 'CANCELLED' }, organization: { deletedAt: null }, batch: { deletedAt: null },
-        endTimestamp: { lte: now, gt: new Date(now.getTime() - 86_400_000) },
-      },
-      include: { sessionAttendances: { select: { studentId: true } } },
+  async settleOnlineClasses(now: Date) {
+    const recent = await prisma.onlinePresence.findMany({ where: { lastSeenAt: { gte: new Date(now.getTime() - 86_400_000) } }, select: { sessionInstanceId: true }, distinct: ['sessionInstanceId'] });
+    let changed = 0;
+    for (const { sessionInstanceId } of recent) changed += await this.settleOnlineClass(sessionInstanceId, now);
+    return changed;
+  }
+
+  private async settleOnlineClass(sessionId: string, now: Date) {
+    const x = await prisma.classSessionInstance.findUnique({
+      where: { id: sessionId },
+      include: { onlinePresence: true, sessionAttendances: true, batch: { select: { name: true } }, organization: { select: { timezone: true, deletedAt: true } } },
     });
-    if (!ended.length) return 0;
-    const held = new Set((await prisma.auditLog.findMany({
-      where: { action: ONLINE_CLASS_HELD, resourceType: 'ClassSessionInstance', resourceId: { in: ended.map((x) => x.id) } }, select: { resourceId: true },
-    })).map((x) => x.resourceId));
-    let marked = 0;
-    for (const x of ended) {
-      if (!held.has(x.id) || !effectiveStudentAccessConfig(x.studentAccessConfig).classTimeAccess) continue;
-      const enrollments = await prisma.batchEnrollment.findMany({
-        where: {
-          tenantId: x.tenantId, batchId: x.batchId!, branchId: x.branchId, status: BatchEnrollmentStatus.ACTIVE, createdAt: { lte: x.startTimestamp },
-          studentId: { notIn: x.sessionAttendances.map((a) => a.studentId) },
-          student: { deletedAt: null, status: { notIn: ['INACTIVE', 'SUSPENDED', 'LEAD'] } },
-        },
-      });
-      const data = enrollments.filter((e) => this.enrollmentCoversDate(e, x.sessionDate)).map((e) => ({
-        tenantId: x.tenantId, sessionInstanceId: x.id, studentId: e.studentId, batchEnrollmentId: e.id, status: 'ABSENT' as const, recordedAt: now, notes: 'Did not join the online class',
-      }));
-      if (!data.length) continue;
-      const { count } = await prisma.sessionAttendance.createMany({ data, skipDuplicates: true });
-      marked += count;
-      if (count) await this.audit.log({ tenantId: x.tenantId, branchId: x.branchId, action: 'SESSION_ATTENDANCE_MARKED', resourceType: 'ClassSessionInstance', resourceId: x.id, details: { status: 'ABSENT', count, notJoined: true } });
+    if (!x || x.organization.deletedAt || x.status === 'CANCELLED' || x.deliveryMode === 'OFFLINE') return 0;
+    const presence = x.onlinePresence, over = x.status === 'COMPLETED' || x.endTimestamp <= now;
+    const held = presence.some((p) => p.identity.startsWith(STAFF_PREFIX)), classMs = classLengthMs(x, presence);
+    const seen = new Map(presence.map((p) => [p.identity, p])), marks = new Map(x.sessionAttendances.map((a) => [a.studentId, a]));
+    let changed = 0;
+    const note = async (action: string, resourceType: string, resourceId: string, details: Record<string, unknown>) => {
+      changed++;
+      await this.audit.log({ tenantId: x.tenantId, branchId: x.branchId, action, resourceType, resourceId, details: { ...details, online: true } });
+    };
+
+    const enrollments = x.batchId ? await prisma.batchEnrollment.findMany({
+      where: { tenantId: x.tenantId, batchId: x.batchId, branchId: x.branchId, status: BatchEnrollmentStatus.ACTIVE, student: { deletedAt: null, status: { notIn: ['INACTIVE', 'SUSPENDED', 'LEAD'] } } },
+    }) : [];
+    const canJoin = effectiveStudentAccessConfig(x.studentAccessConfig).classTimeAccess, done = new Set<string>();
+    for (const e of enrollments) {
+      if (done.has(e.studentId) || !this.enrollmentCoversDate(e, x.sessionDate)) continue;
+      done.add(e.studentId);
+      const was = seen.get(studentIdentity(e.studentId)), mark = marks.get(e.studentId);
+      if (mark && (mark.recordedByUserId || mark.source !== 'ROSTER' || !AUTOMATIC_NOTES.includes(mark.notes ?? ''))) continue;
+      const missed = !was && over && held && canJoin && x.deliveryMode === 'ONLINE' && e.createdAt <= x.startTimestamp;
+      if (!was && !missed) continue;
+      const status = !was || (over && held && tooShort(was, classMs)) ? 'ABSENT' as const : joinStatus(x, presence, was.joinedAt);
+      if (mark?.status === status) continue;
+      const data = { status, notes: !was ? NOT_JOINED_NOTE : status === 'ABSENT' ? LEFT_NOTE : JOINED_NOTE };
+      const { count } = mark
+        ? await prisma.sessionAttendance.updateMany({ where: { id: mark.id, status: mark.status, recordedByUserId: null }, data })
+        : await prisma.sessionAttendance.createMany({ data: [{ ...data, tenantId: x.tenantId, sessionInstanceId: x.id, studentId: e.studentId, batchEnrollmentId: e.id, recordedAt: was?.joinedAt ?? now }], skipDuplicates: true });
+      if (count) await note('SESSION_ATTENDANCE_MARKED', 'ClassSessionInstance', x.id, { studentId: e.studentId, status });
     }
-    return marked;
+
+    // The teacher of the class. When someone else of the studio hosted it, the owner decides.
+    const teacher = seen.get(staffIdentity(x.instructorId));
+    if (teacher || (over && !held && x.deliveryMode === 'ONLINE')) {
+      const status = !teacher || (over && tooShort(teacher, plannedMs(x))) ? 'ABSENT' : teacher.joinedAt.getTime() - x.startTimestamp.getTime() > ONLINE_LATE_AFTER_MS ? 'LATE' : 'PRESENT';
+      const where = { teacherId: x.instructorId, sessionInstanceId: x.id };
+      const mark = await prisma.teacherAttendance.findUnique({ where: { teacherId_sessionInstanceId: where } });
+      const details = { status, title: x.title || x.batch?.name || 'Class', startsAt: x.startTimestamp.toISOString() };
+      if (!mark) {
+        const { count } = await prisma.teacherAttendance.createMany({
+          data: [{ ...where, tenantId: x.tenantId, branchId: x.branchId, title: details.title, startsAt: x.startTimestamp, date: studioLocalDate(x.startTimestamp, x.organization.timezone), minutes: Math.round(plannedMs(x) / 60_000), status, seenAt: teacher?.joinedAt ?? null }],
+          skipDuplicates: true,
+        });
+        if (count) await note('TEACHER_ATTENDANCE_MARKED', 'User', x.instructorId, details);
+      } else if (!mark.recordedByUserId && !mark.byCamera && mark.status !== status) {
+        const { count } = await prisma.teacherAttendance.updateMany({ where: { id: mark.id, recordedByUserId: null, byCamera: false }, data: { status } });
+        if (count) await note('TEACHER_ATTENDANCE_MARKED', 'User', x.instructorId, details);
+      }
+    }
+    return changed;
   }
 
   async markAttendance(

@@ -1,8 +1,6 @@
 export const ATTENDANCE_GRACE_MS = 15 * 60 * 1000;
 /** Joining an online class more than this after its start counts as late. */
 export const ONLINE_LATE_AFTER_MS = 10 * 60 * 1000;
-/** Audit entry: staff were connected to the video room during the class, so the class really took place online. */
-export const ONLINE_CLASS_HELD = 'ONLINE_CLASS_HELD';
 
 /** The video room is open once the teacher starts the class, or at its scheduled time, until it ends. */
 export function onlineClassIsOpen(session: { status: string; startTimestamp: Date; endTimestamp: Date }, now: Date) {

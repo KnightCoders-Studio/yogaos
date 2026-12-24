@@ -7,7 +7,7 @@ import { useAuth } from '../../../context/auth-context';
 import { cardStyle, exportCsv, inputStyle, instituteRequest, secondaryStyle } from '../../../lib/institute-api';
 
 type Status = 'PRESENT' | 'LATE' | 'ABSENT' | 'LEAVE';
-type Row = { key: string; kind: 'SESSION' | 'YTTC'; title: string; startsAt: string; minutes: number; branchName: string; online: boolean; status: Status | null; byCamera: boolean; seenAt: string | null; paid: boolean };
+type Row = { key: string; kind: 'SESSION' | 'YTTC'; title: string; startsAt: string; minutes: number; branchName: string; online: boolean; status: Status | null; byCamera: boolean; seenAt: string | null; paid: boolean; onlineMinutes?: number | null };
 type Teacher = {
   teacherId: string; name: string; faceRegistered: boolean; payModel: 'PER_SESSION' | 'HOURLY' | 'FIXED_MONTHLY';
   present: number; late: number; absent: number; leave: number; unmarked: number; paidHours: number; attendanceCut: number; payAmount: number; classes: Row[];
@@ -25,6 +25,8 @@ function monthRange(month: string) {
   return { from: new Date(Date.UTC(y!, m! - 1, 1)).toISOString(), to: new Date(Date.UTC(y!, m!, 0, 23, 59, 59, 999)).toISOString() };
 }
 function source(c: Row) {
+  if (c.onlineMinutes != null) return `In the online class ${c.onlineMinutes} of ${c.minutes} min`;
+  if (c.online && c.status === 'ABSENT' && !c.byCamera) return 'Did not join, or marked by the studio';
   if (!c.status) return c.online ? 'Online class' : c.paid ? 'Not marked, paid until you mark it' : 'Not marked, not paid yet';
   if (!c.byCamera) return 'Marked by the studio';
   if (!c.seenAt) return 'Not seen by the camera';
@@ -73,7 +75,7 @@ export default function TeacherAttendancePage() {
       </div>
     </div>
     <label className="block max-w-[12rem] text-sm font-medium">Month<input type="month" value={month} max={thisMonth()} onChange={(e) => { if (e.target.value) setMonth(e.target.value); }} className={`${inputStyle} mt-1`} /></label>
-    <p className="rounded-xl bg-stone-100 p-3 text-sm text-stone-600 dark:bg-stone-800 dark:text-stone-300">Absent classes are not paid. Late and paid leave are paid in full. For a monthly salary, one absent day cuts one day of that month. A payslip that is already made does not change, so check this page first.</p>
+    <p className="rounded-xl bg-stone-100 p-3 text-sm text-stone-600 dark:bg-stone-800 dark:text-stone-300">An online class is marked by the time in the video room: less than a quarter of the class is absent. Absent classes are not paid. Late and paid leave are paid in full. For a monthly salary, one absent day cuts one day of that month. A payslip that is already made does not change, so check this page first.</p>
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     {!teachers && !error && <div className="h-40 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-800" />}
     {teachers?.length === 0 && <p className="text-sm text-stone-500">No teacher had a class in this month.</p>}

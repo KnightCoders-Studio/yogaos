@@ -58,6 +58,28 @@ export interface StudentV2SessionData {
   studentAccess: { classTimeAccess: boolean; viewSequence: boolean; livePresentation: boolean };
   /** The student's attendance once the class is over; null for future or cancelled classes. */
   attendanceStatus?: 'ATTENDED' | 'MISSED' | 'EXCUSED' | 'NOT_MARKED' | null;
+  /** The student's own time in the video room of an online class, added up over every join. */
+  onlineTime?: { joinedAt: string; lastSeenAt: string; seconds: number; joins: number; classSeconds: number } | null;
+}
+
+const timeText = (seconds: number) => {
+  if (seconds < 60) return `${Math.max(0, Math.round(seconds))} sec`;
+  const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
+  return hours ? `${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ''}` : `${minutes} min`;
+};
+
+/** "You were in class 42 min of 1 h", with how often the student came in and why a short stay is an absence. */
+function OnlineTimeNote({ session: s }: { session: StudentV2SessionData }) {
+  const t = s.onlineTime;
+  if (!t) return null;
+  const over = s.status === 'COMPLETED' || new Date(s.endTimestamp) <= new Date();
+  return (
+    <p className="font-semibold text-emerald-800 dark:text-emerald-300">
+      {over ? `You were in class ${timeText(t.seconds)} of ${timeText(t.classSeconds)}` : `Your time in class so far: ${timeText(t.seconds)}`}
+      {t.joins > 1 ? ` · joined ${t.joins} times` : ''}
+      {over && s.attendanceStatus === 'MISSED' && t.seconds < t.classSeconds / 4 ? ' · less than a quarter of the class counts as absent' : ''}
+    </p>
+  );
 }
 
 export interface StudentV2AttendanceItemData {
@@ -542,6 +564,7 @@ export function StudentV2DashboardView({
                               </>
                             )
   );
+  const lastOnline = dashboard?.pastSessions?.find((s) => s.onlineTime);
   const attendanceBadge = (s: StudentV2SessionData, big = false) => {
     if (!s.attendanceStatus) return null;
     const look = {
@@ -582,6 +605,7 @@ export function StudentV2DashboardView({
                               {s.instructorName} · {s.branchName}
                               {s.sequenceTitle ? ` · ${s.sequenceTitle}` : ''}
                             </p>
+                            <OnlineTimeNote session={s} />
                             {s.status === 'CANCELLED' && s.cancellationReason && (
                               <p className="text-rose-600 dark:text-rose-400">
                                 Cancelled: {s.cancellationReason}
@@ -759,6 +783,18 @@ export function StudentV2DashboardView({
           </div>
 
           {/* Next Class Spotlight */}
+          {lastOnline && (
+            <Card>
+              <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-xs text-stone-500 dark:text-stone-400">Your last online class · {formatDate(lastOnline.startTimestamp, tz)}</p>
+                  <p className="font-semibold text-stone-900 dark:text-stone-100">{lastOnline.title}</p>
+                  <OnlineTimeNote session={lastOnline} />
+                </div>
+                {attendanceBadge(lastOnline, true)}
+              </CardContent>
+            </Card>
+          )}
           {dashboard.nextClass ? (
             <Card variant="sage" className="shadow-sm">
               <CardHeader className="pb-2">
@@ -789,6 +825,7 @@ export function StudentV2DashboardView({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 pt-0">
+                <OnlineTimeNote session={dashboard.nextClass} />
                 {dashboard.nextClass.description && (
                   <p className="text-xs text-stone-600 dark:text-stone-300">
                     {dashboard.nextClass.description}

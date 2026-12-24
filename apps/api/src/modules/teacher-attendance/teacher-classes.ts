@@ -1,5 +1,6 @@
 import { prisma, InstructorPayModel, type Prisma } from '@yogaos/database';
 import { studioInstant, studioLocalDate } from '@yogaos/contracts';
+import { STAFF_PREFIX, staffIdentity } from '../classes/online-presence.js';
 
 export type TeacherStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'LEAVE';
 /** One class a teacher was due to take. YTTC lessons have no fixed dates and appear once they were held or marked. */
@@ -7,6 +8,8 @@ export type TeacherClass = {
   /** `session:<id>` or `lesson:<id>:<date>` */
   key: string; teacherId: string; kind: 'SESSION' | 'YTTC'; title: string; startsAt: Date; minutes: number; ended: boolean;
   branchId: string; branchName: string; online: boolean; status: TeacherStatus | null; byCamera: boolean; seenAt: Date | null; paid: boolean;
+  /** Minutes the teacher was connected to the video room; null when they never were. */
+  onlineMinutes?: number | null;
 };
 
 export const studioTimezone = async (tenantId: string) => (await prisma.organization.findUniqueOrThrow({ where: { id: tenantId }, select: { timezone: true } })).timezone;
@@ -34,13 +37,16 @@ export async function loadTeacherClasses(tenantId: string, start: Date, end: Dat
     where: { tenantId, ...(teacherId ? { teacherId } : {}), OR: [{ sessionInstanceId: { in: sessions.map((s) => s.id) } }, { lessonId: { not: null }, startsAt: { gte: start, lte: end }, ...branch }] },
     include: { branch: { select: { name: true } } },
   });
+  const online = new Map((await prisma.onlinePresence.findMany({
+    where: { sessionInstanceId: { in: sessions.filter((s) => s.deliveryMode !== 'OFFLINE').map((s) => s.id) }, identity: { startsWith: STAFF_PREFIX } }, select: { sessionInstanceId: true, identity: true, activeMs: true },
+  })).map((p) => [`${p.identity}/${p.sessionInstanceId}`, Math.round(p.activeMs / 60_000)]));
   const ofSession = new Map(records.flatMap((r) => (r.sessionInstanceId ? [[`${r.teacherId}/${r.sessionInstanceId}`, r] as const] : [])));
   const classes: TeacherClass[] = sessions.map((s) => {
     const r = ofSession.get(`${s.instructorId}/${s.id}`), status = (r?.status ?? null) as TeacherStatus | null;
     return {
       key: `session:${s.id}`, teacherId: s.instructorId, kind: 'SESSION', title: s.title || s.batch?.name || 'Class', startsAt: s.startTimestamp,
       minutes: Math.max(0, (s.endTimestamp.getTime() - s.startTimestamp.getTime()) / 60_000), ended: s.status === 'COMPLETED' || s.endTimestamp <= now,
-      branchId: s.branchId, branchName: s.branch.name, online: s.deliveryMode === 'ONLINE', status, byCamera: !!r?.byCamera, seenAt: r?.seenAt ?? null, paid: status !== 'ABSENT',
+      branchId: s.branchId, branchName: s.branch.name, online: s.deliveryMode === 'ONLINE', status, byCamera: !!r?.byCamera, seenAt: r?.seenAt ?? null, paid: status !== 'ABSENT', onlineMinutes: online.get(`${staffIdentity(s.instructorId)}/${s.id}`) ?? null,
     };
   });
   const lessons = new Map<string, TeacherClass>();

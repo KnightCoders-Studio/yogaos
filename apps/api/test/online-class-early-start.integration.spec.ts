@@ -26,6 +26,7 @@ describe('Online class started early', () => {
   };
   const start = (id: string) => prisma.classSessionInstance.update({ where: { id }, data: { status: 'IN_PROGRESS' } });
   const markOf = async (id: string) => (await prisma.sessionAttendance.findFirst({ where: { sessionInstanceId: id, studentId } }))?.status;
+  const teacherMark = async (id: string) => (await prisma.teacherAttendance.findFirst({ where: { sessionInstanceId: id } }))?.status;
   const canJoin = async (id: string) => (await portal.getV2Dashboard(token)).upcomingSessions.find((s) => s.id === id)?.canJoinLive;
 
   beforeAll(async () => {
@@ -40,7 +41,7 @@ describe('Online class started early', () => {
   });
 
   afterAll(async () => {
-    for (const model of ['auditLog', 'sessionAttendance', 'classSessionInstance', 'batchEnrollment', 'classBatch', 'studentPortalSession', 'student', 'branch'] as const) await (prisma[model] as any).deleteMany({ where: { tenantId } });
+    for (const model of ['auditLog', 'sessionAttendance', 'teacherAttendance', 'classSessionInstance', 'batchEnrollment', 'classBatch', 'studentPortalSession', 'student', 'branch'] as const) await (prisma[model] as any).deleteMany({ where: { tenantId } });
     await prisma.organization.deleteMany({ where: { id: tenantId } });
     await prisma.user.deleteMany({ where: { id: teacherId } });
   });
@@ -54,45 +55,69 @@ describe('Online class started early', () => {
     const other = await addClass(3 * day);
     const deleteRoom = vi.fn().mockResolvedValue(undefined);
     const classroom = new OnlineClassroomService(crypto);
-    (classroom as any).rooms = { listRooms: async () => [cls.id, other.id].map((id) => ({ name: `yogaos-class-${id}` })), deleteRoom };
+    (classroom as any).rooms = { listRooms: async () => [cls.id, other.id].map((id) => ({ name: `yogaos-class-${id}` })), listParticipants: async () => [], deleteRoom };
     await classroom.closeEndedRooms();
     expect(deleteRoom.mock.calls).toEqual([[`yogaos-class-${other.id}`]]);
   });
 
-  it('trying the room out on an earlier day is not attendance; joining on the day is', async () => {
+  it('marks who joins present, and late after 10 minutes, also when the class is started on an earlier day', async () => {
     const later = await addClass(2 * day);
     await expect(attendance.recordVerifiedJoin(tenantId, later.id, studentId)).rejects.toThrow(/unavailable/i);
     await start(later.id);
-    expect(await attendance.recordVerifiedJoin(tenantId, later.id, studentId)).toEqual({ recorded: false });
-    const now = await addClass(-60_000);
-    expect(await attendance.recordVerifiedJoin(tenantId, now.id, studentId)).toEqual({ recorded: true });
-    expect(await markOf(now.id)).toBe('PRESENT');
-  });
-
-  it('marks who joins after 10 minutes late', async () => {
     const inTime = await addClass(-9 * 60_000), late = await addClass(-11 * 60_000);
-    for (const c of [inTime, late]) await attendance.recordVerifiedJoin(tenantId, c.id, studentId);
-    expect([await markOf(inTime.id), await markOf(late.id)]).toEqual(['PRESENT', 'LATE']);
+    for (const c of [later, inTime, late]) expect(await attendance.recordVerifiedJoin(tenantId, c.id, studentId)).toEqual({ recorded: true });
+    expect([await markOf(later.id), await markOf(inTime.id), await markOf(late.id)]).toEqual(['PRESENT', 'PRESENT', 'LATE']);
   });
 
-  it('marks who never joined absent after the class, only when the teacher was in the room', async () => {
-    const [held, empty, corrected] = [await addClass(-50 * 60_000), await addClass(-50 * 60_000), await addClass(-50 * 60_000)];
+  /** Runs the video server's list of connected people through the service, minute by minute. */
+  const run = async (id: string, startAt: number, minutes: number, inRoom: Record<string, [number, number][]>) => {
     const classroom = new OnlineClassroomService(crypto);
-    const room = (id: string) => `yogaos-class-${id}`;
+    let minute = 0;
     (classroom as any).rooms = {
-      listRooms: async () => [held, empty, corrected].map((c) => ({ name: room(c.id) })), deleteRoom: vi.fn(),
-      // Someone still connecting (video blocked) does not count as a teacher in the room.
-      listParticipants: async (name: string) => [{ identity: 'staff-1', state: name === room(empty.id) ? ParticipantInfo_State.JOINING : ParticipantInfo_State.ACTIVE }],
+      listRooms: async () => [{ name: `yogaos-class-${id}` }], deleteRoom: vi.fn(),
+      listParticipants: async () => Object.entries(inRoom).flatMap(([identity, stays]) => stays.filter(([from, to]) => from <= minute && minute < to)
+        .map(([from]) => ({ identity, state: ParticipantInfo_State.ACTIVE, joinedAt: 0n, joinedAtMs: BigInt(startAt + from * 60_000) }))),
     };
-    await classroom.closeEndedRooms();
-    await classroom.closeEndedRooms();
-    expect(await prisma.auditLog.count({ where: { tenantId, action: 'ONLINE_CLASS_HELD' } })).toBe(2);
-    await prisma.sessionAttendance.create({ data: { tenantId, sessionInstanceId: corrected.id, studentId, status: 'EXCUSED' } });
+    for (; minute <= minutes; minute++) await classroom.closeEndedRooms(new Date(startAt + minute * 60_000));
+  };
 
-    await attendance.markNotJoined(new Date());
-    expect(await markOf(held.id)).toBeUndefined(); // still running
-    const after = new Date(Date.now() + 15 * 60_000);
-    await attendance.markNotJoined(after);
-    expect([await markOf(held.id), await markOf(empty.id), await markOf(corrected.id)]).toEqual(['ABSENT', undefined, 'EXCUSED']);
+  it('adds up every stay: under a quarter of the class is absent, for students and the teacher', async () => {
+    const hour = await addClass(-60 * 60_000), at = hour.startTimestamp.getTime(), after = new Date(hour.endTimestamp.getTime() + 1000);
+    await start(hour.id);
+    const me = `enrolled-student-${studentId}`, teacher = `staff-${teacherId}`;
+    // 5 + 4 minutes over two joins are not enough for a class of 60.
+    await run(hour.id, at, 40, { [teacher]: [[0, 60]], [me]: [[1, 7], [20, 25]] });
+    const row = await prisma.onlinePresence.findFirstOrThrow({ where: { sessionInstanceId: hour.id, identity: me } });
+    expect([row.joins, Math.round(row.activeMs / 60_000)]).toEqual([2, 9]);
+    await attendance.settleOnlineClasses(new Date(at + 40 * 60_000));
+    expect(await markOf(hour.id)).toBe('PRESENT'); // while the class runs
+    await run(hour.id, at + 41 * 60_000, 18, { [teacher]: [[-41, 60]] });
+    await attendance.settleOnlineClasses(after);
+    expect(await markOf(hour.id)).toBe('ABSENT');
+    const mine = (await portal.getV2Dashboard(token)).pastSessions?.find((x) => x.id === hour.id);
+    expect(mine).toMatchObject({ attendanceStatus: 'MISSED', onlineTime: { seconds: 540, joins: 2, classSeconds: 3600 } });
+    expect(await teacherMark(hour.id)).toBe('PRESENT');
+    // A person's own correction stays.
+    await prisma.sessionAttendance.updateMany({ where: { sessionInstanceId: hour.id, studentId }, data: { status: 'PRESENT', recordedByUserId: teacherId } });
+    await attendance.settleOnlineClasses(after);
+    expect(await markOf(hour.id)).toBe('PRESENT');
+  });
+
+  it('measures a class the teacher ends early by how long it ran, and the teacher by the planned time', async () => {
+    const short = await addClass(-30 * 60_000), at = short.startTimestamp.getTime();
+    await run(short.id, at, 10, { [`staff-${teacherId}`]: [[0, 60]], [`enrolled-student-${studentId}`]: [[2, 60]] });
+    await prisma.classSessionInstance.update({ where: { id: short.id }, data: { status: 'COMPLETED' } });
+    await attendance.settleOnlineClasses(new Date());
+    expect([await markOf(short.id), await teacherMark(short.id)]).toEqual(['PRESENT', 'ABSENT']);
+  });
+
+  it('marks who never joined absent only when the class was held, and leaves hybrid classes to the studio', async () => {
+    const [held, empty, hybrid] = [await addClass(-60 * 60_000), await addClass(-60 * 60_000), await addClass(-60 * 60_000)];
+    await prisma.classSessionInstance.update({ where: { id: hybrid.id }, data: { deliveryMode: 'HYBRID' } });
+    for (const c of [held, hybrid]) await run(c.id, c.startTimestamp.getTime(), 59, { [`staff-${teacherId}`]: [[0, 60]] });
+    await run(empty.id, empty.startTimestamp.getTime(), 59, { 'enrolled-student-someone': [[0, 60]] });
+    await attendance.settleOnlineClasses(new Date(held.endTimestamp.getTime() + 1000));
+    expect([await markOf(held.id), await markOf(empty.id), await markOf(hybrid.id)]).toEqual(['ABSENT', undefined, undefined]);
+    expect([await teacherMark(held.id), await teacherMark(empty.id)]).toEqual(['PRESENT', 'ABSENT']);
   });
 });

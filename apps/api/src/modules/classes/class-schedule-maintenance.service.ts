@@ -16,7 +16,7 @@ export class ClassScheduleMaintenance implements OnApplicationBootstrap, OnAppli
     if (process.env.NODE_ENV === 'test') return;
     this.schedule(() => this.publishUpcomingSessions(), 60 * 60 * 1000);
     this.schedule(() => this.finalizeNoShows(), 5 * 60 * 1000);
-    this.schedule(async () => this.attendance?.markNotJoined(new Date()), 60 * 1000);
+    this.schedule(async () => this.attendance?.settleOnlineClasses(new Date()), 15 * 1000);
   }
 
   onApplicationShutdown() {

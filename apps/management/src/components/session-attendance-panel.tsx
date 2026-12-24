@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
+import { classTimeText } from '@yogaos/contracts';
 import { Button, Badge } from '@yogaos/ui';
 import {
   AlertCircle,
@@ -74,7 +75,7 @@ export function SessionAttendancePanel({
   useLeoRefresh(() => loadRoster());
 
   // Online students are marked as they join, so the list keeps itself up to date during the class.
-  const endsAt = roster?.session.deliveryMode === 'ONLINE' ? Date.parse(roster.session.endTimestamp) : 0;
+  const endsAt = roster && roster.session.deliveryMode !== 'OFFLINE' ? Date.parse(roster.session.endTimestamp) : 0;
   useEffect(() => {
     if (!endsAt) return;
     const timer = setInterval(() => {
@@ -175,6 +176,7 @@ export function SessionAttendancePanel({
   const isOnline = session.deliveryMode === 'ONLINE';
   const isOver = Date.now() >= Date.parse(session.endTimestamp);
 
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { timeZone: timezone, hour: '2-digit', minute: '2-digit' });
   const startStr = new Date(session.startTimestamp).toLocaleTimeString([], {
     timeZone: timezone,
     hour: '2-digit',
@@ -262,8 +264,18 @@ export function SessionAttendancePanel({
 
       {isOnline && !isCancelled && (
         <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
-          <strong>Attendance is automatic for this online class.</strong> Joining marks a student Present, or Late when more than 10 minutes after the start. Whoever has not joined by the end is marked Absent, if the teacher was in the video room. You can still correct a mark.
+          <strong>Attendance is automatic for this online class.</strong> Joining marks a student Present, or Late when more than 10 minutes after the start. After the class, whoever did not join, or was in for less than a quarter of it, is marked Absent. Leaving and joining again is added up. You can still correct a mark.
         </p>
+      )}
+
+      {Boolean(roster.staffOnline?.length) && (
+        <ul className="space-y-1 rounded-lg border border-stone-200 p-3 text-xs dark:border-stone-800">
+          {roster.staffOnline!.map((t) => (
+            <li key={t.name + t.joinedAt}>
+              <strong>Teacher {t.name}</strong>: in the class {classTimeText(t.seconds)} of {classTimeText(t.classSeconds)}, from {clock(t.joinedAt)}{t.joins > 1 ? `, joined ${t.joins} times` : ''}
+            </li>
+          ))}
+        </ul>
       )}
 
       {isCancelled && (
@@ -353,16 +365,14 @@ export function SessionAttendancePanel({
                     {item.attendance?.recordedByName && (
                       <span> · Marked by {item.attendance.recordedByName}</span>
                     )}
-                    {isOnline && item.attendance && !item.attendance.recordedByUserId && (
-                      <span>
-                        {' · '}
-                        {currentStatus === 'ABSENT'
-                          ? 'Did not join'
-                          : `Joined ${new Date(item.attendance.recordedAt).toLocaleTimeString([], { timeZone: timezone, hour: '2-digit', minute: '2-digit' })}`}
-                        {' (automatic)'}
-                      </span>
-                    )}
                   </div>
+                  {item.online ? (
+                    <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                      In the class {classTimeText(item.online.seconds)}{isOver || isCompleted ? ` of ${classTimeText(item.online.classSeconds)}` : ' so far'} · from {clock(item.online.joinedAt)}{item.online.joins > 1 ? ` · joined ${item.online.joins} times` : ''}
+                    </p>
+                  ) : isOnline && currentStatus === 'ABSENT' ? (
+                    <p className="text-xs text-stone-500 dark:text-stone-400">Did not join</p>
+                  ) : null}
                 </div>
 
                 <div className="flex max-w-full flex-wrap items-center gap-1.5">

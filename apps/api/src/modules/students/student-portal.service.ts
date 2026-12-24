@@ -30,6 +30,7 @@ import { ConductorV2Service } from "../conductor/conductor-v2.service.js";
 import { OnlineClassroomService } from '../bookings/online-classroom.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
 import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
+import { classLengthMs, presenceView, STAFF_PREFIX, studentIdentity, type Presence } from '../classes/online-presence.js';
 import { computeStudentTracking } from './student-tracking.util.js';
 import type {
   StudentLoginAccessSummary,
@@ -725,6 +726,16 @@ export class StudentPortalService {
       return s.deliveryMode === 'OFFLINE' ? ('NOT_MARKED' as const) : ('MISSED' as const);
     };
 
+    // Time in the video room: the student's own, and staff only to know how long the class ran.
+    const me = studentIdentity(studentId), presenceBySession = new Map<string, Presence[]>();
+    for (const p of await prisma.onlinePresence.findMany({
+      where: { sessionInstanceId: { in: candidateSessions.filter((s) => s.deliveryMode !== 'OFFLINE').map((s) => s.id) }, OR: [{ identity: me }, { identity: { startsWith: STAFF_PREFIX } }] },
+    })) presenceBySession.set(p.sessionInstanceId, [...(presenceBySession.get(p.sessionInstanceId) ?? []), p]);
+    const onlineTime = (s: (typeof candidateSessions)[number]) => {
+      const rows = presenceBySession.get(s.id) ?? [];
+      return presenceView(rows.find((p) => p.identity === me), classLengthMs(s, rows));
+    };
+
     const allSessions = candidateSessions
       .filter((s) => {
         if (!s.batchId) return false;
@@ -769,6 +780,7 @@ export class StudentPortalService {
           joinWindowState,
           studentAccess: this.studentAccess(s),
           attendanceStatus: attendanceFor(s),
+          onlineTime: onlineTime(s),
         };
       });
     const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
