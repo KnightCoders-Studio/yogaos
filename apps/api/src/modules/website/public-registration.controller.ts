@@ -13,16 +13,21 @@ import {
 } from '@nestjs/common';
 import {
   CreatePublicRegistrationSchema,
+  CreateStudentRegistrationSchema,
   SandboxPaymentActionSchema,
 } from '@yogaos/contracts';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
+import { StudentPortalService } from '../students/student-portal.service.js';
 import { PublicRegistrationService } from './public-registration.service.js';
 
 @Controller('public/website/:slug')
 @UseGuards(RateLimitGuard)
 @RateLimit(40, 60)
 export class PublicRegistrationController {
-  constructor(private readonly registrationService: PublicRegistrationService) {}
+  constructor(
+    private readonly registrationService: PublicRegistrationService,
+    private readonly studentPortal: StudentPortalService
+  ) {}
 
   @Post('batches/:batchId/register')
   @HttpCode(HttpStatus.CREATED)
@@ -30,10 +35,19 @@ export class PublicRegistrationController {
   async register(
     @Param('slug') slug: string,
     @Param('batchId') batchId: string,
-    @Body() body: unknown
+    @Body() body: unknown,
+    @Headers('authorization') authorization?: string
   ) {
-    const dto = CreatePublicRegistrationSchema.parse(body);
-    const data = await this.registrationService.createRegistration(slug, batchId, dto);
+    // A signed-in student: the class and its payment go to that account, whatever phone number they would type.
+    const studentToken = authorization?.match(/^Bearer\s+(st_\S+)\s*$/i)?.[1];
+    const data = studentToken
+      ? await this.registrationService.createRegistration(
+          slug,
+          batchId,
+          CreateStudentRegistrationSchema.parse(body),
+          await this.studentPortal.resolvePortalSession(studentToken)
+        )
+      : await this.registrationService.createRegistration(slug, batchId, CreatePublicRegistrationSchema.parse(body));
     return {
       success: true,
       data,

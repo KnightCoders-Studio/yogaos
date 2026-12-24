@@ -22,6 +22,10 @@ export const CreatePublicRegistrationSchema = z.object({
 });
 export type CreatePublicRegistrationRequest = z.infer<typeof CreatePublicRegistrationSchema>;
 
+/** A signed-in student joins as themself: who they are comes from their login, never from the form. */
+export const CreateStudentRegistrationSchema = CreatePublicRegistrationSchema.omit({ fullName: true, mobilePhone: true, email: true });
+export type CreateStudentRegistrationRequest = z.infer<typeof CreateStudentRegistrationSchema>;
+
 export const SandboxPaymentActionSchema = z.object({
   outcome: z.enum(['SUCCEEDED', 'FAILED', 'CANCELLED']),
   providerPaymentId: z.string().trim().min(1).max(120).optional(),

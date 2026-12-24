@@ -20,6 +20,7 @@ import {
 } from '@yogaos/database';
 import type {
   CreatePublicRegistrationRequest,
+  CreateStudentRegistrationRequest,
   OwnerRegistrationSummary,
   PublicReceiptResponse,
   PublicRegistrationResponse,
@@ -154,9 +155,13 @@ export class PublicRegistrationService {
   async createRegistration(
     slug: string,
     batchId: string,
-    dto: CreatePublicRegistrationRequest
+    dto: CreatePublicRegistrationRequest | CreateStudentRegistrationRequest,
+    signedIn?: { tenantId: string; studentId: string }
   ): Promise<PublicRegistrationResponse> {
     const org = await this.getActiveOrgBySlug(slug);
+    if (signedIn && signedIn.tenantId !== org.id) {
+      throw new BadRequestException('You are signed in at another studio. Sign out to join a class here.');
+    }
 
     // Idempotency guard for duplicate checkout attempts
     const existingByKey = await prisma.publicBatchRegistration.findUnique({
@@ -216,8 +221,13 @@ export class PublicRegistrationService {
       );
     }
 
-    const normalizedPhone = dto.mobilePhone.trim();
-    const normalizedEmail = dto.email ? dto.email.trim().toLowerCase() : null;
+    const visitor = 'mobilePhone' in dto ? dto : null;
+    if (!signedIn && !visitor) throw new BadRequestException('Please enter your name and mobile number.');
+    const normalizedPhone = visitor?.mobilePhone.trim() ?? '';
+    const normalizedEmail = visitor?.email ? visitor.email.trim().toLowerCase() : null;
+    // The same number is stored with or without +91, so the last ten digits decide.
+    const phoneDigits = normalizedPhone.replace(/\D/g, '');
+    const phoneMatch = phoneDigits.length >= 10 ? { mobilePhone: { endsWith: phoneDigits.slice(-10) } } : { mobilePhone: normalizedPhone };
 
     const result = await prisma.$transaction(async (tx) => {
       // Capacity check
@@ -235,17 +245,11 @@ export class PublicRegistrationService {
       }
 
       // Privacy-safe existing student reuse (never reveal match status to caller)
-      const matchedStudent = await tx.student.findFirst({
-        where: {
-          tenantId: org.id,
-          deletedAt: null,
-          OR: [
-            { mobilePhone: normalizedPhone },
-            ...(normalizedEmail ? [{ email: normalizedEmail }] : []),
-          ],
-        },
-        select: { id: true },
-      });
+      const findStudent = (who: { mobilePhone: string | { endsWith: string } } | { email: string }) =>
+        tx.student.findFirst({ where: { tenantId: org.id, deletedAt: null, ...who }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+      const matchedStudent = signedIn
+        ? { id: signedIn.studentId }
+        : ((await findStudent(phoneMatch)) ?? (normalizedEmail ? await findStudent({ email: normalizedEmail }) : null));
 
       const studentId = matchedStudent
         ? matchedStudent.id
@@ -254,7 +258,7 @@ export class PublicRegistrationService {
               data: {
                 tenantId: org.id,
                 homeBranchId: batch.branchId,
-                fullName: dto.fullName.trim(),
+                fullName: visitor!.fullName.trim(),
                 mobilePhone: normalizedPhone,
                 email: normalizedEmail,
                 status: StudentStatus.ACTIVE,

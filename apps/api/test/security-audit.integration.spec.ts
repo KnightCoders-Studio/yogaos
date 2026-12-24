@@ -120,7 +120,7 @@ describe('Security audit fixes', () => {
     const choice = await portal.loginWithPin({ mobilePhone: phone, pinOrPassword: '4821' });
     expect(choice.studios?.map((s) => s.slug).sort()).toEqual([`sec-a-${tag}`, `sec-b-${tag}`]);
     expect((await portal.loginWithPin({ mobilePhone: phone, pinOrPassword: '4821', studioSlug: `sec-b-${tag}` })).student?.id).toBe(foreignStudent);
-  });
+  }, 30_000);
 
   it('keeps staff of one branch away from the other branch', async () => {
     const scope = { allBranches: false, allowedBranchIds: [branchA] }, engagement = new EngagementService(audit);

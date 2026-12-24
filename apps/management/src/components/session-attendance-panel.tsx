@@ -73,6 +73,16 @@ export function SessionAttendancePanel({
   // Reload when Leo changes data (a confirmed card), so this screen shows it.
   useLeoRefresh(() => loadRoster());
 
+  // Online students are marked as they join, so the list keeps itself up to date during the class.
+  const endsAt = roster?.session.deliveryMode === 'ONLINE' ? Date.parse(roster.session.endTimestamp) : 0;
+  useEffect(() => {
+    if (!endsAt) return;
+    const timer = setInterval(() => {
+      if (Date.now() < endsAt + 5 * 60_000) client.getSessionAttendanceRoster(sessionId).then(setRoster, () => undefined);
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, [sessionId, endsAt]);
+
   const loadRoster = async () => {
     try {
       setLoading(true);
@@ -162,6 +172,8 @@ export function SessionAttendancePanel({
   const isCancelled = session.status === 'CANCELLED';
   const isCompleted = session.status === 'COMPLETED';
   const markingAllowed = canMark && !isCancelled;
+  const isOnline = session.deliveryMode === 'ONLINE';
+  const isOver = Date.now() >= Date.parse(session.endTimestamp);
 
   const startStr = new Date(session.startTimestamp).toLocaleTimeString([], {
     timeZone: timezone,
@@ -212,7 +224,7 @@ export function SessionAttendancePanel({
             </div>
           </div>
 
-          {markingAllowed && summary.unmarked > 0 && (
+          {markingAllowed && summary.unmarked > 0 && (!isOnline || isOver) && (
             <Button
               size="sm"
               variant="outline"
@@ -247,6 +259,12 @@ export function SessionAttendancePanel({
           </span>
         </div>
       </div>
+
+      {isOnline && !isCancelled && (
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <strong>Attendance is automatic for this online class.</strong> Joining marks a student Present, or Late when more than 10 minutes after the start. Whoever has not joined by the end is marked Absent, if the teacher was in the video room. You can still correct a mark.
+        </p>
+      )}
 
       {isCancelled && (
         <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200">
@@ -334,6 +352,15 @@ export function SessionAttendancePanel({
                     {item.studentEmail ? ` · ${item.studentEmail}` : ''}
                     {item.attendance?.recordedByName && (
                       <span> · Marked by {item.attendance.recordedByName}</span>
+                    )}
+                    {isOnline && item.attendance && !item.attendance.recordedByUserId && (
+                      <span>
+                        {' · '}
+                        {currentStatus === 'ABSENT'
+                          ? 'Did not join'
+                          : `Joined ${new Date(item.attendance.recordedAt).toLocaleTimeString([], { timeZone: timezone, hour: '2-digit', minute: '2-digit' })}`}
+                        {' (automatic)'}
+                      </span>
                     )}
                   </div>
                 </div>

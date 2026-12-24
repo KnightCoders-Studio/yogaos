@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
 import { prisma } from '@yogaos/database';
 import { ONLINE_CLASS_ACCESS, effectiveStudentAccessConfig, type OnlineClassAccess } from '@yogaos/contracts';
-import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
+import { ONLINE_CLASS_HELD, onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { assertSessionAccess, type BranchScopeContext } from '../../common/utils/branch-scope.util.js';
@@ -29,6 +29,7 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
   private timer?: NodeJS.Timeout;
   private reconciling = false;
   private lastErrorAt = 0;
+  private readonly held = new Set<string>();
 
   constructor(private readonly crypto: CryptoService) {}
 
@@ -66,19 +67,31 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
       where: {
         id: { in: openRooms.map(room => room.name.slice(ROOM_PREFIX.length)) },
         deliveryMode: { in: ['ONLINE', 'HYBRID'] },
-        status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
-        startTimestamp: { lte: now },
+        // The same rule as onlineClassIsOpen.
+        OR: [{ status: 'IN_PROGRESS' }, { status: 'SCHEDULED', startTimestamp: { lte: now } }],
         endTimestamp: { gt: now },
         organization: { deletedAt: null },
       },
-      select: { id: true },
+      select: { id: true, tenantId: true, branchId: true, startTimestamp: true },
     });
+    await Promise.all(sessions.filter(s => s.startTimestamp <= now && !this.held.has(s.id)).map(s => this.noteHeld(s)));
     const allowed = new Set(sessions.map(session => ROOM_PREFIX + session.id));
     const ended = openRooms.filter(room => !allowed.has(room.name));
     const rooms = this.rooms;
     const results = await Promise.allSettled(ended.map(room => rooms.deleteRoom(room.name)));
     if (results.some(result => result.status === 'rejected')) throw new Error('Could not close all ended rooms');
     return ended.length;
+  }
+
+  /** Students who never joined are marked absent only when staff really were in the room during the class. */
+  private async noteHeld(session: { id: string; tenantId: string; branchId: string }) {
+    const people = await this.rooms!.listParticipants(ROOM_PREFIX + session.id).catch(() => []);
+    if (!people.some(p => p.identity.startsWith('staff-') && p.state === ParticipantInfo_State.ACTIVE)) return;
+    const entry = { tenantId: session.tenantId, action: ONLINE_CLASS_HELD, resourceType: 'ClassSessionInstance', resourceId: session.id };
+    if (!(await prisma.auditLog.findFirst({ where: entry, select: { id: true } }))) {
+      await prisma.auditLog.create({ data: { ...entry, branchId: session.branchId } });
+    }
+    this.held.add(session.id);
   }
 
   async finalizeOnlineAttendance(now = new Date()) {
@@ -133,7 +146,7 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
       throw new ForbiddenException('Studio bookings use front-desk check-in and check-out');
     }
     if (booking.session.status === 'CANCELLED' || (!checkout && !onlineClassIsOpen(booking.session, now))) {
-      throw new BadRequestException('Online class access is available during the scheduled class only');
+      throw new BadRequestException('The online class opens when the teacher starts it, or at its scheduled time');
     }
     return booking;
   }
@@ -240,7 +253,7 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
     const now = new Date();
     const remaining = Math.floor((session.endTimestamp.getTime() - now.getTime()) / 1000);
     if (!onlineClassIsOpen(session, now) || remaining < 1) {
-      throw new BadRequestException('Online class access is available during the scheduled class only');
+      throw new BadRequestException('The online class opens when the teacher starts it, or at its scheduled time');
     }
     if (!this.config) throw new ServiceUnavailableException('Online classroom service is unavailable');
     const access = new AccessToken(this.config.key, this.config.secret, {

@@ -102,7 +102,9 @@ export default function TeacherLiveClassroomPage() {
       setSession(updated);
       setMessage(
         nextStatus === 'IN_PROGRESS'
-          ? 'Class started and marked In Progress.'
+          ? session.deliveryMode === 'OFFLINE'
+            ? 'Class started and marked In Progress.'
+            : 'Class started. Press Enter Classroom; your students now see Join Class on their dashboard.'
           : 'Class marked Completed.'
       );
     } catch (err: any) {
@@ -212,7 +214,7 @@ export default function TeacherLiveClassroomPage() {
   const end = Date.parse(session.endTimestamp);
   const isOnlineOrHybrid = session.deliveryMode === 'ONLINE' || session.deliveryMode === 'HYBRID';
   const scheduled = ['SCHEDULED', 'IN_PROGRESS'].includes(session.status);
-  const videoOpen = scheduled && isOnlineOrHybrid && now >= start && now < end;
+  const videoOpen = scheduled && isOnlineOrHybrid && now < end && (session.status === 'IN_PROGRESS' || now >= start);
   const flags = getTeacherSessionActionFlags(session, canManage);
   const effectiveTitle = session.title || session.classTypeName;
 
@@ -370,7 +372,7 @@ export default function TeacherLiveClassroomPage() {
                           session.startTimestamp,
                           session.endTimestamp,
                           timezone
-                        ).split(' – ')[0]} (${timezone}) on the scheduled day.`
+                        ).split(' – ')[0]} (${timezone}) on the scheduled day. To open it now, press Start Class: your students then get the Join Class button.`
                       : 'The video room window is currently closed.'}
                   </p>
                 )}

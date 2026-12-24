@@ -26,6 +26,7 @@ import {
   PublicWebsiteInquiryRequest,
   StudioWebsiteConfig,
   CreatePublicRegistrationRequest,
+  CreateStudentRegistrationRequest,
   PublicRegistrationResponse,
   PublicReceiptResponse,
   SandboxPaymentActionRequest,
@@ -1841,12 +1842,15 @@ export class ApiClient {
   async registerForPublicBatch(
     slug: string,
     batchId: string,
-    payload: CreatePublicRegistrationRequest
+    payload: CreatePublicRegistrationRequest | CreateStudentRegistrationRequest,
+    /** Set when a student is signed in, so the class goes to their own account. */
+    studentToken?: string
   ): Promise<PublicRegistrationResponse> {
     return this.request<PublicRegistrationResponse>(
       `/public/website/${encodeURIComponent(slug)}/batches/${encodeURIComponent(batchId)}/register`,
       {
         method: 'POST',
+        ...(studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : {}),
         body: JSON.stringify(payload),
       }
     );

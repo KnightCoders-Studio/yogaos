@@ -174,7 +174,7 @@ export function LiveClassroom({ access, title = 'Online class', host = false, pl
           : reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.CLIENT_INITIATED ? undefined
             : 'The connection to the class was lost. Join again.'));
 
-    const timer = window.setTimeout(() => close(), Math.max(0, Date.parse(access.endsAt) - Date.parse(access.serverTime)));
+    const timer = window.setTimeout(() => close(), Math.min(2 ** 31 - 1, Math.max(0, Date.parse(access.endsAt) - Date.parse(access.serverTime))));
     void connection.connect(access.serverUrl, access.token, { autoSubscribe: true })
       .then(async () => {
         if (!current) return;

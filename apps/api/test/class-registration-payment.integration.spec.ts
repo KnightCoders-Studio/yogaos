@@ -89,6 +89,24 @@ describe('Class registration: online or pay-at-studio, owner confirms', () => {
     expect(row.feeStatus).toBe('PAID');
   });
 
+  it('a signed-in student joins as themself, and a visitor is matched with or without +91', async () => {
+    const branchId = (await prisma.branch.findFirstOrThrow({ where: { tenantId } })).id;
+    const make = (n: number) => prisma.student.create({ data: { tenantId, homeBranchId: branchId, fullName: `Member ${n}`, mobilePhone: `${phone(n)}0`, status: 'ACTIVE', emergencyContactName: '', emergencyContactPhone: '', emergencyContactRelation: '' } });
+    const [me, other] = [await make(7), await make(8)];
+    const before = await prisma.student.count({ where: { tenantId } });
+    const join = { pricingPackageId: pkgId, paymentChoice: 'OFFLINE' as const };
+    const studentOf = async (registrationId: string) => (await prisma.publicBatchRegistration.findUniqueOrThrow({ where: { id: registrationId } })).studentId;
+
+    const mine = await regs.createRegistration(slug, batchId, { ...join, idempotencyKey: `self-${stamp}` }, { tenantId, studentId: me.id });
+    expect(await studentOf(mine.registrationId)).toBe(me.id);
+    const visitor = await regs.createRegistration(slug, batchId, { ...join, fullName: 'Member 8', mobilePhone: `${phone(8)}0`.slice(3), idempotencyKey: `visit-${stamp}` });
+    expect(await studentOf(visitor.registrationId)).toBe(other.id);
+    expect(await prisma.student.count({ where: { tenantId } })).toBe(before);
+
+    await expect(regs.createRegistration(slug, batchId, { ...join, idempotencyKey: `else-${stamp}` }, { tenantId: 'another-studio', studentId: me.id })).rejects.toThrow(/another studio/i);
+    await expect(regs.createRegistration(slug, batchId, { ...join, idempotencyKey: `none-${stamp}` })).rejects.toThrow(/name and mobile/i);
+  });
+
   it('rejecting a pay-at-studio request closes its pending payment', async () => {
     const res = await regs.createRegistration(slug, batchId, { fullName: 'Neha Shah', mobilePhone: phone(3), pricingPackageId: pkgId, paymentChoice: 'OFFLINE', idempotencyKey: `rej-${stamp}` });
     await regs.reviewOwnerRegistration(tenantId, res.registrationId, ownerId, 'REJECT', 'Batch full');

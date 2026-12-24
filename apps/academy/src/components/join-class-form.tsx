@@ -35,11 +35,14 @@ export function JoinClassForm({ slug, batch, selectedPkgId, onSelectPkg }: {
   const [error, setError] = useState('');
   const [reg, setReg] = useState<PublicRegistrationResponse | null>(null);
 
-  // A signed-in student's name is filled in for them.
+  /** Set when a student is signed in: the class then goes to their own account. */
+  const [studentToken, setStudentToken] = useState('');
+
   useEffect(() => {
     try {
       const profile = JSON.parse(signInStorage.getItem('yogaos_student_profile') || 'null') as { fullName?: string } | null;
       if (profile?.fullName) setFullName((v) => v || profile.fullName!);
+      setStudentToken(signInStorage.getItem('yogaos_student_token') ?? '');
     } catch { /* ignore */ }
   }, []);
 
@@ -50,19 +53,17 @@ export function JoinClassForm({ slug, batch, selectedPkgId, onSelectPkg }: {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (fullName.trim().length < 2) { setError('Please enter your full name.'); return; }
-    if (mobilePhone.replace(/\D/g, '').length < 10) { setError('Please enter a valid mobile number.'); return; }
+    if (!studentToken && fullName.trim().length < 2) { setError('Please enter your full name.'); return; }
+    if (!studentToken && mobilePhone.replace(/\D/g, '').length < 10) { setError('Please enter a valid mobile number.'); return; }
     setBusy(true); setError('');
     try {
       const res = await getApiClient().registerForPublicBatch(slug, batch.id, {
-        fullName: fullName.trim(),
-        mobilePhone: mobilePhone.trim(),
-        email: email.trim() || undefined,
+        ...(studentToken ? {} : { fullName: fullName.trim(), mobilePhone: mobilePhone.trim(), email: email.trim() || undefined }),
         pricingPackageId: selectedPkgId || undefined,
         notes: notes.trim() || undefined,
         paymentChoice: free ? undefined : choice,
         idempotencyKey: key,
-      });
+      }, studentToken || undefined);
       setReg(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send your request. Please try again.');
@@ -131,10 +132,15 @@ export function JoinClassForm({ slug, batch, selectedPkgId, onSelectPkg }: {
       </div>
     </fieldset>}
 
+    {studentToken && <p className="flex items-start gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+      <CheckCircle2 size={18} className="mt-0.5 shrink-0" /><span>Joining as <strong>{fullName || 'your student account'}</strong>. The class will show in this account&apos;s dashboard once the studio confirms.</span>
+    </p>}
     <div className="grid gap-3 sm:grid-cols-2">
+      {!studentToken && <>
       <label className="text-sm">Full name *<input className={`${field} mt-1`} value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" /></label>
       <label className="text-sm">Mobile number *<input className={`${field} mt-1`} value={mobilePhone} onChange={(e) => setMobilePhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="Same number the studio has for you" /></label>
       <label className="text-sm">Email <span className="text-stone-400">(optional)</span><input type="email" className={`${field} mt-1`} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
+      </>}
       <label className="text-sm">Note <span className="text-stone-400">(optional)</span><input className={`${field} mt-1`} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Health notes or questions" /></label>
     </div>
 
