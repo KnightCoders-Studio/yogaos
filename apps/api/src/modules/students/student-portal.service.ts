@@ -21,6 +21,8 @@ import type {
   StudentPortalDashboard,
   StudentV2Dashboard,
 } from '@yogaos/contracts';
+import type { StudentSelfProfile } from '@yogaos/contracts';
+import { IMAGE_MIME, parseImageData } from '../../common/utils/image-data.js';
 import * as crypto from 'crypto';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { AuditService } from '../../common/services/audit.service.js';
@@ -1106,6 +1108,29 @@ export class StudentPortalService {
         : null,
       updatedAt: conductor.updatedAt.toISOString(),
     };
+  }
+
+  async getSelfProfile(rawToken?: string): Promise<StudentSelfProfile> {
+    const { student, organization } = await this.authenticatePortalToken(rawToken);
+    const photo = await prisma.studentPhoto.findUnique({ where: { studentId: student.id }, select: { mimeType: true, data: true } });
+    return {
+      fullName: student.fullName, email: student.email, mobilePhone: student.mobilePhone, joinedAt: student.createdAt.toISOString(),
+      studioName: organization.name, branchName: student.homeBranch.name, timezone: organization.timezone,
+      photo: photo ? `data:${photo.mimeType};base64,${Buffer.from(photo.data).toString('base64')}` : null,
+    };
+  }
+
+  /** Saves the photo the student chose, or removes it when `photo` is null. */
+  async setProfilePhoto(rawToken: string | undefined, photo: unknown) {
+    const portal = await this.authenticatePortalToken(rawToken);
+    if (photo === null) await prisma.studentPhoto.deleteMany({ where: { studentId: portal.studentId } });
+    else {
+      const { type, data } = parseImageData(photo, 1);
+      const saved = { tenantId: portal.tenantId, mimeType: IMAGE_MIME[type], data: new Uint8Array(data) };
+      await prisma.studentPhoto.upsert({ where: { studentId: portal.studentId }, create: { studentId: portal.studentId, ...saved }, update: saved });
+    }
+    await this.audit.log({ tenantId: portal.tenantId, branchId: portal.student.homeBranchId, action: 'STUDENT_SELF_PROFILE_UPDATED', resourceType: 'Student', resourceId: portal.studentId, details: { updatedFields: ['photo'], result: 'SUCCESS' } });
+    return { saved: true };
   }
 
   async updateSelfProfile(

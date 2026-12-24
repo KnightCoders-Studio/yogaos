@@ -248,7 +248,7 @@ export function ShopPanel({ token }: { token: string }) {
         </div>
       </section>)}
 
-    {units > 0 && !cartOpen && createPortal(<div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center p-3"><button type="button" onClick={() => setCartOpen(true)} className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-4 rounded-2xl bg-emerald-700 px-5 py-3.5 text-sm font-semibold text-white shadow-xl hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"><span>{units} {units === 1 ? 'item' : 'items'} · {inr(total)}</span><span className="flex items-center gap-2"><ShoppingCart size={16} aria-hidden /> View cart</span></button></div>, document.body)}
+    {units > 0 && !cartOpen && createPortal(<div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center p-3 max-lg:bottom-16"><button type="button" onClick={() => setCartOpen(true)} className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-4 rounded-2xl bg-emerald-700 px-5 py-3.5 text-sm font-semibold text-white shadow-xl hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"><span>{units} {units === 1 ? 'item' : 'items'} · {inr(total)}</span><span className="flex items-center gap-2"><ShoppingCart size={16} aria-hidden /> View cart</span></button></div>, document.body)}
 
     {cartOpen && createPortal(<div className="fixed inset-0 z-[70] flex justify-end text-stone-900 dark:text-stone-100">
       <div className="absolute inset-0 bg-stone-950/60" onClick={() => setCartOpen(false)} aria-hidden />

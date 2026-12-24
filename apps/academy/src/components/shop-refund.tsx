@@ -1,4 +1,5 @@
 'use client';
+import { smallCopy } from '../lib/small-photo';
 import { Toast } from '@yogaos/ui';
 
 import { useEffect, useState, type FormEvent } from 'react';
@@ -15,17 +16,6 @@ const MAX_PHOTOS = 3;
 const MODES: Record<string, string> = { CASH: 'cash', UPI: 'UPI', CARD: 'card', BANK_TRANSFER: 'bank transfer' };
 const inr = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: minor % 100 ? 2 : 0 }).format(minor / 100);
 const day = (v: string) => new Date(v).toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
-
-/** Phone photos are large and can hold the place they were taken: a smaller copy without that data is sent. */
-async function smallCopy(file: File): Promise<string> {
-  const image = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(image.width, image.height)), canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
-  const context = canvas.getContext('2d')!;
-  context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image, 0, 0, canvas.width, canvas.height); image.close();
-  return canvas.toDataURL('image/jpeg', 0.85);
-}
 
 /** What happened to a refund request, in words the student can act on. */
 export function refundText(r: Refund): { title: string; detail: string; style: string } {
@@ -57,7 +47,7 @@ export function RefundForm({ number, lines, received, busy, error, onSend, onClo
   const add = async (files: File[]) => {
     setPhotoError('');
     try {
-      const copies = await Promise.all(files.slice(0, MAX_PHOTOS - photos.length).map(smallCopy));
+      const copies = await Promise.all(files.slice(0, MAX_PHOTOS - photos.length).map((f) => smallCopy(f)));
       setPhotos((now) => [...now, ...copies].slice(0, MAX_PHOTOS));
     } catch { setPhotoError('This photo could not be opened. Try a JPG or PNG photo.'); }
   };

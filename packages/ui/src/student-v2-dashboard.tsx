@@ -171,6 +171,8 @@ export interface StudentV2DashboardViewProps {
   /** Optional SELF-mode lazy-mounted tab slots */
   practiceSlot?: React.ReactNode;
   paymentsSlot?: React.ReactNode;
+  /** Phones: shown on the overview instead of the row of tabs, for apps that have their own bottom bar. */
+  phoneMenuSlot?: React.ReactNode;
   admissionsSlot?: React.ReactNode;
   /** Studio classes (regular & fixed-duration) with fee plans and the student's own fees. */
   classesSlot?: React.ReactNode;
@@ -269,6 +271,7 @@ export function StudentV2DashboardView({
   onOpenLivePresentation,
   practiceSlot,
   paymentsSlot,
+  phoneMenuSlot,
   admissionsSlot,
   classesSlot,
   shopSlot,
@@ -643,8 +646,18 @@ export function StudentV2DashboardView({
         </div>
       )}
 
+      {phoneMenuSlot !== undefined && activeSection !== 'v2-dashboard' && (
+        <button
+          type="button"
+          onClick={() => { selectSection('v2-dashboard'); window.scrollTo({ top: 0 }); }}
+          className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl pr-3 text-sm font-semibold text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:text-emerald-300 lg:hidden"
+        >
+          <span aria-hidden="true">←</span> Dashboard
+        </button>
+      )}
+
       {/* Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 pb-4 dark:border-stone-800">
+      <div className={`${phoneMenuSlot !== undefined && activeSection !== 'v2-dashboard' ? 'hidden lg:flex' : 'flex'} flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-stone-200 pb-4 dark:border-stone-800`}>
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
             {mode === 'SELF'
@@ -674,10 +687,12 @@ export function StudentV2DashboardView({
         </div>
       </div>
 
+      {phoneMenuSlot !== undefined && activeSection === 'v2-dashboard' && <div className="lg:hidden">{phoneMenuSlot}</div>}
+
       {/* Student Module Bar */}
       <nav
         aria-label="Student dashboard sections"
-        className={`${mode === 'SELF' ? 'sticky top-[57px]' : 'sticky top-2'} z-20 flex gap-1.5 overflow-x-auto rounded-2xl border border-stone-200/90 bg-white/90 p-1.5 text-xs font-medium shadow-xs backdrop-blur-md dark:border-stone-800 dark:bg-stone-950/90 md:gap-2 md:px-2 md:text-sm`}
+        className={`${mode === 'SELF' ? 'sticky top-[57px]' : 'sticky top-2'} ${phoneMenuSlot !== undefined ? 'hidden lg:flex' : 'flex'} z-20 gap-1.5 overflow-x-auto rounded-2xl border border-stone-200/90 bg-white/90 p-1.5 text-xs font-medium shadow-xs backdrop-blur-md dark:border-stone-800 dark:bg-stone-950/90 md:gap-2 md:px-2 md:text-sm`}
       >
         {navItems.map((item) => {
           const isActive = activeSection === item.id;
@@ -1616,9 +1631,6 @@ export function StudentV2DashboardView({
                       <span>
                         <strong>{dashboard.enrollments.length}</strong> total enrollment
                         {dashboard.enrollments.length === 1 ? '' : 's'}
-                      </span>
-                      <span>
-                        Profile photo: <em>Not supported yet (showing initials)</em>
                       </span>
                     </div>
                   </div>

@@ -498,6 +498,18 @@ export const UpdateStudentSelfProfileSchema = z
   })
   .strict();
 
+/** Name, photo (data URL) and studio of the signed-in student. */
+export interface StudentSelfProfile {
+  fullName: string;
+  email: string | null;
+  mobilePhone: string;
+  joinedAt: string;
+  studioName: string;
+  branchName: string;
+  timezone: string;
+  photo: string | null;
+}
+
 export type UpdateStudentSelfProfileInput = z.infer<typeof UpdateStudentSelfProfileSchema>;
 
 export const StudentV2DashboardSchema = z.object({

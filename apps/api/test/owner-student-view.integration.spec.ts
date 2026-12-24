@@ -54,7 +54,7 @@ describe('Owner view of a student dashboard', () => {
 
   it('refuses every change, but not reading or leaving', async () => {
     const { view } = await portal.openOwnerView(tenantId, studentId, sessionId);
-    for (const [method, url] of [['POST', '/v1/institute/shop/student/orders'], ['PATCH', '/v1/public/student-portal/profile'], ['POST', '/v1/public/student-portal/set-pin'], ['POST', '/v1/chats/rooms/x/messages'], ['DELETE', '/v1/chats/rooms/x/messages/y'], ['POST', '/v1/chats/rooms/x/messages?x=/chats/ticket']] as const)
+    for (const [method, url] of [['POST', '/v1/institute/shop/student/orders'], ['PATCH', '/v1/public/student-portal/profile'], ['PUT', '/v1/public/student-portal/profile/photo'], ['POST', '/v1/public/student-portal/set-pin'], ['POST', '/v1/chats/rooms/x/messages'], ['DELETE', '/v1/chats/rooms/x/messages/y'], ['POST', '/v1/chats/rooms/x/messages?x=/chats/ticket']] as const)
       await expect(call(method, url, view.token), url).rejects.toThrow(/viewing this dashboard as the studio owner/);
     await expect(call('POST', '/v1/public/student-portal/book', view.token, 'bearer')).rejects.toThrow(/studio owner/);
     expect(await call('GET', '/v1/public/student-portal/dashboard', view.token)).toBe(true);
@@ -66,6 +66,23 @@ describe('Owner view of a student dashboard', () => {
     await prisma.studentPortalSession.create({ data: { studentId, tenantId, tokenHash: crypto.hashToken(token), expiresAt: new Date(Date.now() + 3600_000) } });
     expect(await call('POST', '/v1/public/student-portal/book', token)).toBe(true);
     expect(await call('POST', '/v1/students', 'staff-token')).toBe(true);
+  });
+
+  it('keeps the photo a student adds for that student only, and refuses files that are not photos', async () => {
+    const mine = new StudentPortalService(crypto, null as any, { log: async () => {} } as any, null as any) as any;
+    mine.audit = { log: async () => {} };
+    const token = `st_photo_${stamp}`, other = `st_photo_other_${stamp}`;
+    for (const [id, raw] of [[studentId, token], [traineeId, other]] as const) await prisma.studentPortalSession.create({ data: { studentId: id, tenantId, tokenHash: crypto.hashToken(raw), expiresAt: new Date(Date.now() + 3600_000) } });
+    const jpg = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64')}`;
+    expect((await mine.getSelfProfile(token)).photo).toBeNull();
+    await mine.setProfilePhoto(token, jpg);
+    expect(await mine.getSelfProfile(token)).toMatchObject({ fullName: 'Riya View', photo: jpg });
+    expect((await mine.getSelfProfile(other)).photo).toBeNull();
+    await expect(mine.setProfilePhoto(token, `data:image/png;base64,${Buffer.from('<svg onload=alert(1)>').toString('base64')}`)).rejects.toThrow(/JPG, PNG or WebP/);
+    await expect(mine.setProfilePhoto(token, `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1024 * 1024)]).toString('base64')}`)).rejects.toThrow(/larger than 1 MB/);
+    await expect(mine.setProfilePhoto(undefined, jpg)).rejects.toThrow(/token is required/);
+    await mine.setProfilePhoto(token, null);
+    expect((await mine.getSelfProfile(token)).photo).toBeNull();
   });
 
   it('does not show the student as online in chats', async () => {

@@ -11,6 +11,7 @@ import {StudentClassesPanel} from './student-classes-panel';
 import {instituteRequest,cardStyle,buttonStyle,secondaryStyle,inputStyle} from '../lib/institute-api';
 import {getApiClient} from '@yogaos/api-client';
 import {type Journey} from '../lib/journey';
+import {workspaceNavigation} from '../lib/workspace-policy';
 import {CourseCheckout,type AdmissionInvoice} from './course-checkout';
 import {AcademyPaymentHistory} from './academy-payment-history';
 import {PortalPaymentHistory} from './portal-payment-history';
@@ -21,6 +22,8 @@ import {TraineePlan} from './trainee-plan';
 import {JourneyNextStep} from './journey-next-step';
 import {YttcCoursesPanel} from './yttc-courses-panel';
 import {StudentEngagementPanel} from './student-engagement-panel';
+import {profileChanged} from '../lib/student-profile';
+import {PhoneShortcuts} from './phone-shortcuts';
 import {useClassPlayer} from './class-player';
 import {SharedConductorDisplay,LiveClassroom,StudentV2DashboardView,type StudentV2DashboardData,type StudentModuleBarId} from '@yogaos/ui';
 import type {OnlineClassAccess,StudentPortalDashboard} from '@yogaos/contracts';
@@ -29,6 +32,7 @@ type Catalog={name:string;slug:string;currency:string;courses:Offer[]};
 type CourseApp={id:string;status:string;checkoutInvoice?:AdmissionInvoice|null;reviewNote?:string|null;feeMinor:number;offering:{id:string;course:{name:string;kind:string;hours:number};batch:{name:string};organization:{name:string;currency:string}}};
 type Applications={courses:CourseApp[]};
 const copy={student:{eyebrow:'STUDENT SPACE',title:'Your daily yoga practice',subtitle:'Book your classes, follow your schedule, track attendance and manage your learning.'},training:{eyebrow:'YOGA TEACHER TRAINING',title:'Your journey to becoming a yoga teacher',subtitle:'Explore published YTTC batches, track admission and access your training, assignments and certificates.'}};
+const STUDENT_SECTIONS=[['My batches','#v2-batches'],['Classes & fees','#v2-classes'],['Calendar','#v2-calendar'],['Attendance','#v2-attendance'],['Practice','#v2-resources'],['Admissions','#v2-admissions']];
 const money=(n:number,currency='INR')=>new Intl.NumberFormat('en-IN',{style:'currency',currency}).format(n/100);
 const stateLabel=(s:string)=>s.toLowerCase().replaceAll('_',' ').replace(/^./,x=>x.toUpperCase());
 function StudentDialog({children,onClose}:{children:React.ReactNode;onClose:()=>void}) {
@@ -126,6 +130,7 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
  </>);
  return <div className="w-full space-y-8 pb-12">
  {!hasV2StudentView && <section className={`relative overflow-hidden rounded-[2rem] bg-emerald-950 px-6 text-white sm:px-10 ${who?'py-6 sm:py-8':'py-9 sm:py-14'}`}><div className="absolute -right-16 -top-20 h-72 w-72 rounded-full border border-emerald-600/30"/><div className="relative"><p className="text-xs font-semibold tracking-[.25em] text-emerald-200">{copy[mode].eyebrow}</p><p className="mt-4 text-sm text-emerald-200">{who?`Welcome, ${who}`:'Explore your options'}</p><h1 className={`mt-2 max-w-3xl font-serif ${who?'text-3xl sm:text-4xl':'text-3xl sm:text-5xl'}`}>{who?(mode==='student'?'Student dashboard':'Training dashboard'):copy[mode].title}</h1><p className="mt-4 max-w-2xl text-sm leading-relaxed text-emerald-100 sm:text-base">{copy[mode].subtitle}</p><div className="mt-6 flex flex-wrap gap-3">{!isLoading&&!user&&!student?<><Link className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-emerald-950" href="/login">Sign in</Link><Link className="rounded-xl border border-emerald-400 px-5 py-3 text-sm" href="/#enquire">Send an enquiry</Link></>:null}{mode==='student'&&!student&&!user&&<Link href="/login" className="rounded-xl border border-emerald-400 px-5 py-3 text-sm">Existing studio student? Sign in</Link>}</div></div></section>}
+ {!hasV2StudentView&&(user||studentToken)&&<PhoneShortcuts links={workspaceNavigation(mode,!!user,!!studentToken).map(([label,href])=>[label,href.replace(`/${mode}#`,'#')]).filter(([,href])=>![`/${mode}`,'/chats','/shop','#v2-shop','#payment-history'].includes(href))}/>}
  {!hasV2StudentView && !studioTrainee && <JourneyNextStep mode={mode} signedIn={!!user||!!student} hasLearning={!!student} applications={apps?.courses.filter(a=>mode==='student'?a.offering.course.kind==='GENERAL':a.offering.course.kind==='YTTC')??null} loading={!!user&&!apps&&!applicationError} busy={!!busy} onOpen={id=>void openEnrollment(id,`/${mode}`)}/>}
  {studioTrainee&&studentToken&&<TraineePlan key={`plan-${studentToken}`} token={studentToken}/>}
  {studioTrainee&&studentToken&&<YttcCoursesPanel token={studentToken} onEnrolled={()=>window.dispatchEvent(new Event('focus'))}/>}
@@ -142,10 +147,11 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
    onJoinLiveClass={id=>void handleJoinV2Class(id)}
    joiningSessionId={joiningSessionId}
    joinError={joinError}
-   onUpdateProfile={async(payload)=>{await getApiClient().updateStudentSelfProfile(payload,studentToken);await loadV2Dashboard(studentToken);}}
+   onUpdateProfile={async(payload)=>{await getApiClient().updateStudentSelfProfile(payload,studentToken);profileChanged();await loadV2Dashboard(studentToken);}}
    onOpenSequence={id=>void openSequenceViewer(id)}
    onOpenLivePresentation={id=>{setLivePresSessionId(id);}}
    onTabChange={setActiveV2Tab}
+   phoneMenuSlot={<PhoneShortcuts links={STUDENT_SECTIONS}/>}
    practiceSlot={<StudentEngagementPanel studentToken={studentToken}/>}
    paymentsSlot={user&&token?<AcademyPaymentHistory key={`payments-${token}`} token={token}/>:<PortalPaymentHistory key={`payments-${studentToken}`} token={studentToken}/>}
    admissionsSlot={admissionsContent}

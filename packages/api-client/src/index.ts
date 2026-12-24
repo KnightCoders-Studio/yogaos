@@ -1554,6 +1554,13 @@ export class ApiClient {
   async getStudentV2Dashboard(studentToken?: string): Promise<any> {
     return this.request<any>('/public/student-portal/v2-dashboard', studentToken ? { headers: { Authorization: `Bearer ${studentToken}` } } : undefined);
   }
+  async getStudentSelfProfile(studentToken: string): Promise<import('@yogaos/contracts').StudentSelfProfile> {
+    return this.request('/public/student-portal/profile', { headers: { Authorization: `Bearer ${studentToken}` } });
+  }
+  /** `photo` is a data URL; null removes the photo. */
+  async setStudentPhoto(studentToken: string, photo: string | null): Promise<void> {
+    await this.request('/public/student-portal/profile/photo', { method: 'PUT', body: JSON.stringify({ photo }), headers: { Authorization: `Bearer ${studentToken}` } });
+  }
   async updateStudentSelfProfile(payload: Record<string, any>, studentToken?: string): Promise<any> {
     return this.request<any>(
       '/public/student-portal/profile',

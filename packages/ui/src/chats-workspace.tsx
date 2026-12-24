@@ -861,7 +861,7 @@ export function ChatsWorkspace({
   ];
 
   return (
-    <div className="flex h-[calc(100dvh-140px)] min-h-[560px] w-full overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-950">
+    <div className="flex h-[var(--chat-height,calc(100dvh-140px))] min-h-[var(--chat-min-height,560px)] w-full overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-950">
       {/* Left Sidebar: Rooms List */}
       <aside
         className={`flex w-full flex-col border-r border-stone-200/80 bg-white dark:border-stone-800 dark:bg-stone-950 md:w-[330px] lg:w-[360px] md:shrink-0 ${

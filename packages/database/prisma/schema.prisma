@@ -310,6 +310,7 @@ model Organization {
   courseLessonProgress        CourseLessonProgress[]
 
   studentFaces      StudentFace[]
+  studentPhotos     StudentPhoto[]
   cameraRuns        CameraRun[]
   staffFaces        StaffFace[]
   teacherAttendance TeacherAttendance[]
@@ -528,6 +529,7 @@ model Student {
   healthDisclaimer    StudentHealthDisclaimer?
   consents            StudentConsent[]
   face                StudentFace?
+  photo               StudentPhoto?
   activities          StudentActivity[]
   convertedFromLead   Lead?                    @relation("ConvertedLeadStudent")
   bookings            Booking[]
@@ -640,6 +642,20 @@ model StudentHealthDisclaimer {
 }
 
 /// Face of a student for camera attendance. Only numbers calculated from the face are kept, encrypted; no photo.
+/// Profile photo a student adds to their own profile (a small copy).
+model StudentPhoto {
+  studentId String   @id
+  tenantId  String
+  mimeType  String
+  data      Bytes
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
 model StudentFace {
   id              String   @id @default(uuid())
   tenantId        String

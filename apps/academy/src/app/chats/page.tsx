@@ -44,7 +44,7 @@ export default function AcademyChatsPage() {
   }
 
   return (
-    <div className="w-full py-2">
+    <div className="w-full py-2 max-lg:[--chat-height:calc(100dvh-170px)] max-lg:[--chat-min-height:320px]">
       <ChatsWorkspace
         apiBaseUrl={apiBaseUrl}
         token={activeToken}

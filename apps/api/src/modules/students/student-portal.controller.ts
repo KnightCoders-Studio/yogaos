@@ -5,6 +5,7 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Body,
   Headers,
   Query,
@@ -146,6 +147,18 @@ export class StudentPortalController {
       data,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  /** The name and photo shown on the student's own screens. */
+  @Get('profile')
+  async getProfile(@Headers('authorization') authHeader?: string) {
+    return { success: true, data: await this.studentPortalService.getSelfProfile(extractBearer(authHeader)), timestamp: new Date().toISOString() };
+  }
+
+  /** `photo` is a data URL; null removes the photo. */
+  @Put('profile/photo')
+  async setProfilePhoto(@Headers('authorization') authHeader: string | undefined, @Body() body: { photo?: unknown }) {
+    return { success: true, data: await this.studentPortalService.setProfilePhoto(extractBearer(authHeader), body?.photo ?? null), timestamp: new Date().toISOString() };
   }
 
   @Patch('profile')

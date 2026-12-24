@@ -10,7 +10,7 @@ import { EnquiryButton } from './enquiry-button';
 import { WorkspaceHeader } from './workspace-header';
 
 /** Signed-in areas get the dashboard bar; everything else is the public website. */
-const WORKSPACE = ['/student', '/training', '/careers', '/chats', '/applications', '/shop'];
+const WORKSPACE = ['/student', '/training', '/careers', '/chats', '/applications', '/shop', '/payments', '/receipts', '/profile'];
 const inWorkspace = (path: string) => WORKSPACE.some((p) => path === p || path.startsWith(`${p}/`));
 
 /**
