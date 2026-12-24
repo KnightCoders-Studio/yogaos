@@ -42,6 +42,8 @@ const LAUNCHER_POS_KEY = "yogaos_leo_launcher_pos_v1";
 const PANEL_POS_KEY = "yogaos_leo_panel_pos_v1";
 const MIN_TOP_Y = 38; // keeps dragged/snapped HUD clear of desktop top window controls
 const EDGE_MARGIN_PX = 16;
+/** On the Chats page the launcher stays above the message box, so that it never covers Send. */
+const CHAT_COMPOSER_PX = 112;
 
 type LauncherDockPos = { side: "left" | "right"; top: number };
 type XY = { x: number; y: number };
@@ -147,7 +149,7 @@ export function LeoContentArea({ children }: { children: ReactNode }) {
 export function LeoLauncher() {
   const me = useMe();
   const pathname = usePathname();
-  const allowed = me.can("ai.use") && !isHiddenPath(pathname) && !isChatsPath(pathname) && !isVoicePath(pathname) && !isMusicPath(pathname);
+  const allowed = me.can("ai.use") && !isHiddenPath(pathname) && !isVoicePath(pathname) && !isMusicPath(pathname);
   return allowed ? <Launcher /> : null;
 }
 
@@ -171,6 +173,7 @@ function Launcher() {
   const phone = useIsPhone();
   const onAssistantPage = isAssistantPath(pathname);
   const compactLauncher = isFullHeightPath(pathname);
+  const onChatsPage = isChatsPath(pathname);
   const dialogOpen = useAnyDialogOpen();
 
   // Persistent draggable state:
@@ -584,7 +587,7 @@ function Launcher() {
   const activeLauncherStyle = launcherDrag
     ? { left: `${launcherDrag.x}px`, top: `${launcherDrag.y}px` }
     : launcherDock && dockedLeft !== null
-      ? { left: `${dockedLeft}px`, top: `${launcherDock.top}px` }
+      ? { left: `${dockedLeft}px`, top: `${onChatsPage ? Math.max(MIN_TOP_Y, Math.min(launcherDock.top, viewportSize.h - launcherPillSize.h - CHAT_COMPOSER_PX)) : launcherDock.top}px` }
       : undefined;
 
   return (
@@ -606,7 +609,7 @@ function Launcher() {
       style={activeLauncherStyle}
       className={cn(
         "leo-launcher group fixed z-[61] flex h-14 select-none touch-none items-center gap-2.5 rounded-full pl-1.5 pr-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B82E] focus-visible:ring-offset-2",
-        !activeLauncherStyle && "bottom-6 right-4 sm:right-6",
+        !activeLauncherStyle && cn("right-4 sm:right-6", onChatsPage ? "bottom-28" : "bottom-6"),
         launcherDrag ? "cursor-grabbing transition-none" : "cursor-grab transition-[left,top,box-shadow] duration-300 ease-out",
         !compactLauncher && "sm:pr-5",
       )}
