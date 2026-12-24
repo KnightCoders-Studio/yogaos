@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../context/auth-context';
@@ -10,7 +10,7 @@ import type {
   UnifiedWorkspaceChoice,
 } from '@yogaos/contracts';
 import { saveJourney, safeApplication } from '../../lib/journey';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button, LoginStatus, useLoginNavigation } from '@yogaos/ui';
 
 function isSafePath(path: string | undefined): string {
   if (path && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\')) {
@@ -31,6 +31,8 @@ function AcademyUnifiedLoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, logout, refreshProfile } = useAuth();
+  const { navigating, startTransition, handoff } = useLoginNavigation();
+  const handledHandoff = useRef<string | null>(null);
 
   const [loginMode, setLoginMode] = useState<'email' | 'mobile'>('email');
   const [studentMethod, setStudentMethod] = useState<'pin' | 'otp'>('pin');
@@ -39,8 +41,10 @@ function AcademyUnifiedLoginContent() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [exchanging, setExchanging] = useState(false);
+  const [pending, setPending] = useState<'sign-in' | 'request-otp' | null>(null);
+  const [exchanging, setExchanging] = useState(() => !!searchParams.get('handoff'));
+  const signingIn = pending === 'sign-in' || exchanging || navigating;
+  const loading = signingIn || pending === 'request-otp';
 
   // Multi-workspace selection state
   const [selectionToken, setSelectionToken] = useState<string | null>(null);
@@ -67,7 +71,7 @@ function AcademyUnifiedLoginContent() {
   const applyAuthenticatedResult = async (res: UnifiedAuthenticatedResult) => {
     if (res.requiresHandoff && res.handoffCode) {
       const origin = res.app === 'MANAGEMENT' ? getManagementOrigin() : window.location.origin;
-      window.location.href = `${origin}/login?handoff=${encodeURIComponent(res.handoffCode)}`;
+      handoff(`${origin}/login?handoff=${encodeURIComponent(res.handoffCode)}`);
       return;
     }
 
@@ -85,7 +89,7 @@ function AcademyUnifiedLoginContent() {
         })
       );
       window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-      router.replace(safeApplication(searchParams.get('next')) ?? `/${studentJourney}`);
+      startTransition(() => router.replace(safeApplication(searchParams.get('next')) ?? `/${studentJourney}`));
       return;
     }
 
@@ -101,7 +105,7 @@ function AcademyUnifiedLoginContent() {
       await refreshProfile();
 
       const next = safeApplication(searchParams.get('next'));
-      router.replace(next || isSafePath(res.targetPath));
+      startTransition(() => router.replace(next || isSafePath(res.targetPath)));
       return;
     }
 
@@ -110,7 +114,8 @@ function AcademyUnifiedLoginContent() {
 
   useEffect(() => {
     const handoffCode = searchParams.get('handoff');
-    if (!handoffCode) return;
+    if (!handoffCode || handledHandoff.current === handoffCode) return;
+    handledHandoff.current = handoffCode;
 
     // Immediately strip one-time handoff code from URL
     window.history.replaceState({}, '', window.location.pathname);
@@ -128,8 +133,9 @@ function AcademyUnifiedLoginContent() {
 
   const handleUnifiedSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
-    setLoading(true);
+    setPending('sign-in');
     try {
       const res = await getApiClient().unifiedLogin({
         email: email.trim(),
@@ -145,13 +151,13 @@ function AcademyUnifiedLoginContent() {
     } catch (err: any) {
       setError(err?.message || 'Invalid email or password.');
     } finally {
-      setLoading(false);
+      setPending(null);
     }
   };
 
   const handlePickWorkspace = async (choiceId: string) => {
     if (!selectionToken || loading) return;
-    setLoading(true);
+    setPending('sign-in');
     setError(null);
     try {
       const res = await getApiClient().selectUnifiedWorkspace({
@@ -165,7 +171,7 @@ function AcademyUnifiedLoginContent() {
       setChoices([]);
       setError(err?.message || 'Selection expired. Please sign in again.');
     } finally {
-      setLoading(false);
+      setPending(null);
     }
   };
 
@@ -187,14 +193,15 @@ function AcademyUnifiedLoginContent() {
       })
     );
     window.dispatchEvent(new Event('yogaos-student-auth-changed'));
-    router.push(`/${journey}`);
+    startTransition(() => router.push(`/${journey}`));
   };
 
   const handleRequestStudentOtp = async (e: React.FormEvent, chosenSlug?: string) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
     setStudentInfoMsg(null);
-    setLoading(true);
+    setPending('request-otp');
     try {
       const res = await getApiClient().requestStudentOtp({
         mobilePhone: mobilePhone.trim(),
@@ -212,14 +219,15 @@ function AcademyUnifiedLoginContent() {
     } catch (err: any) {
       setError(err?.message || 'Could not find a registered student with this mobile number.');
     } finally {
-      setLoading(false);
+      setPending(null);
     }
   };
 
   const handleVerifyStudentOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
-    setLoading(true);
+    setPending('sign-in');
     try {
       const res = await getApiClient().verifyStudentOtp({
         mobilePhone: mobilePhone.trim(),
@@ -230,14 +238,15 @@ function AcademyUnifiedLoginContent() {
     } catch (err: any) {
       setError(err?.message || 'Invalid or expired OTP code.');
     } finally {
-      setLoading(false);
+      setPending(null);
     }
   };
 
   const handleStudentPinLogin = async (e: React.FormEvent, chosenSlug?: string) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
-    setLoading(true);
+    setPending('sign-in');
     try {
       const res = await getApiClient().loginStudentWithPin({
         mobilePhone: mobilePhone.trim(),
@@ -254,7 +263,7 @@ function AcademyUnifiedLoginContent() {
     } catch (err: any) {
       setError(err?.message || 'Invalid mobile number or PIN.');
     } finally {
-      setLoading(false);
+      setPending(null);
     }
   };
 
@@ -271,16 +280,9 @@ function AcademyUnifiedLoginContent() {
     }
   };
 
-  if (exchanging) {
-    return (
-      <div className="mx-auto max-w-md py-16 px-4 text-center text-sm text-stone-600">
-        Completing your sign-in…
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto max-w-md py-10 px-4 animate-section-enter">
+      <LoginStatus pending={signingIn} opening={exchanging || navigating || !!selectionToken} />
       <Card variant="elevated" className="rounded-3xl">
         <CardHeader className="space-y-1.5">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
@@ -303,7 +305,7 @@ function AcademyUnifiedLoginContent() {
         </CardHeader>
 
         <CardContent className="space-y-4">
-          {user && !selectionToken && (
+          {user && !selectionToken && !loading && (
             <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs space-y-2 dark:border-stone-700 dark:bg-stone-900">
               <p>
                 Signed in as <strong>{user.fullName}</strong> (

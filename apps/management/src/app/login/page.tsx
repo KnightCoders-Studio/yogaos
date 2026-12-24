@@ -1,6 +1,7 @@
 'use client';
 
-import React, { Suspense, useEffect, useState, FormEvent } from 'react';
+import React, { Suspense, useEffect, useRef, useState, FormEvent } from 'react';
+import { LoginStatus, useLoginNavigation } from '@yogaos/ui';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
@@ -30,19 +31,22 @@ function ManagementUnifiedLoginForm() {
   const { refreshProfile, user, activeRole, logout } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { navigating, startTransition, handoff } = useLoginNavigation();
+  const handledHandoff = useRef<string | null>(null);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [exchanging, setExchanging] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [exchanging, setExchanging] = useState(() => !!searchParams.get('handoff'));
   const [selectionToken, setSelectionToken] = useState<string | null>(null);
   const [choices, setChoices] = useState<UnifiedWorkspaceChoice[]>([]);
+  const busy = submitting || exchanging || navigating;
 
   const applyAuthenticatedResult = async (res: UnifiedAuthenticatedResult) => {
     if (res.requiresHandoff && res.handoffCode) {
       const origin = res.app === 'ACADEMY' ? getAcademyOrigin() : window.location.origin;
-      window.location.href = `${origin}/login?handoff=${encodeURIComponent(res.handoffCode)}`;
+      handoff(`${origin}/login?handoff=${encodeURIComponent(res.handoffCode)}`);
       return;
     }
 
@@ -54,7 +58,7 @@ function ManagementUnifiedLoginForm() {
         localStorage.removeItem('yogaos_management_tenant_id');
       }
       await refreshProfile();
-      router.replace(isSafePath(res.targetPath));
+      startTransition(() => router.replace(isSafePath(res.targetPath)));
       return;
     }
 
@@ -63,7 +67,8 @@ function ManagementUnifiedLoginForm() {
 
   useEffect(() => {
     const handoffCode = searchParams.get('handoff');
-    if (!handoffCode) return;
+    if (!handoffCode || handledHandoff.current === handoffCode) return;
+    handledHandoff.current = handoffCode;
 
     // Strip handoff param from URL immediately so it cannot linger in history/referrers
     const cleanUrl = window.location.pathname;
@@ -82,7 +87,8 @@ function ManagementUnifiedLoginForm() {
 
   async function submitCredentials(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setBusy(true);
+    if (busy) return;
+    setSubmitting(true);
     setError('');
     try {
       const res = await getApiClient().unifiedLogin({
@@ -99,13 +105,13 @@ function ManagementUnifiedLoginForm() {
     } catch (err: any) {
       setError(err?.message || 'Invalid email or password');
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
 
   async function pickWorkspace(choiceId: string) {
     if (!selectionToken || busy) return;
-    setBusy(true);
+    setSubmitting(true);
     setError('');
     try {
       const res = await getApiClient().selectUnifiedWorkspace({
@@ -119,20 +125,11 @@ function ManagementUnifiedLoginForm() {
       setChoices([]);
       setError(err?.message || 'Selection expired. Please sign in again.');
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
 
-  if (exchanging) {
-    return (
-      <div className={`${cardStyle} mx-auto mt-12 max-w-md text-center text-sm text-stone-600`}>
-        Completing your sign-in…
-      </div>
-    );
-  }
-
-  if (selectionToken && choices.length > 0) {
-    return (
+  const content = selectionToken && choices.length > 0 ? (
       <div className={`${cardStyle} mx-auto mt-12 max-w-md space-y-4`}>
         <p className="text-xs font-semibold uppercase tracking-widest text-emerald-600">
           Choose Workspace
@@ -175,6 +172,7 @@ function ManagementUnifiedLoginForm() {
         </div>
         <button
           type="button"
+          disabled={busy}
           className="text-xs text-stone-500 underline cursor-pointer"
           onClick={() => {
             setSelectionToken(null);
@@ -185,10 +183,7 @@ function ManagementUnifiedLoginForm() {
           ← Use a different account
         </button>
       </div>
-    );
-  }
-
-  return (
+  ) : (
     <form className={`${cardStyle} mx-auto mt-10 max-w-md space-y-4 rounded-3xl shadow-md animate-section-enter`} onSubmit={submitCredentials}>
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
         YogaOS Sign In
@@ -198,7 +193,7 @@ function ManagementUnifiedLoginForm() {
         Enter your email and password. We&apos;ll automatically open your authorized dashboard.
       </p>
 
-      {user && (
+      {user && !busy && (
         <div className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs space-y-2 dark:border-stone-700 dark:bg-stone-900">
           <p>
             Currently signed in as <strong>{user.fullName}</strong> ({activeRole || 'Member'}).
@@ -249,6 +244,13 @@ function ManagementUnifiedLoginForm() {
         <Link href="/register">Create institute</Link>
       </div>
     </form>
+  );
+
+  return (
+    <>
+      <LoginStatus pending={busy} opening={exchanging || navigating || !!selectionToken} />
+      {content}
+    </>
   );
 }
 
