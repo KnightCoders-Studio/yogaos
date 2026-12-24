@@ -199,13 +199,13 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
             <button aria-label="Scroll right" onClick={() => plansRef.current?.scrollBy({ left: 360, behavior: 'smooth' })} className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 hover:bg-white/10"><ChevronRight size={18} /></button>
           </div>}
         </div>
-        {batches.length ? <div ref={plansRef} className="-mx-5 flex snap-x gap-5 overflow-x-auto px-5 pb-4 [scrollbar-width:thin]">
+        {batches.length ? <div ref={plansRef} className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-4 overflow-x-auto px-5 pb-4 [scrollbar-width:thin] sm:-mx-8 sm:scroll-px-8 sm:gap-5 sm:px-8">
           {batches.map(({ item, b }) => {
             const pkgs = b.pricingPackages.slice(0, 3);
             const days = [...new Set(b.weeklySlots.map((s) => DAY[s.dayOfWeek]))].join(', ');
             const time = b.weeklySlots[0] ? `${b.weeklySlots[0].startTime}–${b.weeklySlots[0].endTime}` : null;
-            return <article key={b.id} className="flex w-[300px] shrink-0 snap-start flex-col rounded-3xl bg-white p-6 text-stone-800 shadow-xl sm:w-[340px] dark:bg-stone-900 dark:text-stone-200">
-              {item.imageUrl && <div className="-mx-6 -mt-6 mb-5 h-40 rounded-t-3xl bg-cover bg-center" style={bg(item.imageUrl, 700)} />}
+            return <article key={b.id} className={`flex shrink-0 snap-start flex-col rounded-3xl bg-white p-5 text-stone-800 shadow-xl sm:w-[340px] sm:p-6 dark:bg-stone-900 dark:text-stone-200 ${batches.length > 1 ? 'w-[88%]' : 'w-full'}`}>
+              {item.imageUrl && <div className="-mx-5 -mt-5 mb-5 h-40 rounded-t-3xl bg-cover bg-center sm:-mx-6 sm:-mt-6" style={bg(item.imageUrl, 700)} />}
               <div className="flex items-center justify-between">
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${b.deliveryMode === 'ONLINE' ? 'bg-sky-100 text-sky-800' : b.deliveryMode === 'HYBRID' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{b.deliveryMode === 'OFFLINE' ? 'Studio' : b.deliveryMode === 'ONLINE' ? 'Online' : 'Studio + Online'}</span>
                 <span className="text-xs font-semibold text-stone-500">{categoryLabel(b)}</span>
@@ -213,13 +213,13 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
               <h3 className="mt-4 text-xl font-bold text-emerald-950 dark:text-white">{item.title || b.name}</h3>
               {item.text && <p className="mt-2 whitespace-pre-line text-sm text-stone-600 dark:text-stone-400">{item.text}</p>}
               <ul className="mt-3 space-y-1.5 text-sm text-stone-600 dark:text-stone-400">
-                {b.instructorName && <li className="flex items-center gap-2"><Star size={14} className="text-emerald-600" />With {b.instructorName}</li>}
-                {days && <li className="flex items-center gap-2"><CalendarCheck size={14} className="text-emerald-600" />{days}{time ? ` · ${time}` : ''}</li>}
-                <li className="flex items-center gap-2"><MapPin size={14} className="text-emerald-600" />{b.branchName}{b.branchCity ? `, ${b.branchCity}` : ''}</li>
-                <li className="flex items-center gap-2"><Clock size={14} className="text-emerald-600" />{b.sessionDurationMins} min sessions</li>
+                {b.instructorName && <li className="flex items-center gap-2"><Star size={14} className="shrink-0 text-emerald-600" />With {b.instructorName}</li>}
+                {days && <li className="flex items-center gap-2"><CalendarCheck size={14} className="shrink-0 text-emerald-600" />{days}{time ? ` · ${time}` : ''}</li>}
+                <li className="flex items-center gap-2"><MapPin size={14} className="shrink-0 text-emerald-600" />{b.branchName}{b.branchCity ? `, ${b.branchCity}` : ''}</li>
+                <li className="flex items-center gap-2"><Clock size={14} className="shrink-0 text-emerald-600" />{b.sessionDurationMins} min sessions</li>
               </ul>
               <div className="mt-4 flex-1 space-y-2 rounded-2xl bg-emerald-50/70 p-3 dark:bg-stone-800">
-                {pkgs.length ? pkgs.map((p) => <div key={p.id} className="flex items-center justify-between text-sm"><span>{p.name}</span><span className="font-bold text-emerald-800 dark:text-emerald-300">{p.effectivePrice < p.price && <s className="mr-1.5 text-xs font-normal text-stone-400">{money(p.price, p.currency)}</s>}{money(p.effectivePrice, p.currency)}</span></div>)
+                {pkgs.length ? pkgs.map((p) => <div key={p.id} className="flex items-center justify-between gap-3 text-sm"><span className="min-w-0 break-words">{p.name}</span><span className="shrink-0 font-bold text-emerald-800 dark:text-emerald-300">{p.effectivePrice < p.price && <s className="mr-1.5 text-xs font-normal text-stone-400">{money(p.price, p.currency)}</s>}{money(p.effectivePrice, p.currency)}</span></div>)
                   : b.dropInPrice != null ? <div className="flex items-center justify-between text-sm"><span>Drop-in class</span><span className="font-bold text-emerald-800 dark:text-emerald-300">{money(b.dropInPrice, b.currency)}</span></div>
                     : <p className="text-sm text-stone-500">Enquire for current fees.</p>}
               </div>
@@ -280,19 +280,19 @@ export function StudioLanding({ site, preview = false }: { site?: PublicStudioWe
     </section>
     ),
     courses: () => (
-    <section id="courses" className="mx-auto max-w-7xl scroll-mt-20 px-5 py-20 sm:px-8">
+    <section id="courses" className="mx-auto max-w-7xl scroll-mt-20 px-5 py-14 sm:px-8 sm:py-20">
       <Heading kicker={landing.courses.kicker} title={landing.courses.title} text={landing.courses.text} />
-      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-        {courses.map((c) => <article key={c.id} className="flex flex-col overflow-hidden rounded-3xl border border-emerald-100 bg-white p-6 dark:border-stone-800 dark:bg-stone-900">
-          {c.imageUrl && <div className="-mx-6 -mt-6 mb-5 h-48 bg-cover bg-center" style={bg(c.imageUrl, 700)} />}
+      <div className="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+        {courses.map((c) => <article key={c.id} className="flex min-w-0 flex-col overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm sm:p-6 dark:border-stone-800 dark:bg-stone-900">
+          {c.imageUrl && <div className="-mx-5 -mt-5 mb-4 aspect-[16/9] bg-cover bg-center sm:-mx-6 sm:-mt-6 sm:mb-5" style={bg(c.imageUrl, 700)} />}
           {c.tag && <span className="w-fit rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">{c.tag}</span>}
-          <h3 className="mt-4 text-xl font-bold text-emerald-950 dark:text-white">{c.title}</h3>
-          <p className="mt-2 flex-1 whitespace-pre-line text-sm text-stone-600 dark:text-stone-400">{c.text}</p>
-          <p className="mt-4 font-bold text-emerald-800 dark:text-emerald-300">{c.price}{c.seats !== null && <span className="text-xs font-normal text-stone-500"> · {c.seats > 0 ? `${c.seats} seats left` : 'Full, next batch soon'}</span>}</p>
-          {c.href ? <Link href={c.href} className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Enquire about admission <ArrowRight size={15} /></Link>
-            : <button type="button" onClick={() => pick(`Course: ${c.title}`)} className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Enquire about this course <ArrowRight size={15} /></button>}
+          <h3 className="mt-3 break-words text-lg font-bold text-emerald-950 sm:text-xl dark:text-white">{c.title}</h3>
+          {c.text && <p className="mt-2 whitespace-pre-line text-sm text-stone-600 dark:text-stone-400">{c.text}</p>}
+          <p className="mt-auto pt-3 text-lg font-bold text-emerald-800 dark:text-emerald-300">{c.price}{c.seats !== null && <span className="text-xs font-normal text-stone-500"> · {c.seats > 0 ? `${c.seats} seats left` : 'Full, next batch soon'}</span>}</p>
+          {c.href ? <Link href={c.href} className="mt-4 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Enquire about admission <ArrowRight size={15} /></Link>
+            : <button type="button" onClick={() => pick(`Course: ${c.title}`)} className="mt-4 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Enquire about this course <ArrowRight size={15} /></button>}
         </article>)}
-        {jobs.map(({ o, v }) => <article key={v.id} className="flex flex-col rounded-3xl bg-gradient-to-br from-emerald-700 to-emerald-900 p-6 text-white">
+        {jobs.map(({ o, v }) => <article key={v.id} className="flex min-w-0 flex-col rounded-3xl bg-gradient-to-br from-emerald-700 to-emerald-900 p-5 text-white sm:p-6">
           <Briefcase size={22} className="text-lime-300" />
           <h3 className="mt-4 text-xl font-bold">{v.title}</h3>
           <p className="mt-2 flex-1 text-sm text-emerald-100/85">{o.name}{v.branch?.name ? ` · ${v.branch.name}` : ''} · {v.employmentType?.replaceAll('_', ' ').toLowerCase() || 'teaching role'}</p>

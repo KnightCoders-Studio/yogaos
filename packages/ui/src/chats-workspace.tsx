@@ -235,6 +235,16 @@ export function ChatsWorkspace({
   const [editing, setEditing] = useState<ChatMessageItem | null>(null);
   const [reactPickerFor, setReactPickerFor] = useState<string | null>(null);
   const [showStickerPicker, setShowStickerPicker] = useState(false);
+  const [showTools, setShowTools] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showTools) return;
+    const onPointer = (e: PointerEvent) => { if (!toolsRef.current?.contains(e.target as Node)) setShowTools(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowTools(false); };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onPointer); document.removeEventListener('keydown', onKey); };
+  }, [showTools]);
   const [typingText, setTypingText] = useState<string | null>(null);
   const [notifyEnabled, setNotifyEnabled] = useState(false);
 
@@ -835,8 +845,23 @@ export function ChatsWorkspace({
     activeRoom?.kind === 'GROUP' && (myParticipant?.isAdmin || me?.roleLabel === 'Owner')
   );
 
+  const openSchedule = () => {
+    const d = new Date(Date.now() + 30 * 60 * 1000);
+    d.setSeconds(0, 0);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    setSchedAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
+    setSchedBody(draft);
+    setModalMode('schedule');
+  };
+  const tools = [
+    { label: 'Photo, PDF or audio', Icon: Paperclip, color: 'bg-violet-600', disabled: uploading, run: () => fileInputRef.current?.click() },
+    { label: 'Sticker', Icon: StickerIcon, color: 'bg-emerald-600', disabled: false, run: () => setShowStickerPicker((p) => !p) },
+    { label: 'Poll', Icon: BarChart2, color: 'bg-amber-600', disabled: false, run: () => setModalMode('poll') },
+    { label: 'Schedule message', Icon: Clock, color: 'bg-sky-600', disabled: false, run: openSchedule },
+  ];
+
   return (
-    <div className="flex h-[calc(100vh-140px)] min-h-[560px] w-full overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-950">
+    <div className="flex h-[calc(100dvh-140px)] min-h-[560px] w-full overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-950">
       {/* Left Sidebar: Rooms List */}
       <aside
         className={`flex w-full flex-col border-r border-stone-200/80 bg-white dark:border-stone-800 dark:bg-stone-950 md:w-[330px] lg:w-[360px] md:shrink-0 ${
@@ -1315,7 +1340,7 @@ export function ChatsWorkspace({
             </div>
 
             {/* Composer & Tools */}
-            <footer className="relative border-t border-stone-200 bg-[#f0f2f5] p-3 dark:border-stone-800 dark:bg-stone-950">
+            <footer className="relative border-t border-stone-200 bg-[#f0f2f5] p-2 sm:p-3 dark:border-stone-800 dark:bg-stone-950">
               {showStickerPicker && (
                 <div className="mb-2 flex flex-wrap gap-2 rounded-xl border border-stone-200 bg-white p-2.5 shadow-md dark:border-stone-700 dark:bg-stone-900">
                   {stickers.map((s) => (
@@ -1364,46 +1389,54 @@ export function ChatsWorkspace({
               <input ref={fileInputRef} type="file" className="hidden" onChange={(e) => void handleFilePicked(e)} />
 
               <form onSubmit={(e) => void handleSend(e)} className="flex items-end gap-1.5">
-                <button
-                  type="button"
-                  title="Attach image, PDF, or audio"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-stone-600 hover:bg-stone-200/70 dark:text-stone-300"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Stickers"
-                  onClick={() => setShowStickerPicker((p) => !p)}
-                  className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-stone-600 hover:bg-stone-200/70 dark:text-stone-300"
-                >
-                  <StickerIcon className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Create poll"
-                  onClick={() => setModalMode('poll')}
-                  className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-stone-600 hover:bg-stone-200/70 dark:text-stone-300"
-                >
-                  <BarChart2 className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  title="Schedule message"
-                  onClick={() => {
-                    const d = new Date(Date.now() + 30 * 60 * 1000);
-                    d.setSeconds(0, 0);
-                    const pad = (n: number) => String(n).padStart(2, '0');
-                    setSchedAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
-                    setSchedBody(draft);
-                    setModalMode('schedule');
-                  }}
-                  className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-stone-600 hover:bg-stone-200/70 dark:text-stone-300"
-                >
-                  <Clock className="h-4 w-4" />
-                </button>
+                {/* Phones: one button opens the tools, so that the text box keeps the width. */}
+                <div ref={toolsRef} className="relative shrink-0 sm:hidden">
+                  <button
+                    type="button"
+                    aria-label="Attach or add"
+                    aria-haspopup="menu"
+                    aria-expanded={showTools}
+                    onClick={() => setShowTools((p) => !p)}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full text-stone-600 hover:bg-stone-200/70 dark:text-stone-300 dark:hover:bg-stone-800"
+                  >
+                    <Plus className={`h-6 w-6 transition-transform ${showTools ? 'rotate-45' : ''}`} />
+                  </button>
+                  {showTools && (
+                    <div role="menu" className="absolute bottom-full left-0 z-30 mb-3 w-56 overflow-hidden rounded-2xl border border-stone-200 bg-white py-1.5 shadow-xl dark:border-stone-700 dark:bg-stone-900">
+                      {tools.map(({ label, Icon, color, disabled, run }) => (
+                        <button
+                          key={label}
+                          type="button"
+                          role="menuitem"
+                          disabled={disabled}
+                          onClick={() => {
+                            setShowTools(false);
+                            run();
+                          }}
+                          className="flex min-h-[48px] w-full items-center gap-3 px-3.5 text-left text-sm font-medium text-stone-800 hover:bg-stone-100 disabled:opacity-50 dark:text-stone-100 dark:hover:bg-stone-800"
+                        >
+                          <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${color}`}>
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {tools.map(({ label, Icon, disabled, run }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    disabled={disabled}
+                    onClick={run}
+                    className="hidden h-10 w-9 shrink-0 items-center justify-center rounded-full text-stone-600 hover:bg-stone-200/70 disabled:opacity-50 sm:inline-flex dark:text-stone-300"
+                  >
+                    <Icon className="h-4 w-4" />
+                  </button>
+                ))}
 
                 <textarea
                   rows={1}
@@ -1418,8 +1451,9 @@ export function ChatsWorkspace({
                       void handleSend();
                     }
                   }}
-                  placeholder={editing ? 'Edit message…' : recording ? 'Recording voice note…' : 'Type a message (@mention supported)…'}
-                  className="max-h-28 flex-1 resize-none rounded-2xl border border-stone-300 bg-white px-4 py-2.5 text-sm text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                  placeholder={editing ? 'Edit message…' : recording ? 'Recording voice note…' : 'Type a message…'}
+                  title="Type @ to mention someone"
+                  className="max-h-32 min-h-[44px] min-w-0 flex-1 resize-none rounded-3xl border border-stone-300 bg-white px-4 py-2.5 text-base [field-sizing:content] sm:min-h-0 sm:rounded-2xl sm:text-sm text-stone-900 focus:border-emerald-500 focus:outline-none dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                 />
 
                 {!draft.trim() && pendingAttachments.length === 0 ? (
@@ -1427,7 +1461,7 @@ export function ChatsWorkspace({
                     type="button"
                     title={recording ? 'Stop and send voice note' : 'Record voice note'}
                     onClick={() => void toggleVoiceRecording()}
-                    className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white ${
+                    className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full sm:h-10 sm:w-10 text-white ${
                       recording ? 'animate-pulse bg-rose-600' : 'bg-emerald-700 hover:bg-emerald-800'
                     }`}
                   >
@@ -1437,7 +1471,7 @@ export function ChatsWorkspace({
                   <button
                     type="submit"
                     disabled={sending}
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full sm:h-10 sm:w-10 bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50"
                     aria-label="Send message"
                   >
                     {editing ? <Check className="h-4 w-4" /> : <Send className="h-4 w-4" />}
