@@ -86,6 +86,12 @@ export class NotificationsService implements OnApplicationBootstrap, OnApplicati
     return prisma.notification.updateMany({ where: { tenantId, recipientType: actorType, recipientId: actorId, readAt: null }, data: { readAt: new Date() } });
   }
 
+  /** A trial alert, so that people can see whether their phone or computer really shows alerts. */
+  async testDevice({ tenantId, actorType, actorId }: Person, endpoint: string) {
+    const message = { title: 'Test alert', body: 'Alerts work on this device.', href: '/', key: `test:${Date.now()}` };
+    return (await this.push.send({ tenantId, recipientType: actorType, recipientId: actorId }, message, 60, endpoint)) > 0;
+  }
+
   /** A device belongs to whoever signed in on it last. */
   addDevice({ tenantId, actorType, actorId }: Person, { endpoint, keys }: PushDeviceInput) {
     const data = { tenantId, recipientType: actorType, recipientId: actorId, p256dh: keys.p256dh, auth: keys.auth };

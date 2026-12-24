@@ -31,4 +31,14 @@ export class NotificationsController {
     await this.notifications.addDevice(actor, device.data);
     return { success: true };
   }
+
+  /** Sends a trial alert to this one device of the signed-in person. */
+  @Post('devices/test')
+  @HttpCode(200)
+  @RateLimit(10, 60)
+  async testDevice(@Body() body: unknown, @Headers('authorization') auth?: string, @Headers('x-tenant-id') tenantId?: string) {
+    const actor = await this.people.resolveActor(auth, tenantId), endpoint = PushDeviceSchema.shape.endpoint.safeParse((body as { endpoint?: unknown } | null)?.endpoint);
+    if (!endpoint.success) throw new BadRequestException('This browser cannot receive alerts');
+    return { success: true, data: { sent: await this.notifications.testDevice(actor, endpoint.data) } };
+  }
 }

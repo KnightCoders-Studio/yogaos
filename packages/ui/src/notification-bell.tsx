@@ -34,6 +34,17 @@ export async function stopAlertsOnThisDevice() {
   try { await (await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription())?.unsubscribe(); } catch { /* nothing was set up */ }
 }
 
+/** A browser cannot tell that the phone or computer itself hides its alerts, so say where that switch is. */
+const systemHelp = () => {
+  const ua = navigator.userAgent;
+  const browser = /Edg/.test(ua) ? 'Microsoft Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox/.test(ua) ? 'Firefox' : /Chrome/.test(ua) ? 'Google Chrome' : 'your browser';
+  if (/iPhone|iPad/.test(ua)) return 'open iPhone Settings > Notifications, choose this app and turn on Allow Notifications.';
+  if (/Android/.test(ua)) return `open phone Settings > Apps > ${browser} > Notifications and turn them on.`;
+  if (/Windows/.test(ua)) return `open Windows Settings > System > Notifications, turn on ${browser}, and turn off Do not disturb.`;
+  if (/Mac/.test(ua)) return `open System Settings > Notifications > ${browser} and allow notifications.`;
+  return `turn on notifications for ${browser} in your device settings.`;
+};
+
 const ago = (iso: string) => {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60_000));
   if (minutes < 1) return 'Just now';
@@ -56,6 +67,7 @@ export function NotificationBell({ apiBase, token, tenantId, onOpen }: Notificat
   const [alerts, setAlerts] = React.useState<Alerts>('checking');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [tested, setTested] = React.useState(false);
   const [popup, setPopup] = React.useState<NotificationItem | null>(null);
   const root = React.useRef<HTMLDivElement>(null);
   const newest = React.useRef<string | null>(null);
@@ -98,6 +110,19 @@ export function NotificationBell({ apiBase, token, tenantId, onOpen }: Notificat
     if (!res.ok) throw new Error('This browser cannot receive alerts.');
   }, [call]);
 
+  /** Goes through the server and the push service, the same way as a real alert. */
+  const sendTest = React.useCallback(async () => {
+    const device = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    const res = await call('/devices/test', { endpoint: device?.endpoint });
+    if (!res.ok || !((await res.json()) as { data: { sent: boolean } }).data.sent) throw new Error('not sent');
+    setTested(true);
+  }, [call]);
+
+  const testAlerts = async () => {
+    setBusy(true); setError(''); setTested(false);
+    try { await sendTest(); } catch { setError('The test alert could not be sent. Turn alerts off and on again.'); } finally { setBusy(false); }
+  };
+
   const pushKey = feed?.pushKey;
   React.useEffect(() => {
     if (!pushKey) return;
@@ -110,7 +135,7 @@ export function NotificationBell({ apiBase, token, tenantId, onOpen }: Notificat
   }, [pushKey, connect]);
 
   const toggleAlerts = async () => {
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setTested(false);
     try {
       if (alerts === 'on') {
         localStorage.setItem(OFF, '1');
@@ -122,6 +147,7 @@ export function NotificationBell({ apiBase, token, tenantId, onOpen }: Notificat
         localStorage.removeItem(OFF);
         await connect(pushKey!);
         setAlerts('on');
+        await sendTest().catch(() => {});
       }
     } catch { setError('Alerts could not be turned on in this browser. Try again, or use Chrome.'); } finally { setBusy(false); }
   };
@@ -165,10 +191,16 @@ export function NotificationBell({ apiBase, token, tenantId, onOpen }: Notificat
 
     {open && <div role="dialog" aria-label="Notifications" className={cn(panel, 'overflow-hidden')}>
       <h2 className="border-b border-stone-100 px-4 py-3 text-sm font-bold text-stone-900 dark:border-stone-800 dark:text-stone-100">Notifications</h2>
-      {alerts !== 'checking' && alerts !== 'unsupported' && <div className="flex items-center justify-between gap-3 border-b border-stone-100 bg-emerald-50/70 px-4 py-3 dark:border-stone-800 dark:bg-emerald-950/30">
+      {alerts !== 'checking' && alerts !== 'unsupported' && <div className="border-b border-stone-100 bg-emerald-50/70 px-4 py-3 dark:border-stone-800 dark:bg-emerald-950/30">
+        <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-stone-700 dark:text-stone-300">{error || (alerts === 'on' ? 'Alerts are on for this device.' : alerts === 'blocked' ? 'Alerts are blocked. Allow notifications for this site in your browser settings.' : alerts === 'install' ? 'To get alerts on iPhone: tap Share, then Add to Home Screen, and open the app from there.' : 'Get alerts on this device, even when the app is closed.')}</p>
         {(alerts === 'on' || alerts === 'off') && <button type="button" disabled={busy} onClick={() => void toggleAlerts()}
           className={cn('shrink-0 rounded-xl px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60', alerts === 'on' ? 'border border-stone-300 text-stone-700 hover:bg-white dark:border-stone-600 dark:text-stone-200 dark:hover:bg-stone-800' : 'bg-emerald-700 text-white hover:bg-emerald-800')}>{alerts === 'on' ? 'Turn off' : 'Turn on'}</button>}
+        </div>
+        {alerts === 'on' && <p aria-live="polite" className="mt-2 text-xs text-stone-600 dark:text-stone-400">
+          {tested && <>Test alert sent. Not on your screen? Then {systemHelp()} </>}
+          <button type="button" disabled={busy} onClick={() => void testAlerts()} className="rounded font-bold text-emerald-800 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60 dark:text-emerald-300">{tested ? 'Send again' : 'Send a test alert'}</button>
+        </p>}
       </div>}
       {feed.items.length ? <ul className="max-h-[60vh] divide-y divide-stone-100 overflow-y-auto dark:divide-stone-800">{feed.items.map((i) => <li key={i.id}>
         <button type="button" onClick={() => go(i)} className="flex w-full gap-3 px-4 py-3 text-left hover:bg-stone-50 focus-visible:bg-stone-50 focus-visible:outline-none dark:hover:bg-stone-800/60 dark:focus-visible:bg-stone-800/60">

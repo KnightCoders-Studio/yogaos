@@ -150,6 +150,20 @@ describe('notifications', () => {
     expect(await prisma.pushDevice.count({ where: { tenantId } })).toBe(0);
   });
 
+  it('sends a test alert only to the one device that asked, and says when it was refused', async () => {
+    const student = { tenantId, actorType: 'STUDENT' as const, actorId: a }, keys = { p256dh: 'abc', auth: 'def' };
+    const [phone, laptop] = ['phone', 'laptop'].map((d) => `https://fcm.googleapis.com/fcm/send/${stamp}-${d}`) as [string, string];
+    for (const endpoint of [phone, laptop]) await service.addDevice(student, { endpoint, keys });
+    const before = await prisma.notification.count({ where: { tenantId } });
+    expect(await service.testDevice(student, phone)).toBe(true);
+    expect(sendNotification.mock.calls.map((c) => c[0].endpoint)).toEqual([phone]);
+    expect(await service.testDevice({ ...student, actorId: b }, phone)).toBe(false);
+    expect(await prisma.notification.count({ where: { tenantId } })).toBe(before);
+    sendNotification.mockRejectedValue(Object.assign(new Error('gone'), { statusCode: 410 }));
+    expect(await service.testDevice(student, phone)).toBe(false);
+    await prisma.pushDevice.deleteMany({ where: { tenantId } });
+  });
+
   it('sends only to real push services', () => {
     const ok = (endpoint: string) => PushDeviceSchema.safeParse({ endpoint, keys: { p256dh: 'a', auth: 'b' } }).success;
     expect(['https://fcm.googleapis.com/fcm/send/x', 'https://web.push.apple.com/x', 'https://updates.push.services.mozilla.com/x', 'https://wns2-par02p.notify.windows.com/w'].every(ok)).toBe(true);
