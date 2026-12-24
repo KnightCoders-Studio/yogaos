@@ -1,11 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { prisma, UserRole, MemberStatus } from '@yogaos/database';
-import { AuditService } from '../src/common/services/audit.service.js';
-import { LeadsService } from '../src/modules/leads/leads.service.js';
-import { BatchEnrollmentsService } from '../src/modules/classes/batch-enrollments.service.js';
-import { SessionAttendanceService } from '../src/modules/classes/session-attendance.service.js';
-import { SessionsService } from '../src/modules/classes/sessions.service.js';
-import { ConflictValidationService } from '../src/modules/classes/conflict-validation.service.js';
+import { leoServices } from './leo-services.js';
 import type { AuthenticatedUser } from '../src/common/decorators/current-user.decorator.js';
 import { addDays, buildAssistantCtx, todayInTz } from '../src/modules/assistant/context.js';
 import { readToolsFor, runTool } from '../src/modules/assistant/tools.js';
@@ -24,12 +19,7 @@ describe('Assistant Leo: tools, actions and access', () => {
   let instructor: AuthenticatedUser;
   let receptionist: AuthenticatedUser;
   let ownerB: AuthenticatedUser;
-  const audit = new AuditService();
-  const deps = {
-    leads: new LeadsService(audit),
-    enrollments: new BatchEnrollmentsService(audit),
-    attendance: new SessionAttendanceService(new SessionsService(new ConflictValidationService(), audit), audit),
-  };
+  const deps = leoServices();
   let branchId: string;
   let batchId: string;
   let otherBatchId: string;
@@ -119,22 +109,22 @@ describe('Assistant Leo: tools, actions and access', () => {
   });
 
   it('refuses a tool the role may not use even when called directly', async () => {
-    const r = await runTool(await buildAssistantCtx(instructor), 'outstanding_fees', {});
+    const r = await runTool(await buildAssistantCtx(instructor), 'outstanding_fees', {}, deps);
     expect(r.ok).toBe(false);
-    const p = await prepareAction(await buildAssistantCtx(instructor), 'add_enquiry', { full_name: 'X Y', phone: '9876543210' });
+    const p = await prepareAction(await buildAssistantCtx(instructor), 'add_enquiry', { full_name: 'X Y', phone: '9876543210' }, deps);
     expect(p.card).toBeUndefined();
     expect(p.content).toMatch(/^Error:/);
   });
 
   it('keeps data inside the caller\'s studio', async () => {
-    const r = await runTool(await buildAssistantCtx(owner), 'list_enquiries', { search: 'Other Studio' });
+    const r = await runTool(await buildAssistantCtx(owner), 'list_enquiries', { search: 'Other Studio' }, deps);
     expect(r.ok).toBe(true);
     expect(JSON.parse(r.content).count).toBe(0);
   });
 
   it('prepares a card, saves only on Confirm, and only once', async () => {
     const ctx = await buildAssistantCtx(owner);
-    const prepared = await prepareAction(ctx, 'add_enquiry', { full_name: 'Leo Card Test', phone: '9876501234', interest: 'prenatal' });
+    const prepared = await prepareAction(ctx, 'add_enquiry', { full_name: 'Leo Card Test', phone: '9876501234', interest: 'prenatal' }, deps);
     expect(prepared.card?.type).toBe('lead.create');
     expect(await prisma.lead.count({ where: { tenantId: tenantA, fullName: 'Leo Card Test' } })).toBe(0);
 
@@ -152,11 +142,11 @@ describe('Assistant Leo: tools, actions and access', () => {
 
   it('does not run cancelled or expired cards', async () => {
     const ctx = await buildAssistantCtx(owner);
-    const a = await prepareAction(ctx, 'add_enquiry', { full_name: 'Leo Cancelled', phone: '9876501235' });
+    const a = await prepareAction(ctx, 'add_enquiry', { full_name: 'Leo Cancelled', phone: '9876501235' }, deps);
     await cancelAction(ctx, a.card!.id);
     expect((await executeAction(ctx, a.card!.id, deps)).status).toBe('error');
 
-    const b = await prepareAction(ctx, 'update_enquiry', { enquiry: 'Leo Card Test', status: 'CONTACTED' });
+    const b = await prepareAction(ctx, 'update_enquiry', { enquiry: 'Leo Card Test', status: 'CONTACTED' }, deps);
     expect(b.card).toBeDefined();
     await prisma.assistantAction.update({ where: { id: b.card!.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
     expect(await executeAction(ctx, b.card!.id, deps)).toMatchObject({ status: 'error', message: expect.stringMatching(/expired/i) });
@@ -164,7 +154,7 @@ describe('Assistant Leo: tools, actions and access', () => {
   });
 
   it('asks for details instead of guessing', async () => {
-    const r = await prepareAction(await buildAssistantCtx(owner), 'update_enquiry', { enquiry: 'Nobody Matches This' , status: 'LOST' });
+    const r = await prepareAction(await buildAssistantCtx(owner), 'update_enquiry', { enquiry: 'Nobody Matches This' , status: 'LOST' }, deps);
     expect(r.card).toBeUndefined();
     expect(JSON.parse(r.content).status).toBe('needs_details');
   });
@@ -179,38 +169,39 @@ describe('Assistant Leo: tools, actions and access', () => {
 
   it('enrolls in a batch on Confirm (V2) and shows the student in the batch', async () => {
     const ctx = await buildAssistantCtx(owner);
-    const p = await prepareAction(ctx, 'enroll_in_batch', { student: 'Leo Student Kavya', batch: 'Leo Morning Batch' });
+    const p = await prepareAction(ctx, 'enroll_in_batch', { student: 'Leo Student Kavya', batch: 'Leo Morning Batch' }, deps);
     expect(p.card?.type).toBe('batch.enroll');
     expect(p.card?.lines.find((l) => l.label === 'Fee package')?.value).toMatch(/Monthly/);
     expect(await prisma.batchEnrollment.count({ where: { tenantId: tenantA, studentId } })).toBe(0);
     expect(await executeAction(ctx, p.card!.id, deps)).toMatchObject({ status: 'completed' });
     const e = await prisma.batchEnrollment.findFirstOrThrow({ where: { tenantId: tenantA, studentId, batchId } });
     expect(e.startDate?.toISOString()).toMatch(/T00:00:00\.000Z$/);
-    const again = await prepareAction(ctx, 'enroll_in_batch', { student: 'Kavya', batch: 'Leo Morning Batch' });
+    expect(e.endDate).toBeNull(); // a monthly student stays in the class; the fee runs by paid-until
+    const again = await prepareAction(ctx, 'enroll_in_batch', { student: 'Kavya', batch: 'Leo Morning Batch' }, deps);
     expect(JSON.parse(again.content)).toMatchObject({ status: 'needs_details', message: expect.stringMatching(/already enrolled/) });
-    const roster = JSON.parse((await runTool(ctx, 'batch_students', { batch: 'Leo Morning Batch' })).content);
+    const roster = JSON.parse((await runTool(ctx, 'batch_students', { batch: 'Leo Morning Batch' }, deps)).content);
     expect(roster.students.map((x: { name: string }) => x.name)).toEqual(['Leo Student Kavya']);
   });
 
   it('marks attendance for a started class and reports it on the sheet', async () => {
     const ctx = await buildAssistantCtx(instructor);
-    const before = JSON.parse((await runTool(ctx, 'class_attendance', { class_id: sessionId })).content);
+    const before = JSON.parse((await runTool(ctx, 'class_attendance', { class_id: sessionId }, deps)).content);
     expect(before.summary).toMatchObject({ expected: 1, notMarked: 1 });
-    const p = await prepareAction(ctx, 'mark_attendance', { class_id: sessionId, status: 'PRESENT', everyone_else: true });
+    const p = await prepareAction(ctx, 'mark_attendance', { class_id: sessionId, status: 'PRESENT', everyone_else: true }, deps);
     expect(p.card?.type).toBe('session.attendance');
     expect(await executeAction(ctx, p.card!.id, deps)).toMatchObject({ status: 'completed' });
-    const after = JSON.parse((await runTool(ctx, 'class_attendance', { class_id: sessionId })).content);
+    const after = JSON.parse((await runTool(ctx, 'class_attendance', { class_id: sessionId }, deps)).content);
     expect(after.summary).toMatchObject({ present: 1, notMarked: 0 });
     const t = todayInTz('Asia/Kolkata');
-    const classes = JSON.parse((await runTool(ctx, 'list_classes', { from: addDays(t, -1), to: t })).content);
+    const classes = JSON.parse((await runTool(ctx, 'list_classes', { from: addDays(t, -1), to: t }, deps)).content);
     expect(classes.classes.find((c: { id: string }) => c.id === sessionId)).toMatchObject({ studentsExpected: 1, present: 1 });
   });
 
   it("shows a teacher only their own batches, without fees", async () => {
-    const r = JSON.parse((await runTool(await buildAssistantCtx(instructor), 'list_batches', {})).content);
+    const r = JSON.parse((await runTool(await buildAssistantCtx(instructor), 'list_batches', {}, deps)).content);
     expect(r.batches.map((b: { name: string }) => b.name)).toEqual(['Leo Morning Batch']);
     expect(r.batches[0].fees).toBeUndefined();
-    const own = JSON.parse((await runTool(await buildAssistantCtx(owner), 'list_batches', {})).content);
+    const own = JSON.parse((await runTool(await buildAssistantCtx(owner), 'list_batches', {}, deps)).content);
     expect(own.batches.map((b: { name: string }) => b.name)).toEqual(expect.arrayContaining(['Leo Morning Batch', 'Leo Evening Batch']));
     expect(own.batches.find((b: { id: string }) => b.id === batchId).fees[0]).toMatchObject({ package: 'Monthly', price: 2500 });
     expect(otherBatchId).toBeTruthy();

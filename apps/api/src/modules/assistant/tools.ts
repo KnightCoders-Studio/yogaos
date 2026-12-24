@@ -6,9 +6,13 @@ import { prisma } from '@yogaos/database';
 import { applyBranchFilter } from '../../common/utils/branch-scope.util.js';
 import { FRONT_DESK, SCHEDULE_ROLES, addDays, dayBounds, fmtTime, todayInTz, type AssistantCtx } from './context.js';
 import type { NeutralTool } from './providers/types.js';
+import { yttcTraineeIds } from '../institute/yttc-trainee.js';
+import { yttcProgress } from '../institute/yttc-progress.js';
+import type { LeoServices } from './services.js';
+import { STUDIO_TOOLS, financeExtras, waitingForStudio, yttcClassId, yttcClasses, yttcSheet } from './studio-tools.js';
 
 type ToolResult = { ok: true; content: string } | { ok: false; content: string };
-type ToolDef<S extends z.ZodTypeAny> = {
+export type ToolDef<S extends z.ZodTypeAny> = {
   name: string;
   label: string;
   description: string;
@@ -17,7 +21,7 @@ type ToolDef<S extends z.ZodTypeAny> = {
   allowed: (ctx: AssistantCtx) => boolean;
   /** shown to the model when not allowed */
   denied: string;
-  run: (ctx: AssistantCtx, input: z.output<S>) => Promise<unknown>;
+  run: (ctx: AssistantCtx, input: z.output<S>, s: LeoServices) => Promise<unknown>;
 };
 
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
@@ -29,6 +33,8 @@ const scheduleRoles = (ctx: AssistantCtx) => ctx.isRole(...SCHEDULE_ROLES);
 const isUuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.trim());
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const LIVE_BATCH = ['ACTIVE', 'PUBLISHED'] as const;
+/** A dated class (uuid) or a YTTC class (yttc:lesson:batch). */
+export const CLASS_ID = /^(yttc:[0-9a-f-]{36}:([0-9a-f-]{36}|none)|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
 /** Wrapped in AND so it never clashes with a tool's own OR filter. */
 export const branchWhere = (ctx: AssistantCtx, field = 'branchId', includeNull = false) => ({ AND: [applyBranchFilter(field, null, ctx.branchScope, includeNull)] });
@@ -76,7 +82,7 @@ export async function findBatches(ctx: AssistantCtx, ref: string, take = 5) {
     },
     take,
     orderBy: { name: 'asc' },
-    select: { id: true, name: true, status: true, branchId: true, capacity: true, branch: { select: { name: true } } },
+    select: { id: true, name: true, status: true, category: true, branchId: true, capacity: true, branch: { select: { name: true } } },
   });
 }
 
@@ -92,12 +98,12 @@ export const TOOLS: ToolDef<any>[] = [
   {
     name: 'studio_summary',
     label: 'Checking the studio summary',
-    description: "A day's snapshot (default today): classes, students expected, attendance marked, new enquiries, follow-ups due, enrollments ending soon, and with billing access fees collected and dues.",
+    description: "A day's snapshot (default today): classes, YTTC classes, students expected, attendance marked, new enquiries, follow-ups due, active students, what waits for the studio's confirmation, and with billing access fees collected and dues.",
     parameters: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD' } }, additionalProperties: false },
     schema: z.object({ date: dateArg.optional() }),
     allowed: (ctx) => ctx.isRole(...SCHEDULE_ROLES, 'ACCOUNTANT'),
     denied: "This role can't see the studio summary.",
-    run: async (ctx, { date }) => {
+    run: async (ctx, { date }, s) => {
       const d = date ?? todayInTz(ctx.org.timezone);
       const { start, end } = dayBounds(d, ctx.org.timezone);
       const out: Record<string, unknown> = { date: d };
@@ -113,6 +119,8 @@ export const TOOLS: ToolDef<any>[] = [
         const perBatch = new Map(expected.map((e) => [e.batchId, e._count]));
         const marks = sessions.flatMap((s) => s.sessionAttendances);
         out.classes = sessions.length;
+        const training = await yttcClasses(ctx, s, d, d);
+        if (training.length) out.yttcClasses = training.length;
         out.studentsExpected = sessions.reduce((a, s) => a + (s.batchId ? perBatch.get(s.batchId) ?? 0 : 0), 0);
         out.attendance = {
           present: marks.filter((m) => m.status === 'PRESENT' || m.status === 'LATE').length,
@@ -124,6 +132,7 @@ export const TOOLS: ToolDef<any>[] = [
         const leadScope = { tenantId: ctx.tenantId, ...branchWhere(ctx, 'branchId', true) };
         out.newEnquiries = await prisma.lead.count({ where: { ...leadScope, createdAt: { gte: start, lt: end } } });
         out.followUpsDue = await prisma.lead.count({ where: { ...leadScope, status: { in: ['NEW', 'CONTACTED', 'TRIAL_BOOKED'] }, followUpDate: { lt: end } } });
+        out.activeStudents = await prisma.student.count({ where: { tenantId: ctx.tenantId, deletedAt: null, status: 'ACTIVE', ...branchWhere(ctx, 'homeBranchId') } });
         out.enrollmentsEndingIn7Days = await prisma.batchEnrollment.count({
           where: { tenantId: ctx.tenantId, status: 'ACTIVE', endDate: { gte: start, lt: new Date(end.getTime() + 7 * 86_400_000) }, ...branchWhere(ctx) },
         });
@@ -143,13 +152,20 @@ export const TOOLS: ToolDef<any>[] = [
         out.feesCollected = { amount: money(paid._sum.amount), payments: paid._count };
         out.outstandingDues = { amount: money(due._sum?.balanceDue), invoices: due._count };
       }
+      if (frontDesk(ctx) || ctx.isRole('ACCOUNTANT')) {
+        const fees = await s.fees.feesDue(ctx.tenantId, ctx.branchScope);
+        out.classFees = { overdue: fees.counts.OVERDUE, dueSoon: fees.counts.DUE_SOON, neverPaid: fees.counts.NOT_SET };
+      }
+      const w = await waitingForStudio(ctx, s);
+      const waiting = { classJoinRequests: w.joinRequests?.length, yttcCoursePayments: w.coursePurchases?.length, shopOrders: w.shopOrders?.length, refundRequests: w.refundRequests?.length };
+      if (Object.values(waiting).some((n) => n !== undefined)) out.waitingForStudio = waiting;
       return out;
     },
   },
   {
     name: 'list_batches',
     label: 'Checking batches',
-    description: 'Batches (regular classes and YTTC) with days, time, teacher, branch, students enrolled / capacity and fee packages. Use for batches, timings, fees, pricing, "kaunsa batch".',
+    description: 'Batches (regular classes and YTTC) with days, time, teacher, branch, students enrolled / capacity and fee packages. Use for batches, timings, fees, pricing, "kaunsa batch". A YTTC batch has no weekly days or package: its dates come from the course syllabus and its fee is on the course (yttc_overview).',
     parameters: { type: 'object', properties: { search: { type: 'string', description: 'batch name (optional)' }, include_inactive: { type: 'boolean' } }, additionalProperties: false },
     schema: z.object({ search: z.string().max(80).optional(), include_inactive: z.boolean().optional() }),
     allowed: scheduleRoles,
@@ -183,7 +199,8 @@ export const TOOLS: ToolDef<any>[] = [
           instructor: { select: { fullName: true } },
           weeklySlots: { where: { isActive: true }, orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }], select: { dayOfWeek: true, startTime: true, endTime: true } },
           pricingPackages: { where: { isActive: true }, orderBy: { sortOrder: 'asc' }, select: { name: true, intervalType: true, durationDays: true, effectivePrice: true, price: true } },
-          _count: { select: { enrollments: { where: { status: 'ACTIVE' } } } },
+          _count: { select: { enrollments: { where: { status: 'ACTIVE' } }, InstituteEnrollment_batchId_back: { where: { status: 'ACTIVE' } } } },
+          courseOfferings: { select: { course: { select: { name: true } } } },
         },
       });
       const showFees = frontDesk(ctx);
@@ -204,12 +221,11 @@ export const TOOLS: ToolDef<any>[] = [
             mode: b.deliveryMode,
             branch: b.branch.name,
             teacher: b.instructor?.fullName,
-            schedule: slots,
-            starts: day(b.startDate),
-            ends: day(b.endDate),
-            enrolled: b._count.enrollments,
+            ...(b.category === 'YTTC'
+              ? { schedule: 'follows the course syllabus', course: b.courseOfferings.map((o) => o.course.name).join(', ') || 'not assigned to a course yet', trainees: b._count.InstituteEnrollment_batchId_back }
+              : { schedule: slots, starts: day(b.startDate), ends: day(b.endDate) ?? 'no end (monthly)', enrolled: b._count.enrollments }),
             capacity: b.capacity ?? undefined,
-            ...(showFees
+            ...(showFees && b.category !== 'YTTC'
               ? { fees: b.pricingPackages.map((p) => ({ package: p.name, every: p.intervalType === 'CUSTOM' ? `${p.durationDays} days` : p.intervalType.toLowerCase(), price: money(p.effectivePrice), ...(Number(p.price) !== Number(p.effectivePrice) ? { before_discount: money(p.price) } : {}) })) }
               : {}),
           };
@@ -276,7 +292,7 @@ export const TOOLS: ToolDef<any>[] = [
   {
     name: 'find_students',
     label: 'Looking up students',
-    description: 'Search students by name, phone or email, or list them by status. Shows the batches each one is enrolled in. Use before any action that needs a specific student.',
+    description: 'Search students by name, phone or email, or list them by status. Shows whether each one is a regular student or a YTTC trainee, and their batches. Use before any action that needs a specific student.',
     parameters: {
       type: 'object',
       properties: {
@@ -299,6 +315,7 @@ export const TOOLS: ToolDef<any>[] = [
             select: { id: true, fullName: true, mobilePhone: true, email: true, status: true, hasHealthAlert: true, homeBranch: { select: { name: true } } },
           });
       const list = status ? base.filter((s) => s.status === status) : base;
+      const trainees = await yttcTraineeIds(prisma, ctx.tenantId, list.map((s) => s.id));
       const enr = await prisma.batchEnrollment.findMany({
         where: { tenantId: ctx.tenantId, studentId: { in: list.map((s) => s.id) }, status: { in: ['ACTIVE', 'PAUSED'] } },
         select: { studentId: true, status: true, endDate: true, batch: { select: { name: true } } },
@@ -320,6 +337,7 @@ export const TOOLS: ToolDef<any>[] = [
           phone: s.mobilePhone,
           email: s.email ?? undefined,
           status: s.status,
+          type: trainees.has(s.id) ? 'YTTC trainee' : 'student',
           branch: s.homeBranch?.name,
           healthAlert: s.hasHealthAlert || undefined,
           batches: enr.filter((e) => e.studentId === s.id).map((e) => `${e.batch.name}${e.status === 'PAUSED' ? ' (paused)' : ''}${e.endDate ? ` till ${day(e.endDate)}` : ''}`),
@@ -331,12 +349,12 @@ export const TOOLS: ToolDef<any>[] = [
   {
     name: 'student_details',
     label: 'Opening the student profile',
-    description: "One student's profile: batch enrollments, recent attendance with counts, and with billing access unpaid invoices. Pass the student id or a name / phone.",
+    description: "One student's or YTTC trainee's profile: batches, class fees (paid until), recent attendance with counts, YTTC course progress, and with billing access unpaid invoices. Pass the student id or a name / phone.",
     parameters: { type: 'object', properties: { student: { type: 'string', description: 'student id, name or phone' } }, required: ['student'], additionalProperties: false },
     schema: z.object({ student: z.string().min(2).max(100) }),
     allowed: frontDesk,
     denied: "This role can't open student profiles.",
-    run: async (ctx, { student }) => {
+    run: async (ctx, { student }, svc) => {
       const matches = await findStudentsByText(ctx, student, 5);
       if (!matches.length) return { status: 'not_found', message: `No student matches "${student}".` };
       if (matches.length > 1 && !isUuid(student)) return { status: 'ambiguous', options: matches.map((m) => `${m.fullName} (${m.mobilePhone})`) };
@@ -360,6 +378,12 @@ export const TOOLS: ToolDef<any>[] = [
         }),
         prisma.sessionAttendance.groupBy({ by: ['status'], where: { tenantId: ctx.tenantId, studentId: s.id }, _count: true }),
       ]);
+      const trainee = (await yttcTraineeIds(prisma, ctx.tenantId, [s.id])).has(s.id);
+      const courses = trainee
+        ? await prisma.instituteEnrollment.findMany({ where: { tenantId: ctx.tenantId, studentId: s.id, rel_courseId: { kind: 'YTTC' } }, take: 5, select: { id: true, status: true, trainingMinutes: true, attendancePercent: true, rel_courseId: { select: { name: true, hours: true } }, rel_batchId: { select: { name: true } } } })
+        : [];
+      const progress = (await Promise.all(courses.map((c) => yttcProgress(ctx.tenantId, c.id)))).flat();
+      const fees = (await svc.fees.feesDue(ctx.tenantId, ctx.branchScope, 3650)).rows.filter((r) => r.studentId === s.id);
       const unpaid = canInvoices(ctx)
         ? await prisma.taxInvoice.findMany({
             where: { tenantId: ctx.tenantId, studentId: s.id, status: { in: ['ISSUED', 'PARTIALLY_PAID'] } },
@@ -374,7 +398,22 @@ export const TOOLS: ToolDef<any>[] = [
         status: s.status,
         branch: s.homeBranch?.name,
         healthAlert: s.hasHealthAlert || undefined,
+        type: trainee ? 'YTTC trainee' : 'student',
         memberSince: day(s.createdAt),
+        ...(trainee
+          ? {
+              yttcCourses: courses.length
+                ? courses.map((c) => ({
+                    course: c.rel_courseId.name,
+                    batch: c.rel_batchId?.name,
+                    status: c.status,
+                    hours: `${Math.round(c.trainingMinutes / 6) / 10} of ${c.rel_courseId.hours}`,
+                    attendance: `${c.attendancePercent}%`,
+                    leftForCertificate: progress.find((p) => p.enrollmentId === c.id)?.checks.filter((x) => !x.done).map((x) => `${x.label}: ${x.detail}`),
+                  }))
+                : 'no course yet: they choose and buy one on their own dashboard',
+            }
+          : {}),
         enrollments: enrollments.map((e) => ({
           enrollmentId: e.id,
           batch: e.batch.name,
@@ -382,6 +421,7 @@ export const TOOLS: ToolDef<any>[] = [
           package: e.pricingPackage ? `${e.pricingPackage.name} (${money(e.pricingPackage.effectivePrice)})` : undefined,
           from: day(e.startDate),
           till: day(e.endDate),
+          paidUntil: e.status === 'ACTIVE' ? fees.find((f) => f.enrollmentId === e.id)?.paidUntil ?? (fees.some((f) => f.enrollmentId === e.id) ? 'no fee recorded yet' : undefined) : undefined,
         })),
         attendanceCounts: Object.fromEntries(counts.map((c) => [c.status.toLowerCase(), c._count])),
         recentAttendance: recent.map((r) => ({ class: sessionName(r.session), when: fmtTime(r.session.startTimestamp, tz), status: r.status })),
@@ -392,7 +432,7 @@ export const TOOLS: ToolDef<any>[] = [
   {
     name: 'list_classes',
     label: 'Checking the class schedule',
-    description: "Class sessions on a day or range (default today): batch, time, teacher, branch, students expected and attendance marked. Returns each class id for class_attendance and mark_attendance.",
+    description: "Classes on a day or range (default today): regular batch classes and YTTC classes (yttcClasses, from the syllabus) with time, teacher, students expected and attendance marked. Returns each class id for class_attendance and mark_attendance.",
     parameters: {
       type: 'object',
       properties: { from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, search: { type: 'string', description: 'batch, class or teacher' } },
@@ -401,7 +441,7 @@ export const TOOLS: ToolDef<any>[] = [
     schema: z.object({ from: dateArg.optional(), to: dateArg.optional(), search: z.string().max(80).optional() }),
     allowed: scheduleRoles,
     denied: "This role can't see the class schedule.",
-    run: async (ctx, { from, to, search }) => {
+    run: async (ctx, { from, to, search }, svc) => {
       const tz = ctx.org.timezone;
       const f = from ?? todayInTz(tz);
       const t = to ?? f;
@@ -447,10 +487,19 @@ export const TOOLS: ToolDef<any>[] = [
       const enrolled = batchIds.length
         ? await prisma.batchEnrollment.findMany({ where: { tenantId: ctx.tenantId, batchId: { in: batchIds }, status: 'ACTIVE' }, select: { batchId: true, startDate: true, endDate: true } })
         : [];
+      const training = await yttcClasses(ctx, svc, f, t, search);
       return {
         from: f,
         to: t,
         count: sessions.length,
+        ...(training.length
+          ? {
+              yttcClasses: training.slice(0, 60).map(({ g, c }) => ({
+                id: yttcClassId(c.id, g.batchId), class: c.title, type: c.kind, course: g.courseName, batch: g.batchName ?? undefined, courseDay: c.dayNumber, date: c.date, time: c.startTime ?? 'no time set',
+                minutes: c.minutes, teacher: g.teacherName ?? undefined, trainees: g.trainees, attendance: c.state === 'HELD' ? 'taken' : 'not taken',
+              })),
+            }
+          : {}),
         classes: sessions.map((s) => {
           const dayKey = day(s.sessionDate)!;
           const expected = enrolled.filter((e) => e.batchId === s.batchId && (!e.startDate || day(e.startDate)! <= dayKey) && (!e.endDate || day(e.endDate)! >= dayKey)).length;
@@ -477,10 +526,15 @@ export const TOOLS: ToolDef<any>[] = [
     label: 'Opening the class attendance',
     description: 'Attendance sheet of one class session: every student expected (from the batch) with present / absent / late / excused or not marked. Pass the class id from list_classes.',
     parameters: { type: 'object', properties: { class_id: { type: 'string' } }, required: ['class_id'], additionalProperties: false },
-    schema: z.object({ class_id: z.string().uuid('pass the class id from list_classes') }),
+    schema: z.object({ class_id: z.string().regex(CLASS_ID, 'pass the class id from list_classes') }),
     allowed: scheduleRoles,
     denied: "This role can't see class attendance.",
-    run: async (ctx, { class_id }) => {
+    run: async (ctx, { class_id }, s) => {
+      if (class_id.startsWith('yttc:')) {
+        const t = await yttcSheet(ctx, s, class_id);
+        if (!t) return { status: 'not_found', message: 'YTTC class not found (or not visible to this user).' };
+        return { class: t.name, date: t.date, time: t.startTime, teacher: t.teacher, summary: t.summary, trainees: t.students.map((x) => ({ name: x.name, attendance: x.status ?? 'not marked' })) };
+      }
       const sheet = await attendanceSheet(ctx, class_id);
       if (!sheet) return { status: 'not_found', message: 'Class not found (or not visible to this user).' };
       return {
@@ -551,12 +605,25 @@ export const TOOLS: ToolDef<any>[] = [
   {
     name: 'outstanding_fees',
     label: 'Checking pending fees',
-    description: "Unpaid and partly paid invoices (who owes how much), largest first, with the total.",
+    description: "Who has to pay: class fees that are overdue, due soon or never recorded (by paid-until date), and with billing access unpaid invoices. Use for 'fees baaki', dues, renewals.",
     parameters: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 30 } }, additionalProperties: false },
     schema: z.object({ limit: z.number().int().min(1).max(30).optional() }),
-    allowed: canInvoices,
+    allowed: (ctx) => canInvoices(ctx) || frontDesk(ctx),
     denied: "This role doesn't have billing access, so fees can't be shown.",
-    run: async (ctx, { limit }) => {
+    run: async (ctx, { limit }, s) => {
+      const fees = ctx.isRole(...FRONT_DESK, 'ACCOUNTANT') ? await s.fees.feesDue(ctx.tenantId, ctx.branchScope) : null;
+      const order = { OVERDUE: 0, NOT_SET: 1, DUE_SOON: 2 } as Record<string, number>;
+      const classFees = fees && {
+        overdue: fees.counts.OVERDUE,
+        overdueAmount: fees.overdueAmount,
+        dueSoon: fees.counts.DUE_SOON,
+        noFeeRecorded: fees.counts.NOT_SET,
+        list: [...fees.rows]
+          .sort((a, b) => (order[a.feeStatus] ?? 9) - (order[b.feeStatus] ?? 9) || (a.daysLeft ?? 0) - (b.daysLeft ?? 0))
+          .slice(0, limit ?? 15)
+          .map((r) => ({ name: r.studentName, phone: r.studentPhone, batch: r.batchName, package: r.packageName ?? undefined, fee: r.packagePrice ?? undefined, status: r.feeStatus === 'NOT_SET' ? 'no fee recorded yet' : r.feeStatus === 'OVERDUE' ? 'overdue' : 'due soon', paidUntil: r.paidUntil ?? undefined })),
+      };
+      if (!canInvoices(ctx)) return { currency: ctx.org.currency, classFees };
       const where = { tenantId: ctx.tenantId, status: { in: ['ISSUED', 'PARTIALLY_PAID'] as ('ISSUED' | 'PARTIALLY_PAID')[] }, ...branchWhere(ctx, 'branchId', true) };
       const [rows, total] = await Promise.all([
         prisma.taxInvoice.findMany({ where, orderBy: { balanceDue: 'desc' }, take: limit ?? 15, select: { invoiceNumber: true, customerName: true, customerPhone: true, balanceDue: true, totalAmount: true, issueDate: true, dueDate: true, status: true } }),
@@ -564,21 +631,22 @@ export const TOOLS: ToolDef<any>[] = [
       ]);
       return {
         currency: ctx.org.currency,
-        totalDue: money(total._sum?.balanceDue),
-        invoices: total._count,
-        list: rows.map((r) => ({ invoice: r.invoiceNumber, name: r.customerName, phone: r.customerPhone, due: money(r.balanceDue), total: money(r.totalAmount), issued: day(r.issueDate), dueDate: day(r.dueDate), status: r.status })),
+        ...(classFees ? { classFees } : {}),
+        invoicesTotalDue: money(total._sum?.balanceDue),
+        unpaidInvoices: total._count,
+        invoices: rows.map((r) => ({ invoice: r.invoiceNumber, name: r.customerName, phone: r.customerPhone, due: money(r.balanceDue), total: money(r.totalAmount), issued: day(r.issueDate), dueDate: day(r.dueDate), status: r.status })),
       };
     },
   },
   {
     name: 'collections_summary',
     label: 'Adding up collections',
-    description: "Money collected in a date range (default this month): total, by payment mode, refunds and net.",
+    description: "Money in a date range (default this month): fees collected, by payment mode and batch, refunds, net, and for owner / accountant shop sales, expenses, teacher pay and what is left.",
     parameters: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, additionalProperties: false },
     schema: z.object({ from: dateArg.optional(), to: dateArg.optional() }),
     allowed: (ctx) => ctx.can('billing:view_financials'),
     denied: "This role can't see financial reports.",
-    run: async (ctx, { from, to }) => {
+    run: async (ctx, { from, to }, s) => {
       const tz = ctx.org.timezone;
       const today = todayInTz(tz);
       const f = from ?? `${today.slice(0, 8)}01`;
@@ -589,7 +657,7 @@ export const TOOLS: ToolDef<any>[] = [
       const scope = { tenantId: ctx.tenantId, ...branchWhere(ctx, 'branchId', true) };
       const [byMode, refunds] = await Promise.all([
         prisma.paymentTransaction.groupBy({ by: ['paymentMode'], where: { ...scope, paidAt: { gte: start, lt: end }, status: { in: ['COMPLETED', 'PARTIALLY_REFUNDED', 'REFUNDED'] } }, _sum: { amount: true }, _count: true }),
-        prisma.refundRecord.aggregate({ where: { tenantId: ctx.tenantId, createdAt: { gte: start, lt: end }, status: 'COMPLETED' }, _sum: { amount: true }, _count: true }),
+        prisma.refundRecord.aggregate({ where: { tenantId: ctx.tenantId, payment: branchWhere(ctx, 'branchId', true), createdAt: { gte: start, lt: end }, status: 'COMPLETED' }, _sum: { amount: true }, _count: true }),
       ]);
       const gross = byMode.reduce((a, m) => a + Number(m._sum.amount ?? 0), 0);
       return {
@@ -600,13 +668,14 @@ export const TOOLS: ToolDef<any>[] = [
         refunds: money(refunds._sum.amount),
         net: money(gross - Number(refunds._sum.amount ?? 0)),
         byMode: byMode.map((m) => ({ mode: m.paymentMode, amount: money(m._sum.amount), payments: m._count })),
+        ...(await financeExtras(ctx, s, f, t)),
       };
     },
   },
   {
     name: 'ending_enrollments',
     label: 'Checking enrollments that end soon',
-    description: "Batch enrollments ending within the next N days (default 7): renewals due. Use for 'kiska plan / fees khatam ho raha hai', 'renewals'.",
+    description: "Students whose batch enrollment itself ends within N days (fixed duration batches; default 7). Monthly students have no end date: for whose fee is over or due, use outstanding_fees.",
     parameters: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 60 } }, additionalProperties: false },
     schema: z.object({ days: z.number().int().min(1).max(60).optional() }),
     allowed: frontDesk,
@@ -687,6 +756,7 @@ export const TOOLS: ToolDef<any>[] = [
       };
     },
   },
+  ...STUDIO_TOOLS,
 ];
 
 /** Everyone expected in a class session (active V2 enrollments covering the day) plus anyone already marked. */
@@ -740,14 +810,14 @@ export function readToolsFor(ctx: AssistantCtx): NeutralTool[] {
   return TOOLS.filter((t) => t.allowed(ctx)).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
 }
 
-export async function runTool(ctx: AssistantCtx, name: string, args: unknown): Promise<ToolResult> {
+export async function runTool(ctx: AssistantCtx, name: string, args: unknown, services: LeoServices): Promise<ToolResult> {
   const t = BY_NAME.get(name);
   if (!t) return { ok: false, content: `Unknown tool ${name}` };
   if (!t.allowed(ctx)) return { ok: false, content: t.denied };
   const parsed = t.schema.safeParse(args ?? {});
   if (!parsed.success) return { ok: false, content: `Invalid arguments: ${parsed.error.issues.map((i: z.core.$ZodIssue) => `${i.path.join('.') || 'input'} ${i.message}`).join('; ')}` };
   try {
-    return { ok: true, content: JSON.stringify(await t.run(ctx, parsed.data)) };
+    return { ok: true, content: JSON.stringify(await t.run(ctx, parsed.data, services)) };
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'lookup failed';
     return { ok: false, content: /access denied|forbidden/i.test(msg) ? "This user doesn't have access to that data." : `Lookup failed: ${msg.slice(0, 200)}` };

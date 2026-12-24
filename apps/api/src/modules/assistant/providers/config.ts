@@ -25,7 +25,7 @@ export const AI_PRESETS: Preset[] = [
   { id: 'groq', label: 'Groq', kind: 'openai', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', authHeader: 'bearer', extraBody: { reasoning_effort: 'low' }, maxTokens: 1200 },
   { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini', authHeader: 'bearer' },
   { id: 'openrouter', label: 'OpenRouter', kind: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b', authHeader: 'bearer' },
-  { id: 'gemini', label: 'Google Gemini', kind: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', authHeader: 'bearer' },
+  { id: 'gemini', label: 'Google Gemini', kind: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-3.5-flash-lite', authHeader: 'bearer' },
   { id: 'mistral', label: 'Mistral', kind: 'openai', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-large-latest', authHeader: 'bearer' },
   { id: 'deepseek', label: 'DeepSeek', kind: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', authHeader: 'bearer' },
   { id: 'together', label: 'Together AI', kind: 'openai', baseUrl: 'https://api.together.xyz/v1', model: 'openai/gpt-oss-120b', authHeader: 'bearer' },
@@ -42,7 +42,7 @@ export const CLAUDE_DEFAULT_MAX_TOKENS = 16000;
 export const DEFAULT_TIMEOUT_MS = 120_000;
 
 export const NOT_CONFIGURED =
-  'Leo is not set up yet. The server admin needs to add an AI key (for example GROQ_API_KEY, free at console.groq.com) on the API server.';
+  'Leo is not set up yet. The server admin needs to add an AI key (for example AI_PROVIDER=gemini with AI_API_KEY from aistudio.google.com, or GROQ_API_KEY from console.groq.com) on the API server.';
 
 const env = (k: string) => process.env[k]?.trim() || '';
 

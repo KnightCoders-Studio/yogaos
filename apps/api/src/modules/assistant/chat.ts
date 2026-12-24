@@ -15,22 +15,29 @@ const logger = getLogger('AssistantChat');
 
 export const SYSTEM_PROMPT = `You are Leo, the assistant inside the YogaOS management console of a yoga studio / institute. You help the team (owner, managers, front desk, teachers, accountants) with daily work: look up live data, open pages, and prepare changes the user confirms with one tap. You act as the current user, with exactly their role.
 
-How this studio works (YogaOS V2):
-- Students join a BATCH (e.g. "Sunrise Hatha Batch") with a fee package (monthly, 3-month...). That is a batch enrollment. There are no per-class bookings any more.
-- Each batch has weekly class sessions. Teachers mark ATTENDANCE per session: present, absent, late or excused.
-- New people come in as ENQUIRIES (leads). An enquiry becomes a student (convert_enquiry) before they can be enrolled in a batch.
-- YTTC teacher-training batches also have course students (admissions).
+How this studio works:
+- Two kinds of people. A STUDENT joins a class BATCH with a fee package (monthly, 3 months...). A YTTC TRAINEE is in teacher training and joins a YTTC course, never a class batch.
+- Regular batches have weekly classes. Fees run by "paid until": a monthly student has no end date, and each payment moves paid until ahead. The first and next fees are recorded in the Fees tab of the batch.
+- New people come in as ENQUIRIES (leads) and are converted to a student or, if they asked about teacher training, a YTTC trainee.
+- YTTC: the studio never assigns the course. The trainee signs in to their own dashboard, sees only YTTC courses, buys one (online or at studio), and the owner confirms the payment. The course has a syllabus (theory, practical, teaching practice by course day), which is also the timetable of its batch. A YTTC batch needs no dates or weekly schedule. Hours count only from attendance taken by a teacher; the certificate unlocks when hours, attendance, teaching practice, assignments and exams are complete.
+- Students can also ask for a class on the website or their dashboard. It waits under Join requests until the owner confirms the payment.
+- Attendance: offline classes by the face camera (not seen by the end of class = absent), or by the teacher by hand. Teachers are marked too, and absent classes are not paid in payroll.
+- SHOP: students order from their dashboard, the studio confirms the payment, and hands over with a 6-digit code only the student has. Then stock goes down. Students can ask for a refund with photos.
+- Reminders before class and for unmarked attendance are automatic.
 
 Language: reply in the user's language. English for English. For Hinglish reply in Hinglish written in Latin letters (e.g. "Aaj 3 classes hain"), never in Devanagari script unless the user writes Devanagari. Short, warm, friendly.
 
 Data rules:
 - Answer ONLY from tool results in this conversation. Never guess students, batches, fees, amounts or dates. If a fee or number is not in a tool result, say you don't have it.
 - Use the fewest tool calls: one well-filtered call is better than many. Don't repeat a call you already made.
-- Batches, timings, fees -> list_batches. Who is in a batch -> batch_students. Today's classes / attendance -> list_classes, then class_attendance for one class. A person -> find_students / student_details (find_students also shows matching enquiries).
+- Batches, timings, package prices -> list_batches. Who is in a batch -> batch_students. Classes and attendance (regular and YTTC) -> list_classes, then class_attendance for one class. A person -> find_students / student_details (find_students also shows matching enquiries).
+- Who has to pay -> outstanding_fees. Payments, requests or orders the studio must confirm -> waiting_for_studio. Income -> collections_summary. YTTC courses, fees, trainees, hours, certificates -> yttc_overview. Products -> shop_stock, orders -> shop_orders. Teacher attendance, salary, payslips -> teacher_pay.
+- "How do I / kaise / kahan se" -> app_help, then give its steps in the user's language, keeping page and button names exactly as written. Never make up a button or a step.
+- Overdue class fees and unpaid invoices are different lists: name both, don't add them together.
 - If a tool says the role has no access, say plainly that their role can't see it.
-- Amounts like ₹1,500. Dates in the studio time zone; turn "aaj", "kal", "parso", "Monday" into YYYY-MM-DD from Today in the context; write dates like "21 Dec".
+- Copy every amount, count and date exactly from the tool result, digit by digit. Amounts like ₹1,500. Dates in the studio time zone; turn "aaj", "kal", "parso", "Monday" into YYYY-MM-DD from Today in the context; write dates like "21 Dec".
 
-Changes (add_enquiry, update_enquiry, convert_enquiry, enroll_in_batch, change_enrollment, mark_attendance):
+Changes (add_enquiry, update_enquiry, convert_enquiry, enroll_in_batch, change_enrollment, mark_attendance, add_reminder):
 - You PREPARE, the user COMMITS. A write tool only shows a card with Confirm / Cancel; nothing is saved until Confirm.
 - If something required is missing, ask for all of it in one short line first. Never invent a phone number, name or emergency contact.
 - Call the write tool as soon as you know who and what. Don't ask about fee packages, branches or options yourself: the tool checks them and asks with real choices if needed. Never list choices that no tool returned.
@@ -38,7 +45,7 @@ Changes (add_enquiry, update_enquiry, convert_enquiry, enroll_in_batch, change_e
 - Say something is done ONLY when the conversation reports it was executed.
 - needs_details: ask its question in one short line and stop (options are shown as buttons). error: give the real reason.
 - "[App note: ...]" lines in earlier turns are written by the app. Never write or copy them.
-- Not possible here (payments, refunds, invoices, creating batches or packages): say so and offer to open the right page.
+- You can't do these yourself: record or confirm payments, refunds, invoices, shop orders, payslips, and creating batches, courses, products or teachers. The user can do them all in the app: give the steps from app_help and offer to open the page. Never say the app can't do it.
 
 Pages: to open a page call open_page and reply with one short line. Never write URL paths.
 
@@ -61,7 +68,7 @@ const LOW_BUDGET_TOOL_RESULT_CHARS = 6_000;
 const MAX_CHIPS = 8;
 const isLowBudget = (p: ResolvedProvider) => p.kind === 'openai' && (p.preset === 'groq' || /(^|[/.])groq\.com/i.test(p.baseUrl ?? p.endpointUrl ?? ''));
 
-const PERM_FLAGS = ['billing:view_financials', 'billing:record_payment', 'student:create', 'institute:admissions_manage'];
+const PERM_FLAGS = ['billing:view_financials', 'billing:record_payment', 'student:create', 'institute:admissions_manage', 'institute:academics_manage', 'institute:store_manage', 'payroll:view'];
 
 export function contextBlock(ctx: AssistantCtx) {
   const t = todayInTz(ctx.org.timezone);
@@ -96,17 +103,17 @@ const SNAPSHOT_TOOLS: [string, Record<string, unknown>, number][] = [
   ['list_classes', {}, 3500],
   ['list_batches', {}, 3000],
   ['list_enquiries', { due_only: true }, 2500],
-  ['ending_enrollments', {}, 2000],
+  ['waiting_for_studio', {}, 2000],
   ['outstanding_fees', { limit: 10 }, 2500],
 ];
 
-async function buildSnapshot(ctx: AssistantCtx, emit: (e: ChatEvent) => void, used: string[]): Promise<string> {
+async function buildSnapshot(ctx: AssistantCtx, deps: ActionDeps, emit: (e: ChatEvent) => void, used: string[]): Promise<string> {
   const parts: string[] = [];
   const allowed = new Set(readToolsFor(ctx).map((t) => t.name));
   for (const [name, input, cap] of SNAPSHOT_TOOLS) {
     if (!allowed.has(name)) continue;
     emit({ type: 'tool', name, label: toolLabel(name) });
-    const r = await runTool(ctx, name, input);
+    const r = await runTool(ctx, name, input, deps);
     used.push(name);
     const body = r.ok ? r.content : JSON.stringify({ error: r.content });
     parts.push(`"${name}": ${body.length > cap ? body.slice(0, cap) + ' …(truncated)' : body}`);
@@ -219,6 +226,23 @@ const historyHasOpenCard = (turns: NeutralMessage[]) => turns.some((t) => t.role
 const HOW_TO_RE = /(?<![a-z])(?:kaise|how|why|where|kahan|matlab|meaning)(?![a-z])/i;
 export const FAKE_CARD_NOTICE = 'No confirmation card was created, so nothing is waiting for your confirm. Ask again if you want this change.';
 
+/** Rupee amounts in an answer that are in none of the sources (nor the sum or difference of two of their numbers). */
+export function unknownAmounts(answer: string, sources: string[]): string[] {
+  const num = (x: string) => Number(x.replace(/,/g, ''));
+  const said = [...new Set([...answer.matchAll(/(?:₹|(?<![a-z])rs\.?|(?<![a-z])inr)\s*(\d[\d,]*(?:\.\d+)?)/gi)].map((m) => m[1].replace(/,+$/, '')))];
+  if (!said.length) return [];
+  // Whole numbers only: the 1500 inside an id or a phone number is not an amount.
+  const known = new Set([0]);
+  for (const t of sources) for (const m of t.matchAll(/(?<![\w.+-])\d[\d,]*(?:\.\d+)?(?![\w-])/g)) known.add(num(m[0]));
+  const same = (a: number, b: number) => Math.abs(a - b) < 1; // answers may leave out paise
+  const list = [...known];
+  return said.filter((x) => {
+    const n = num(x);
+    return !list.some((a) => same(a, n) || list.some((b) => same(a + b, n) || same(a - b, n)));
+  });
+}
+export const amountNotice = (amounts: string[]) => `Please check ${amounts.map((a) => `₹${a}`).join(', ')} on the page before using it: this amount is not in the studio's records that I looked up.`;
+
 const STOP_NEEDS = (msg: string) =>
   `STOP: this tool already reported in this turn that details are missing: ${msg} Ask the user for them now and wait for the answer; do not call the tool again and do not ask the user to confirm (no confirmation card exists yet).`;
 const stableJson = (v: unknown): string =>
@@ -237,6 +261,12 @@ const TOPICS: [RegExp, string[]][] = [
   [/student|profile|member|sadhak|\d{6,}|pause|resume|cancel|stop|band kar|discontinue/i, ['find_students', 'student_details', 'change_enrollment', 'batch_students']],
   [/fee|fees|due|baaki|pending|unpaid|paid|collection|payment|invoice|revenue|cash|upi|paisa|paise|refund|kamai|income/i, ['outstanding_fees', 'collections_summary']],
   [/renew|expir|ending|khatam|end ho|valid/i, ['ending_enrollments', 'find_students']],
+  [/yttc|trainee|teacher training|course|syllabus|certificate|training hour/i, ['yttc_overview', 'list_classes']],
+  [/confirm|waiting|request|order|approve|pending/i, ['waiting_for_studio', 'shop_orders']],
+  [/shop|stock|product|inventory|order|\bsku\b|refund|\bmat\b/i, ['shop_orders', 'shop_stock']],
+  [/teacher|instructor|staff|salary|payroll|payslip|tankhwah/i, ['teacher_pay', 'list_teachers']],
+  [/remind|yaad|alert/i, ['list_reminders', 'add_reminder']],
+  [/kaise|how (do|to|can)|kaha se|kahan|steps|kya karu/i, ['app_help']],
   [/summary|overview|kaisa|kaise chal|dashboard|report|aaj ka|today'?s|status/i, ['studio_summary']],
 ];
 
@@ -290,6 +320,7 @@ export async function runChat(
   let answer = '';
   let pageOpened = false;
   const needsMemo = new Map<string, string>();
+  const looked: string[] = history.map((t) => t.content);
   const gate = new TextGate(emit);
   const flushText = () => {
     const t = gate.flush();
@@ -307,6 +338,11 @@ export async function runChat(
   const capped = (content: string) => (content.length > cap ? content.slice(0, cap) + ' …(truncated, ask a narrower question)' : content);
 
   const execTool: ExecTool = async (c) => {
+    const content = await runCall(c);
+    looked.push(content);
+    return content;
+  };
+  const runCall: ExecTool = async (c) => {
     flushText();
     progressed = true;
     const label = c.name === OPEN_PAGE_TOOL_NAME ? OPEN_PAGE_LABEL : isActionTool(c.name) ? actionLabel(c.name) : toolLabel(c.name);
@@ -330,7 +366,7 @@ export async function runChat(
       const memo = needsMemo.get(key);
       if (memo !== undefined) return STOP_NEEDS(memo);
       if (cards.length > 0) return 'Error: only ONE confirmation card per turn. Ask the user to confirm the current card first; prepare the next change after that.';
-      const r = await prepareAction(ctx, c.name, c.args);
+      const r = await prepareAction(ctx, c.name, c.args, deps);
       if (r.card) {
         cards.push(r.card.id);
         emitAction(r.card);
@@ -350,14 +386,14 @@ export async function runChat(
       return capped(r.content);
     }
 
-    const r = await runTool(ctx, c.name, c.args);
+    const r = await runTool(ctx, c.name, c.args, deps);
     return capped(r.ok ? r.content : `Error: ${r.content}`);
   };
 
   try {
     if (mode === 'native') {
       try {
-        const tools = toolsForQuestion(ctx, history);
+        const tools = isLowBudget(provider) ? toolsForQuestion(ctx, history) : toolsFor(ctx);
         const r =
           provider.kind === 'anthropic'
             ? await anthropicToolLoop(provider, { system: SYSTEM_PROMPT, messages: history, contextBlock: contextBlock(ctx), tools, emit: modelEmit, execTool, signal, maxIterations: MAX_ITERATIONS })
@@ -374,7 +410,8 @@ export async function runChat(
     }
     if (mode === 'context') {
       emit({ type: 'notice', message: "This model is answering from a data snapshot (it doesn't use live lookups), so details may be limited." });
-      const snap = await buildSnapshot(ctx, emit, used);
+      const snap = await buildSnapshot(ctx, deps, emit, used);
+      looked.push(snap);
       const system = SYSTEM_PROMPT + CONTEXT_MODE_PROMPT;
       const r =
         provider.kind === 'anthropic'
@@ -384,6 +421,8 @@ export async function runChat(
       flushText();
     }
     if (!cards.length && claimsCard(answer) && !historyHasOpenCard(history) && !HOW_TO_RE.test(lastUser)) emit({ type: 'notice', message: FAKE_CARD_NOTICE });
+    const odd = unknownAmounts(answer, looked);
+    if (odd.length) emit({ type: 'notice', message: amountNotice(odd) });
     emit({ type: 'done', tools: [...new Set(used)], stopReason });
   } catch (e) {
     if (signal?.aborted) return { tools: used, cards };

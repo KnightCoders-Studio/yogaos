@@ -12,43 +12,54 @@ export const PAGES: LeoPage[] = [
   { id: 'dashboard', label: 'Dashboard', route: '/dashboard', aliases: ['dashboard', 'home', 'overview', 'summary', 'aaj ka summary'] },
   { id: 'students', label: 'Students', route: '/students', aliases: ['students', 'student', 'members', 'member list', 'sadhaks', 'student list', 'स्टूडेंट्स'] },
   { id: 'leads', label: 'Enquiries', route: '/leads', aliases: ['leads', 'lead', 'enquiries', 'enquiry', 'inquiries', 'inquiry', 'trials', 'trial bookings', 'follow ups', 'follow up', 'लीड'] },
-  { id: 'schedule', label: 'Class schedule', route: '/classes/schedule', aliases: ['schedule', 'class schedule', 'timetable', 'calendar', 'classes today', 'classes', 'attendance', 'session attendance', 'roster', 'check in', 'checkin', 'bookings', 'booking'] },
+  { id: 'schedule', label: 'Class schedule', route: '/classes/schedule', aliases: ['schedule', 'class schedule', 'timetable', 'calendar', 'studio calendar', 'classes today', 'classes'] },
+  { id: 'class-attendance', label: 'Attendance', route: '/instructor/attendance', aliases: ['attendance', 'class attendance', 'mark attendance', 'session attendance', 'haazri', 'student attendance'] },
+  { id: 'new-batch', label: 'Create batch', route: '/classes/new', aliases: ['new batch', 'create batch', 'add batch', 'naya batch'] },
+  { id: 'join-requests', label: 'Join requests & payments', route: '/website/registrations', aliases: ['join requests', 'join request', 'registrations', 'web registrations', 'class requests', 'payments to confirm', 'pending payments', 'confirm payments'] },
+  { id: 'inventory', label: 'Inventory & Shop', route: '/inventory', aliases: ['inventory', 'shop', 'store', 'products', 'product', 'stock', 'dukaan', 'low stock', 'categories', 'sku', 'yttc kit'] },
+  { id: 'shop-orders', label: 'Shop orders', route: '/inventory?tab=orders', aliases: ['orders', 'order', 'shop orders', 'orders and sales', 'refund requests', 'counter sale'] },
+  { id: 'reminders', label: 'Reminders', route: '/reminders', aliases: ['reminders', 'reminder', 'alerts', 'notifications', 'yaad'] },
+  { id: 'chats', label: 'Chats', route: '/chats', aliases: ['chats', 'chat', 'messages', 'message'] },
   { id: 'classes', label: 'Classes & batches', route: '/classes', aliases: ['batches', 'batch', 'class types', 'classes and batches', 'enrollment', 'batch students', 'plans', 'pricing', 'packages', 'memberships', 'membership plans'] },
   { id: 'kiosk', label: 'Check-in kiosk', route: '/kiosk', aliases: ['kiosk', 'check in kiosk', 'self check in'] },
-  { id: 'invoices', label: 'Invoices', route: '/billing/invoices', aliases: ['invoices', 'invoice', 'fees', 'fee', 'payments', 'collect fees', 'dues', 'bill', 'bills'] },
-  { id: 'billing', label: 'Billing', route: '/billing', aliases: ['billing', 'gst', 'tax settings'] },
-  { id: 'finance', label: 'Finance', route: '/finance', aliases: ['finance', 'revenue', 'collections', 'profit', 'finance report'] },
+  { id: 'invoices', label: 'Payments & invoices', route: '/billing/invoices', aliases: ['invoices', 'invoice', 'fees', 'fee', 'payments', 'collect fees', 'dues', 'bill', 'bills'] },
+  { id: 'billing', label: 'Refunds & payment setup', route: '/billing', aliases: ['billing', 'gst', 'tax settings', 'refunds', 'refund', 'payment setup', 'payment gateway', 'credit notes', 'reconciliation'] },
+  { id: 'finance', label: 'Finance summary', route: '/finance', aliases: ['finance', 'revenue', 'collections', 'profit', 'finance report'] },
   { id: 'reports', label: 'Reports', route: '/reports', aliases: ['reports', 'report', 'analytics'] },
   { id: 'face-attendance', label: 'Face attendance', route: '/face-attendance', aliases: ['face attendance', 'face detection', 'face recognition', 'camera attendance', 'camera', 'register face'] },
-  { id: 'website', label: 'Website builder', route: '/website', aliases: ['website', 'website builder', 'site', 'web registrations', 'registrations'] },
-  { id: 'payroll', label: 'Payroll', route: '/payroll', aliases: ['payroll', 'salary', 'salaries', 'teacher pay', 'payouts'] },
+  { id: 'website', label: 'Website builder', route: '/website', aliases: ['website', 'website builder', 'site', 'public page', 'logo'] },
+  { id: 'payroll', label: 'Teacher payroll', route: '/payroll', aliases: ['payroll', 'payslip', 'payslips', 'salary', 'salaries', 'teacher pay', 'payouts'] },
   { id: 'teacher-attendance', label: 'Teacher attendance', route: '/payroll/attendance', aliases: ['teacher attendance', 'staff attendance', 'teacher report'] },
   { id: 'teachers', label: 'Teachers', route: '/teachers', aliases: ['teachers', 'teacher', 'instructors', 'staff', 'team'] },
-  { id: 'admissions', label: 'Admissions', route: '/admissions', aliases: ['admissions', 'admission', 'applications', 'course applications', 'recruitment'] },
-  { id: 'yttc', label: 'Teacher training (YTTC)', route: '/yttc', aliases: ['yttc', 'teacher training', 'ttc', 'courses', 'course'] },
-  { id: 'institute', label: 'Institute', route: '/institute', aliases: ['institute', 'expenses', 'expense', 'kharcha', 'cms', 'feedback'] },
+  { id: 'admissions', label: 'Admissions & recruitment', route: '/admissions', aliases: ['admissions', 'admission', 'applications', 'course applications', 'recruitment'] },
+  { id: 'yttc', label: 'YTTC management', route: '/yttc', aliases: ['yttc', 'teacher training', 'ttc', 'syllabus', 'trainees', 'trainee', 'certificate', 'certificates', 'course purchases'] },
+  { id: 'institute', label: 'Institute Management', route: '/institute', aliases: ['institute', 'courses', 'course', 'exams', 'assignments', 'expenses', 'expense', 'kharcha', 'cms', 'feedback'] },
   { id: 'sequences', label: 'Sequences', route: '/sequences-v2', aliases: ['sequences', 'sequence', 'flows', 'class plans'] },
   { id: 'asanas', label: 'Asana library', route: '/asana-library', aliases: ['asana library', 'asanas', 'asana', 'poses', 'pose library'] },
   { id: 'media', label: 'Media library', route: '/media-library', aliases: ['media library', 'media', 'videos', 'music', 'audio'] },
-  { id: 'instructor', label: 'My teaching', route: '/instructor', aliases: ['my classes', 'meri classes', 'my teaching', 'instructor', 'teaching'] },
-  { id: 'settings', label: 'Settings', route: '/settings', aliases: ['settings', 'setting', 'studio settings', 'branches', 'roles', 'सेटिंग्स'] },
+  { id: 'instructor', label: 'My teaching', route: '/instructor', aliases: ['my classes', 'meri classes', 'my teaching', 'my batches', 'mere batch', 'instructor', 'teaching'] },
+  { id: 'settings', label: 'Studio Settings', route: '/settings', aliases: ['settings', 'setting', 'studio settings', 'branches', 'roles', 'सेटिंग्स'] },
 ];
 
 const isUnder = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
+/** Teachers' pages: teachingRoutes in the console's management-boundary.tsx, minus the pages Leo never opens for them. */
+const TEACHER_PATHS = ['/instructor', '/teaching', '/face-attendance', '/sequences-v2', '/asana-library', '/media-library', '/classes/schedule', '/classes/sessions', '/chats', '/reminders'];
 const LIMITED_ROLE_PATHS: Record<string, readonly string[]> = {
-  ACCOUNTANT: ['/billing', '/payroll', '/institute'],
-  RECEPTIONIST: ['/dashboard', '/students', '/billing/invoices', '/classes', '/admissions', '/bookings', '/leads', '/kiosk'],
-  INSTRUCTOR: ['/instructor', '/teaching', '/sequences-v2', '/asana-library', '/media-library', '/classes/schedule', '/classes/sessions'],
-  THERAPIST: ['/instructor', '/teaching', '/sequences-v2', '/asana-library', '/media-library', '/classes/schedule', '/classes/sessions'],
+  ACCOUNTANT: ['/billing', '/payroll', '/institute', '/inventory', '/chats', '/reminders'],
+  RECEPTIONIST: ['/dashboard', '/students', '/billing/invoices', '/classes', '/admissions', '/bookings', '/leads', '/kiosk', '/face-attendance', '/chats', '/reminders'],
+  INSTRUCTOR: TEACHER_PATHS,
+  THERAPIST: TEACHER_PATHS,
 };
 
 /** Mirrors canOpenStaffPath in the management app. */
-export function pageAllowed(ctx: AssistantCtx, route: string): boolean {
+export function pageAllowed(ctx: AssistantCtx, fullRoute: string): boolean {
+  const route = fullRoute.split('?')[0];
   if (!ctx.isRole('OWNER', 'MANAGER')) {
     if (!LIMITED_ROLE_PATHS[ctx.role]?.some((b) => isUnder(route, b))) return false;
   }
   const instituteWide = ctx.role === 'OWNER' || ctx.branchScope.allBranches;
   const admissions = instituteWide && ctx.can('institute:admissions_manage');
+  if (isUnder(route, '/inventory')) return instituteWide && (ctx.can('institute:store_manage') || ctx.can('billing:record_payment'));
   if (isUnder(route, '/yttc')) return admissions && ctx.can('institute:academics_manage');
   if (isUnder(route, '/admissions')) return admissions || (instituteWide && ctx.can('staff:invite'));
   if (isUnder(route, '/billing/invoices')) return ctx.can('billing:record_payment') || ctx.can('billing:view_financials');

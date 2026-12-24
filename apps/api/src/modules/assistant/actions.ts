@@ -4,16 +4,16 @@
 import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
 import { prisma, type Prisma } from '@yogaos/database';
-import { BulkMarkSessionAttendanceSchema, ConvertLeadSchema, CreateBatchEnrollmentSchema, CreateLeadSchema, LEO_CARD_TTL_MS, TransitionBatchEnrollmentSchema, UpdateLeadSchema, type LeoCardAction, type LeoExecuteResult } from '@yogaos/contracts';
-import type { LeadsService } from '../leads/leads.service.js';
-import type { BatchEnrollmentsService } from '../classes/batch-enrollments.service.js';
-import type { SessionAttendanceService } from '../classes/session-attendance.service.js';
+import { BulkMarkSessionAttendanceSchema, CreateReminderSchema, ConvertLeadSchema, CreateBatchEnrollmentSchema, CreateLeadSchema, LEO_CARD_TTL_MS, TransitionBatchEnrollmentSchema, UpdateLeadSchema, type LeoCardAction, type LeoExecuteResult } from '@yogaos/contracts';
+import { isYttcTrainee } from '../institute/yttc-trainee.js';
 import { applyBranchFilter } from '../../common/utils/branch-scope.util.js';
 import { FRONT_DESK, dayBounds, fmtTime, todayInTz, type AssistantCtx } from './context.js';
-import { attendanceSheet, findBatches } from './tools.js';
+import { CLASS_ID, attendanceSheet, findBatches } from './tools.js';
+import { yttcSheet } from './studio-tools.js';
+import type { LeoServices } from './services.js';
 import type { NeutralTool } from './providers/types.js';
 
-export type ActionDeps = { leads: LeadsService; enrollments: BatchEnrollmentsService; attendance: SessionAttendanceService };
+export type ActionDeps = LeoServices;
 
 type Line = { label: string; value: string };
 type Prepared =
@@ -29,7 +29,7 @@ type ActionDef<S extends z.ZodTypeAny> = {
   schema: S;
   allowed: (ctx: AssistantCtx) => boolean;
   denied: string;
-  prepare: (ctx: AssistantCtx, input: z.output<S>) => Promise<Prepared>;
+  prepare: (ctx: AssistantCtx, input: z.output<S>, deps: ActionDeps) => Promise<Prepared>;
   execute: (ctx: AssistantCtx, params: any, deps: ActionDeps) => Promise<{ message: string; route?: string | null }>;
 };
 
@@ -70,7 +70,7 @@ async function resolveLead(ctx: AssistantCtx, ref: string) {
     },
     orderBy: { createdAt: 'desc' },
     take: 5,
-    select: { id: true, fullName: true, phone: true, status: true, followUpDate: true, notes: true, branchId: true },
+    select: { id: true, fullName: true, phone: true, status: true, followUpDate: true, notes: true, branchId: true, interestedProgram: true },
   });
 }
 
@@ -212,6 +212,7 @@ export const ACTIONS: ActionDef<any>[] = [
         emergency_contact_phone: { type: 'string' },
         emergency_contact_relation: { type: 'string', description: 'e.g. mother, spouse, friend' },
         branch: { type: 'string', description: 'home branch name, only if the studio has several' },
+        as: { type: 'string', enum: ['STUDENT', 'YTTC_TRAINEE'], description: 'default: from what they enquired about' },
       },
       required: ['enquiry'],
       additionalProperties: false,
@@ -222,6 +223,7 @@ export const ACTIONS: ActionDef<any>[] = [
       emergency_contact_phone: z.string().max(32).optional(),
       emergency_contact_relation: z.string().max(64).optional(),
       branch: z.string().max(100).optional(),
+      as: z.enum(['STUDENT', 'YTTC_TRAINEE']).optional(),
     }),
     allowed: frontDesk,
     denied: "This role can't convert enquiries.",
@@ -231,6 +233,9 @@ export const ACTIONS: ActionDef<any>[] = [
       if (hits.length > 1) return { status: 'needs_details', message: 'Several enquiries match. Which one?', options: hits.map((h) => `${h.fullName} (${h.phone})`) };
       const lead = hits[0];
       if (lead.status === 'CONVERTED') return { status: 'needs_details', message: `${lead.fullName} is already a student.` };
+      // Same rule as the Leads page: an enquiry about teacher training becomes a YTTC trainee.
+      const wantsYttc = i.as ? i.as === 'YTTC_TRAINEE' : /yttc|teacher training/i.test(lead.interestedProgram ?? '');
+      if (wantsYttc && !ctx.isRole('OWNER', 'MANAGER')) return { status: 'needs_details', message: `${lead.fullName} is a YTTC enquiry. Only the owner or a manager can make them a YTTC trainee.` };
       const missing = [!i.emergency_contact_name && 'emergency contact name', !i.emergency_contact_phone && 'emergency contact phone', !i.emergency_contact_relation && 'relation'].filter(Boolean);
       if (missing.length) return { status: 'needs_details', message: `To make ${lead.fullName} a student I need their ${missing.join(', ')}.` };
       const branches = await prisma.branch.findMany({ where: { tenantId: ctx.tenantId, deletedAt: null, isActive: true, ...scope(ctx, 'id') }, select: { id: true, name: true } });
@@ -244,13 +249,22 @@ export const ACTIONS: ActionDef<any>[] = [
       if (!parsed.success) return { status: 'needs_details', message: parsed.error.issues.map((x) => x.message).join('; ') };
       const lines: Line[] = [
         { label: 'Enquiry', value: `${lead.fullName} (${lead.phone})` },
+        { label: 'Becomes', value: wantsYttc ? 'YTTC trainee (buys the course on their own dashboard)' : 'Student' },
         { label: 'Home branch', value: branch.name },
         { label: 'Emergency contact', value: `${data.emergencyContactName} (${data.emergencyContactRelation}), ${data.emergencyContactPhone}` },
       ];
-      return { status: 'pending_confirmation', title: 'Make student', summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '), lines, params: { leadId: lead.id, name: lead.fullName, data }, route: '/students' };
+      return { status: 'pending_confirmation', title: wantsYttc ? 'Make YTTC trainee' : 'Make student', summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '), lines, params: { leadId: lead.id, name: lead.fullName, data, yttc: wantsYttc }, route: '/students' };
     },
     execute: async (ctx, p, deps) => {
-      await deps.leads.convertLead(ctx.tenantId, p.leadId, ConvertLeadSchema.parse(p.data), ctx.user.id, ctx.branchScope);
+      const { studentId } = await deps.leads.convertLead(ctx.tenantId, p.leadId, ConvertLeadSchema.parse(p.data), ctx.user.id, ctx.branchScope);
+      if (p.yttc) {
+        try {
+          await deps.purchases.markTrainee(ctx.user, studentId);
+        } catch {
+          return { message: `${p.name} is now a student, but could not be marked as a YTTC trainee. Open the student and use Make YTTC trainee.`, route: '/students' };
+        }
+        return { message: `${p.name} is now a YTTC trainee. Set their login on the student page; they choose and buy the course on their dashboard, then you confirm the payment.`, route: '/students' };
+      }
       return { message: `${p.name} is now a student. You can enroll them in a batch.`, route: '/students' };
     },
   },
@@ -259,7 +273,7 @@ export const ACTIONS: ActionDef<any>[] = [
     type: 'batch.enroll',
     label: 'Preparing the batch enrollment',
     description:
-      "Prepare enrolling a student in a batch (V2 way to join classes). Student by id / name / phone, batch by id or name. Optional fee package name and start date. If the person is only an enquiry, convert_enquiry first.",
+      "Prepare enrolling a regular student in a class batch. Student by id / name / phone, batch by id or name. Optional fee package name and start date. If the person is only an enquiry, convert_enquiry first. Not for YTTC: trainees buy their course themselves.",
     parameters: {
       type: 'object',
       properties: {
@@ -282,12 +296,14 @@ export const ACTIONS: ActionDef<any>[] = [
       }
       if (students.length > 1) return { status: 'needs_details', message: 'Several students match. Which one?', options: students.map((s) => `${s.fullName} (${s.mobilePhone})`) };
       const st = students[0];
+      if (await isYttcTrainee(prisma, ctx.tenantId, st.id)) return { status: 'needs_details', message: `${st.fullName} is a YTTC trainee. Trainees don't join class batches: they choose and buy a YTTC course on their own dashboard, then the owner confirms the payment.` };
       if (st.status === 'INACTIVE' || st.status === 'SUSPENDED') return { status: 'needs_details', message: `${st.fullName} is ${st.status.toLowerCase()}, so they can't be enrolled.` };
       const batches = await findBatches(ctx, i.batch);
       const exact = batches.find((b) => b.name.toLowerCase() === i.batch.trim().toLowerCase());
       if (!batches.length) return { status: 'needs_details', message: `No batch matches "${i.batch}".` };
       if (batches.length > 1 && !exact) return { status: 'needs_details', message: 'Which batch?', options: batches.map((b) => b.name) };
       const b = exact ?? batches[0];
+      if (b.category === 'YTTC') return { status: 'needs_details', message: `${b.name} is a YTTC batch. It is only for trainees who bought the YTTC course; regular students join a class batch.` };
       if (b.status === 'COMPLETED' || b.status === 'PAUSED') return { status: 'needs_details', message: `${b.name} is ${b.status.toLowerCase()}, so new students can't join it now.` };
       const already = await prisma.batchEnrollment.findFirst({ where: { tenantId: ctx.tenantId, batchId: b.id, studentId: st.id, status: 'ACTIVE' }, select: { id: true } });
       if (already) return { status: 'needs_details', message: `${st.fullName} is already enrolled in ${b.name}.` };
@@ -302,14 +318,13 @@ export const ACTIONS: ActionDef<any>[] = [
       const startDay = i.start_date ?? todayInTz(ctx.org.timezone);
       // Same format as the console's enroll form: calendar dates at UTC midnight (V2 compares UTC date keys).
       const startDate = new Date(`${startDay}T00:00:00.000Z`);
-      const endDate = pkg ? new Date(startDate.getTime() + (pkg.durationDays - 1) * 86_400_000) : null;
       const [enrolled] = await Promise.all([prisma.batchEnrollment.count({ where: { tenantId: ctx.tenantId, batchId: b.id, status: 'ACTIVE' } })]);
       const lines: Line[] = [
         { label: 'Student', value: `${st.fullName} (${st.mobilePhone})` },
         { label: 'Batch', value: `${b.name}, ${b.branch.name}` },
         ...(pkg ? [{ label: 'Fee package', value: `${pkg.name}, ${money(pkg.effectivePrice)} ${ctx.org.currency}` }] : [{ label: 'Fee package', value: 'none (no package on this batch)' }]),
         { label: 'From', value: startDay },
-        ...(endDate ? [{ label: 'Till', value: endDate.toISOString().slice(0, 10) }] : []),
+        { label: 'First fee', value: 'not recorded here; use the Fees tab of the batch' },
         ...(b.capacity ? [{ label: 'Seats', value: `${enrolled} of ${b.capacity} taken${enrolled >= b.capacity ? ' (batch is full)' : ''}` }] : []),
       ];
       return {
@@ -317,13 +332,13 @@ export const ACTIONS: ActionDef<any>[] = [
         title: 'Enroll in batch',
         summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
         lines,
-        params: { batchId: b.id, batchName: b.name, studentName: st.fullName, data: { studentId: st.id, pricingPackageId: pkg?.id ?? null, startDate: startDate.toISOString(), endDate: endDate?.toISOString() ?? null, notes: 'Enrolled via Leo' } },
+        params: { batchId: b.id, batchName: b.name, studentName: st.fullName, data: { studentId: st.id, pricingPackageId: pkg?.id ?? null, startDate: startDate.toISOString(), endDate: null, notes: 'Enrolled via Leo' } },
         route: `/classes/batches/${b.id}`,
       };
     },
     execute: async (ctx, p, deps) => {
       await deps.enrollments.enrollStudent(ctx.tenantId, p.batchId, CreateBatchEnrollmentSchema.parse(p.data), ctx.user.id, ctx.branchScope);
-      return { message: `${p.studentName} is enrolled in ${p.batchName}.`, route: `/classes/batches/${p.batchId}` };
+      return { message: `${p.studentName} is enrolled in ${p.batchName}. Record the first fee in the Fees tab of the batch.`, route: `/classes/batches/${p.batchId}` };
     },
   },
   {
@@ -391,7 +406,7 @@ export const ACTIONS: ActionDef<any>[] = [
     type: 'session.attendance',
     label: 'Preparing attendance',
     description:
-      "Prepare marking attendance in one class session (class id from list_classes). Either list students by name with a status, or everyone_else=true to give all not-yet-marked students that status (e.g. 'sab present', 'baaki sab absent').",
+      "Prepare marking attendance in one class (regular or YTTC; class id from list_classes). Either list students by name with a status, or everyone_else=true to give all not-yet-marked students that status (e.g. 'sab present', 'baaki sab absent').",
     parameters: {
       type: 'object',
       properties: {
@@ -403,30 +418,61 @@ export const ACTIONS: ActionDef<any>[] = [
       required: ['class_id', 'status'],
       additionalProperties: false,
     },
-    schema: z.object({ class_id: z.string().uuid('pass the class id from list_classes'), status: z.enum(['PRESENT', 'ABSENT', 'LATE', 'EXCUSED']), students: z.array(z.string().min(2).max(100)).max(60).optional(), everyone_else: z.boolean().optional() }),
+    schema: z.object({ class_id: z.string().regex(CLASS_ID, 'pass the class id from list_classes'), status: z.enum(['PRESENT', 'ABSENT', 'LATE', 'EXCUSED']), students: z.array(z.string().min(2).max(100)).max(60).optional(), everyone_else: z.boolean().optional() }),
     allowed: (ctx) => ctx.isRole('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST'),
     denied: 'Only owners, managers and teachers can mark attendance.',
-    prepare: async (ctx, i) => {
+    prepare: async (ctx, i, deps) => {
       if (!i.students?.length && !i.everyone_else) return { status: 'needs_details', message: 'Whose attendance: which students, or everyone not marked yet?' };
+      const pickStudents = (list: { studentId: string; name: string; status: string | null; phone?: string }[]): Map<string, string> | Prepared => {
+        const picked = new Map<string, string>();
+        for (const ref of i.students ?? []) {
+          const t = ref.trim().toLowerCase();
+          const hits = list.filter((s) => s.studentId === ref.trim() || s.name.toLowerCase().includes(t));
+          if (!hits.length) return { status: 'needs_details', message: `"${ref}" is not on this class's list.`, options: list.slice(0, 8).map((s) => s.name) };
+          if (hits.length > 1) return { status: 'needs_details', message: `Which "${ref}"?`, options: hits.map((h) => (h.phone ? `${h.name} (${h.phone})` : h.name)) };
+          picked.set(hits[0].studentId, hits[0].name);
+        }
+        if (i.everyone_else) for (const s of list) if (!s.status && !picked.has(s.studentId)) picked.set(s.studentId, s.name);
+        if (!picked.size) return { status: 'needs_details', message: list.length ? 'Everyone in this class is already marked.' : 'No students are enrolled in this class.' };
+        return picked;
+      };
+      const namesText = (names: string[]) => (names.length > 12 ? `${names.slice(0, 12).join(', ')} and ${names.length - 12} more` : names.join(', '));
+
+      if (i.class_id.startsWith('yttc:')) {
+        if (i.status !== 'PRESENT' && i.status !== 'ABSENT') return { status: 'needs_details', message: 'YTTC classes have only present or absent. Which one?', options: ['Present', 'Absent'] };
+        const t = await yttcSheet(ctx, deps, i.class_id);
+        if (!t || !t.date) return { status: 'needs_details', message: 'That YTTC class was not found. Look it up again with list_classes.' };
+        const early = t.startsAt ? new Date(t.startsAt).getTime() - Date.now() > 30 * 60_000 : t.date > todayInTz(ctx.org.timezone);
+        if (early) return { status: 'needs_details', message: "That class hasn't started yet, so attendance can't be marked." };
+        const picked = pickStudents(t.students);
+        if (!(picked instanceof Map)) return picked;
+        const names = [...picked.values()];
+        const lines: Line[] = [
+          { label: 'YTTC class', value: `${t.name}, ${t.date}` },
+          { label: 'Mark as', value: i.status === 'PRESENT' ? 'present (adds the class hours)' : 'absent (adds no hours)' },
+          { label: `Trainees (${names.length})`, value: namesText(names) },
+        ];
+        return {
+          status: 'pending_confirmation',
+          title: 'Mark YTTC attendance',
+          summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '),
+          lines,
+          params: { yttc: { courseId: t.courseId, lessonId: t.lessonId, date: t.date }, className: t.name, count: names.length, status: i.status, records: [...picked.keys()].map((enrollmentId) => ({ enrollmentId, status: i.status })) },
+          route: '/instructor/attendance',
+        };
+      }
+
       const sheet = await attendanceSheet(ctx, i.class_id);
       if (!sheet) return { status: 'needs_details', message: 'That class was not found. Look it up again with list_classes.' };
       if (sheet.session.status === 'CANCELLED') return { status: 'needs_details', message: 'That class is cancelled.' };
       if (sheet.session.startTimestamp.getTime() - Date.now() > 30 * 60_000) return { status: 'needs_details', message: "That class hasn't started yet, so attendance can't be marked." };
-      const picked = new Map<string, string>();
-      for (const ref of i.students ?? []) {
-        const t = ref.trim().toLowerCase();
-        const hits = sheet.students.filter((s) => s.studentId === ref.trim() || s.name.toLowerCase().includes(t));
-        if (!hits.length) return { status: 'needs_details', message: `"${ref}" is not on this class's list.`, options: sheet.students.slice(0, 8).map((s) => s.name) };
-        if (hits.length > 1) return { status: 'needs_details', message: `Which "${ref}"?`, options: hits.map((h) => `${h.name} (${h.phone})`) };
-        picked.set(hits[0].studentId, hits[0].name);
-      }
-      if (i.everyone_else) for (const s of sheet.students) if (!s.status && !picked.has(s.studentId)) picked.set(s.studentId, s.name);
-      if (!picked.size) return { status: 'needs_details', message: sheet.students.length ? 'Everyone in this class is already marked.' : 'No students are enrolled in this class.' };
+      const picked = pickStudents(sheet.students);
+      if (!(picked instanceof Map)) return picked;
       const names = [...picked.values()];
       const lines: Line[] = [
         { label: 'Class', value: `${sheet.name}, ${fmtTime(sheet.session.startTimestamp, ctx.org.timezone)}` },
         { label: 'Mark as', value: i.status.toLowerCase() },
-        { label: `Students (${names.length})`, value: names.length > 12 ? `${names.slice(0, 12).join(', ')} and ${names.length - 12} more` : names.join(', ') },
+        { label: `Students (${names.length})`, value: namesText(names) },
       ];
       return {
         status: 'pending_confirmation',
@@ -438,8 +484,50 @@ export const ACTIONS: ActionDef<any>[] = [
       };
     },
     execute: async (ctx, p, deps) => {
+      if (p.yttc) {
+        await deps.syllabus.takeAttendance(ctx.user, p.yttc.courseId, { lessonId: p.yttc.lessonId, date: p.yttc.date, marks: p.records });
+        return { message: `Marked ${p.count} ${p.count === 1 ? 'trainee' : 'trainees'} ${String(p.status).toLowerCase()} in ${p.className}.`, route: '/instructor/attendance' };
+      }
       await deps.attendance.bulkMarkAttendance(ctx.tenantId, p.sessionId, BulkMarkSessionAttendanceSchema.parse({ records: p.records }), ctx.user.id, ctx.branchScope);
       return { message: `Marked ${p.count} ${p.count === 1 ? 'student' : 'students'} ${String(p.status).toLowerCase()} in ${p.className}.`, route: `/classes/sessions/${p.sessionId}` };
+    },
+  },
+  {
+    name: 'add_reminder',
+    type: 'reminder.create',
+    label: 'Preparing a reminder',
+    description:
+      "Prepare a reminder for the current user (or for the whole team) at a date and time, e.g. 'kal 5 baje Neha ko call karna yaad dilana'. Class reminders are automatic and don't need this.",
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'what to be reminded of' },
+        at: { type: 'string', description: 'YYYY-MM-DDTHH:mm in studio time' },
+        repeat: { type: 'string', enum: ['NONE', 'DAILY', 'WEEKLY', 'MONTHLY'] },
+        for_team: { type: 'boolean', description: 'true: the whole team sees it' },
+      },
+      required: ['title', 'at'],
+      additionalProperties: false,
+    },
+    schema: z.object({ title: z.string().min(2).max(160), at: z.string().regex(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}$/, 'use YYYY-MM-DDTHH:mm; ask the user for the time if it is missing'), repeat: z.enum(['NONE', 'DAILY', 'WEEKLY', 'MONTHLY']).optional(), for_team: z.boolean().optional() }),
+    allowed: () => true,
+    denied: '',
+    prepare: async (ctx, i) => {
+      const dueAt = followUpIso(ctx, i.at);
+      if (!dueAt) return { status: 'needs_details', message: 'That date or time is not valid. When should I remind you?' };
+      if (new Date(dueAt).getTime() <= Date.now()) return { status: 'needs_details', message: 'That time has already passed. When should I remind you?' };
+      const data = { title: i.title.trim(), dueAt, visibility: i.for_team ? 'TEAM' : 'PRIVATE', recurrenceRule: i.repeat ?? 'NONE', sourceModule: 'LEO_AI' };
+      const lines: Line[] = [
+        { label: 'Reminder', value: data.title },
+        { label: 'When', value: fmtTime(new Date(dueAt), ctx.org.timezone) },
+        ...(data.recurrenceRule !== 'NONE' ? [{ label: 'Repeats', value: data.recurrenceRule.toLowerCase() }] : []),
+        { label: 'For', value: i.for_team ? 'the whole team' : 'you' },
+      ];
+      return { status: 'pending_confirmation', title: 'New reminder', summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '), lines, params: { data }, route: '/reminders' };
+    },
+    execute: async (ctx, p, deps) => {
+      await deps.reminders.create(ctx.user, CreateReminderSchema.parse(p.data));
+      return { message: `Reminder saved: ${p.data.title}, ${fmtTime(new Date(p.data.dueAt), ctx.org.timezone)}.`, route: '/reminders' };
     },
   },
 ];
@@ -455,7 +543,7 @@ export function actionToolsFor(ctx: AssistantCtx): NeutralTool[] {
 }
 
 /** Run an action tool: checks, then a stored card. Returns the tool result for the model and the card for the client. */
-export async function prepareAction(ctx: AssistantCtx, name: string, args: unknown): Promise<{ content: string; card?: LeoCardAction }> {
+export async function prepareAction(ctx: AssistantCtx, name: string, args: unknown, deps: ActionDeps): Promise<{ content: string; card?: LeoCardAction }> {
   const a = BY_NAME.get(name);
   if (!a) return { content: `Error: unknown action ${name}` };
   if (!a.allowed(ctx)) return { content: `Error: ${a.denied}` };
@@ -463,9 +551,9 @@ export async function prepareAction(ctx: AssistantCtx, name: string, args: unkno
   if (!parsed.success) return { content: `Error: invalid arguments: ${parsed.error.issues.map((i: z.core.$ZodIssue) => `${i.path.join('.') || 'input'} ${i.message}`).join('; ')}` };
   let r: Prepared;
   try {
-    r = await a.prepare(ctx, parsed.data);
+    r = await a.prepare(ctx, parsed.data, deps);
   } catch (e) {
-    return { content: `Error: ${e instanceof Error ? e.message.slice(0, 200) : 'could not prepare'}` };
+    return { content: `Error: ${e instanceof HttpException ? errorMessage(e) : 'could not prepare this change'}` };
   }
   if (r.status === 'needs_details') return { content: JSON.stringify({ status: 'needs_details', message: r.message, ...(r.options ? { options: r.options } : {}) }) };
   const now = new Date();

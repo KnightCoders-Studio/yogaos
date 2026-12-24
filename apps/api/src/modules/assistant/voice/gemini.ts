@@ -24,15 +24,15 @@ export const voiceLanguage = () => (env('VOICE_LANGUAGE') === 'en-IN' ? 'en-IN' 
 
 const ASK_LEO_DESCRIPTION =
   "The ONLY way to get any studio information or take any action. Sends the user's request to Leo, the studio's assistant, which has the studio's live data and tools and works with the user's own permissions. " +
-  'Call it for ANY question about students, batches, batch fees, classes, the schedule, attendance, enquiries / leads, trial classes, enrollments, renewals, fees, dues, collections, teachers or how to do something in the app, ' +
-  "for any change (add an enquiry, make someone a student, enroll in a batch, pause an enrollment, mark attendance ...), when the user asks to open a page ('students kholo', 'fees page pe le chalo'), and when the user confirms or cancels a pending action ('haan confirm kar do', 'cancel karo'). " +
+  'Call it for ANY question about students, batches, batch fees, classes, the schedule, attendance, enquiries / leads, trial classes, enrollments, renewals, fees, dues, payments to confirm, collections, YTTC courses and trainees, shop orders and stock, reminders, teachers, salary or how to do something in the app, ' +
+  "for any change (add an enquiry, make someone a student, enroll in a batch, pause an enrollment, mark attendance, set a reminder ...), when the user asks to open a page ('students kholo', 'fees page pe le chalo'), and when the user confirms or cancels a pending action ('haan confirm kar do', 'cancel karo'). " +
   'Do NOT call it for greetings or small talk. The result has: status (answered | confirmation_pending | executed | failed), reply (Leo\'s answer as plain text), pending_card_summary and executed.ok / executed.message. ' +
   'An error result has only an error field: say briefly that it could not be done and do not guess.';
 
 const REQUEST_DESCRIPTION =
   "The user's request restated faithfully as one self-contained sentence in the user's own language, resolved with the earlier conversation (keep names, numbers, dates exactly as spoken). For confirm / cancel, pass the user's exact words.";
 
-const TRANSCRIPTION_VOCABULARY = ['Leo', 'yoga', 'asana', 'batch', 'trial', 'enquiry', 'lead', 'enrollment', 'attendance', 'present', 'absent', 'package', 'renewal', 'fees', 'invoice', 'YTTC', 'pranayama', 'hatha', 'vinyasa'];
+const TRANSCRIPTION_VOCABULARY = ['Leo', 'yoga', 'asana', 'batch', 'trial', 'enquiry', 'lead', 'enrollment', 'attendance', 'present', 'absent', 'package', 'renewal', 'fees', 'invoice', 'YTTC', 'trainee', 'syllabus', 'certificate', 'payslip', 'order', 'stock', 'reminder', 'pranayama', 'hatha', 'vinyasa'];
 
 export type MintReason = 'auth' | 'quota' | 'not_found' | 'bad_config' | 'upstream' | 'timeout' | 'network';
 
@@ -93,7 +93,7 @@ export function buildPersona(o: { orgName: string; userName: string; role: strin
     `- When this voice session started it was ${nowText(o.now ?? new Date(), o.timezone)}. Pass "aaj", "kal", "parso" to ask_leo as spoken; Leo has the live clock.`,
     '',
     'HOW YOU WORK',
-    '- You know nothing about this studio yourself. For ANY question or action about students, batches, classes, attendance, enquiries, trials, enrollments, fees, teachers, reports or how to do something in the app, ALWAYS call ask_leo.',
+    '- You know nothing about this studio yourself. For ANY question or action about students, batches, classes, attendance, enquiries, trials, enrollments, fees, payments, YTTC, shop orders, stock, reminders, teachers, salary, reports or how to do something in the app, ALWAYS call ask_leo.',
     '- Put the request in ask_leo\'s "request" in the user\'s own words and language, resolved with what they referred to: after a question about today\'s classes, "aur kal ki?" -> "kal ki classes kaun si hain?".',
     '- Opening a page ("students kholo", "fees page pe le chalo") also goes to ask_leo; then just say Leo\'s short reply.',
     waiting,

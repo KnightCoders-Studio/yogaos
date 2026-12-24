@@ -9,5 +9,5 @@ import {ShopService} from './shop.service.js';
 import {ShopController,StudentShopController} from './shop.controller.js';
 import {CourseSyllabusController,TraineePlanController} from './course-syllabus.controller.js';
 import {AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController} from './admissions.controller.js';
-@Module({imports:[BillingModule],controllers:[ShopController,StudentShopController,CourseSyllabusController,TraineePlanController,InstituteController,InstitutePublicController,AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController],providers:[InstituteService,AdmissionsService,CoursePurchaseService,CourseSyllabusService,ShopService],exports:[CourseSyllabusService]})
+@Module({imports:[BillingModule],controllers:[ShopController,StudentShopController,CourseSyllabusController,TraineePlanController,InstituteController,InstitutePublicController,AdmissionsPublicController,AdmissionsApplicantController,AdmissionsManagementController],providers:[InstituteService,AdmissionsService,CoursePurchaseService,CourseSyllabusService,ShopService],exports:[CourseSyllabusService,CoursePurchaseService,InstituteService,ShopService]})
 export class InstituteModule{}

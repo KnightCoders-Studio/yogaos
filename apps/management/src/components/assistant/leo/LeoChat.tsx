@@ -78,6 +78,8 @@ type StarterGroup = { title: string; icon: ElementType; items: string[] };
 export function startersFor(can: (p: string) => boolean): StarterGroup[] {
   const desk = can("student:create");
   const money = can("billing:view_financials") || can("billing:record_payment");
+  const yttc = can("institute:academics_manage");
+  const store = can("institute:store_manage");
   return [
     { title: "Today at the studio", icon: CalendarDays, items: ["Aaj ka summary batao", "Aaj ki classes aur attendance dikhao", "Mark everyone present in today's morning class"] },
     { title: "Batches", icon: Target, items: ["Kaunse batches chal rahe hain aur fees kitni hai?", "Who is in the morning batch?", ...(desk ? ["Enroll Rahul in the morning batch"] : [])] },
@@ -85,8 +87,12 @@ export function startersFor(can: (p: string) => boolean): StarterGroup[] {
       ? [{ title: "Enquiries", icon: Target, items: ["Aaj kisko follow-up call karna hai?", "Add an enquiry: Priya Sharma, 9876543210, interested in morning hatha", "Make Priya Sharma a student"] }]
       : []),
     ...(money
-      ? [{ title: "Fees & renewals", icon: ListTodo, items: ["Kiski fees baaki hai?", "Is mahine kitna collection hua?", "Whose enrollment ends in the next 7 days?"] }]
+      ? [{ title: "Fees & renewals", icon: ListTodo, items: ["Kiski fees baaki hai?", "Is mahine kitna collection hua?", "Mujhe kya kya confirm karna hai?"] }]
       : [{ title: "Open a page", icon: ArrowUpRight, items: ["Open the class schedule", "Students kholo", "Open enquiries"] }]),
+    ...(yttc || store
+      ? [{ title: yttc && store ? "YTTC & shop" : yttc ? "YTTC" : "Shop", icon: Target, items: [...(yttc ? ["YTTC trainees ki progress batao"] : []), ...(store ? ["Kaunsa product khatam ho raha hai?"] : [])] }]
+      : []),
+    { title: "Help & reminders", icon: ListTodo, items: ["Naya batch kaise banaye?", "Kal subah 10 baje fees check karna yaad dilana"] },
   ];
 }
 
@@ -183,10 +189,10 @@ function SetupCard({ reason, canManage, onNavigate }: { reason: "disabled" | "no
       title="Assistant not set up yet"
       body={
         <div className="space-y-2">
-          <p>Assistant Leo works with Groq (free tier), any OpenAI-compatible API, a self-hosted model (Ollama, LM Studio), or Claude.</p>
+          <p>Assistant Leo works with Google Gemini, Groq (free tier), any OpenAI-compatible API, a self-hosted model (Ollama, LM Studio), or Claude.</p>
           <ol className="list-decimal space-y-1 pl-5">
-            <li>Create a free API key at <a className="text-primary underline" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a>.</li>
-            <li>Ask your admin to add <b className="text-foreground">GROQ_API_KEY</b> to the API server&apos;s environment and restart it.</li>
+            <li>Create an API key at <a className="text-primary underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a>.</li>
+            <li>Ask your admin to add <b className="text-foreground">AI_PROVIDER=gemini</b> and <b className="text-foreground">AI_API_KEY</b> to the API server&apos;s environment and restart it.</li>
             <li>For realtime voice, also add <b className="text-foreground">GEMINI_VOICE_API_KEY</b>.</li>
           </ol>
         </div>
@@ -325,7 +331,7 @@ function ChatSession({ status, frameClassName, variant, onNavigate }: { status: 
               </div>
               <h2 className={cn("min-h-8 font-bold tracking-tight text-foreground", compact ? "text-xl" : "text-2xl sm:text-3xl")}>{greeting}</h2>
               <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
-                I&apos;m Leo. Ask me about today&apos;s classes and attendance, batches and fees, students, enquiries or renewals, or tell me what to do. I show a confirmation card before changing anything.
+                I&apos;m Leo. Ask me about today&apos;s classes and attendance, batches and fees, students, enquiries, YTTC, shop orders or teacher pay, how to do something in the app, or tell me what to do. I show a confirmation card before changing anything.
               </p>
             </div>
             <div className={cn("mt-6 grid gap-4", !compact && "sm:grid-cols-2")}>
