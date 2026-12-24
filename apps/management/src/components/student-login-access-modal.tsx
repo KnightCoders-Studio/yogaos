@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getApiClient } from '@yogaos/api-client';
 import type { StudentLoginAccessSummary } from '@yogaos/contracts';
-import { Badge, Button } from '@yogaos/ui';
+import { Toast, Badge, Button } from '@yogaos/ui';
 import { Copy, KeyRound, X } from 'lucide-react';
 
 interface StudentLoginAccessModalProps {
@@ -79,7 +79,7 @@ export function StudentLoginAccessModal({
           </div>
           <button type="button" disabled={busy} onClick={onClose} aria-label="Close" className="rounded p-1"><X size={18}/></button>
         </header>
-        {error && <p role="alert" className="rounded bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
+        {error && <Toast variant="error">{error}</Toast>}
         {!summary && !error && <p role="status" className="text-sm text-stone-500">Loading login access?</p>}
         {summary && <>
           <dl className="space-y-2 rounded-lg border border-stone-200 p-3 text-sm dark:border-stone-700">
@@ -97,7 +97,7 @@ export function StudentLoginAccessModal({
                 <Button type="button" variant="outline" disabled={busy} onClick={() => void save('generate')}>Auto Generate Password</Button>
               </div>
             </form>
-            {message && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}
+            {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
             {generated && <div className="rounded-lg border border-emerald-300 p-3">
               <p className="text-xs font-semibold">Generated password</p>
               <div className="mt-2 flex items-center justify-between gap-2">

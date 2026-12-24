@@ -4,7 +4,7 @@ import {loadRecentLibraryItems} from '../../lib/recent-library-items';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
-import { Button, Badge } from '@yogaos/ui';
+import { Toast, Button, Badge } from '@yogaos/ui';
 import {MediaItemFolderMenu} from './MediaItemFolderMenu';
 import type { MediaPurpose, MediaSourceKind, MediaType } from '@yogaos/contracts';
 
@@ -466,14 +466,10 @@ export function MediaAssetsPanel({
 
 </>}
       {error && (
-        <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {actionSuccess && (
-        <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
-          {actionSuccess}
-        </div>
+        <Toast variant="success" onClose={() => setActionSuccess(null)}>{actionSuccess}</Toast>
       )}
 
       {loading ? (

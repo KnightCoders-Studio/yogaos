@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { InstituteField, InstituteResource } from '@yogaos/contracts';
@@ -285,8 +286,8 @@ export function AcademicsWorkspace({ token, tenant, initialSection, resources }:
         <span className="min-w-0"><span className="flex items-center gap-1.5 text-sm font-semibold"><step.icon size={14} className={active ? 'text-emerald-600' : 'text-stone-400'} />{step.label}{step.count !== undefined && <span className="rounded-full bg-stone-200 px-1.5 text-[11px] tabular-nums text-stone-700 dark:bg-stone-800 dark:text-stone-300">{step.count}</span>}</span><span className="block truncate text-xs text-stone-500 dark:text-stone-400">{step.hint}</span></span>
       </button>;
     })}</nav>}
-    {error && !form && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {message && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
+    {error && !form && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
+    {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
     {pendingDelete && <FormModal size="sm" title={pendingDelete.key === 'courses' ? 'Delete this course?' : 'Delete this record?'} subtitle="This cannot be undone." onClose={() => setPendingDelete(null)}><div className="flex justify-end gap-2"><button type="button" className={secondaryStyle} onClick={() => setPendingDelete(null)}>Cancel</button><button type="button" disabled={busy} className="inline-flex items-center justify-center rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50" onClick={() => void remove()}>{busy ? 'Deleting…' : 'Delete'}</button></div></FormModal>}
     {form && <FormModal eyebrow={data.course && form.key !== 'courses' && form.key !== 'categories' ? data.course.name : undefined} title={newEnrollment ? 'Enroll trainee' : form.key === 'certificates' && !form.id ? 'Generate certificate' : `${form.id ? 'Edit' : 'New'} ${formNoun[form.key]}`} error={error} size={form.key === 'courses' ? 'xl' : 'lg'} onClose={() => { setForm(null); setError(''); }}><form ref={formRef} onSubmit={event => void save(event)}>
       {form.draft.enrollmentId && <p className="text-sm text-stone-500">Trainee: <strong className="text-stone-800 dark:text-stone-200">{data.enrollments.find(row => row.id === form.draft.enrollmentId)?.studentName ?? 'Selected trainee'}</strong></p>}

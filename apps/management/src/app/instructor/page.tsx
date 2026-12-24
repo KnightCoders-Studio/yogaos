@@ -14,7 +14,7 @@ import type {
 import { useAuth } from '../../context/auth-context';
 import { AttendanceDueBanner } from '../../components/attendance-due-banner';
 import {
-  Card,
+  Toast, Card,
   CardContent,
   CardDescription,
   CardHeader,
@@ -560,28 +560,11 @@ export default function InstructorHubPage() {
       )}
 
       {actionError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
-        >
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{actionError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="text-xs font-semibold underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
+        <Toast variant="error" onClose={() => setActionError(null)}>{actionError}</Toast>
       )}
 
       {message && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
-          {message}
-        </div>
+        <Toast variant="success" onClose={() => setMessage(null)}>{message}</Toast>
       )}
 
       {activeTab === 'overview' && (

@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { getApiClient } from '@yogaos/api-client';
 import type { BranchDetails, SessionDetails, StudentSummary } from '@yogaos/contracts';
-import { Button } from '@yogaos/ui';
+import { Toast, Button } from '@yogaos/ui';
 import { Zap, X } from 'lucide-react';
 
 interface WalkInModalProps {
@@ -178,9 +178,7 @@ export function WalkInModal({ open, onClose, onSuccess, defaultSessionId }: Walk
         </div>
 
         {error && (
-          <div className="animate-fade-in mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
-            {error}
-          </div>
+          <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
         )}
 
         <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg bg-stone-100 p-1 dark:bg-stone-800">

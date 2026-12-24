@@ -6,7 +6,7 @@ import { getApiClient } from '@yogaos/api-client';
 import type { BatchDetails, InstructorSummary } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
 import {
-  Badge,
+  Toast, Badge,
   Button,
   Card,
   CardContent,
@@ -288,16 +288,11 @@ export default function TeachersDirectoryPage() {
       </div>
 
       {message && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs sm:text-sm text-emerald-800 flex items-center justify-between dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-          <span>{message}</span>
-          <button type="button" onClick={() => setMessage(null)} className="font-bold cursor-pointer">×</button>
-        </div>
+        <Toast variant="success" onClose={() => setMessage(null)}>{message}</Toast>
       )}
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       {/* KPI Row */}

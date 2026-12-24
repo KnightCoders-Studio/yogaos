@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarClock, CheckCircle2, History, IndianRupee, MessageCircle, RefreshCw, Search, Wallet } from 'lucide-react';
@@ -85,7 +86,7 @@ export function BatchFeesTab({ batch, canRecord }: { batch: BatchDetails; canRec
       <button onClick={() => void load()} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold hover:bg-white/60 dark:hover:bg-white/5"><RefreshCw className="h-3.5 w-3.5" />Refresh</button>
     </div>
 
-    {notice && <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"><CheckCircle2 className="h-4 w-4" />{notice}</div>}
+    {notice && <Toast variant="success" onClose={() => setNotice('')}>{notice}</Toast>}
 
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
       {[

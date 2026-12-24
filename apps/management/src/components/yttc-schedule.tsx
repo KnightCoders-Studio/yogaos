@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -66,7 +67,7 @@ function StartDate({ group: g, today, token, tenantId, onSaved }: { group: YttcG
   return <div className="mt-4 flex flex-wrap items-end gap-2">
     <label className="text-sm font-medium">First day of training<input type="date" min={today} value={date} onChange={(e) => { setDate(e.target.value); setMessage(null); }} className={`${inputStyle} mt-1`} /></label>
     <button type="button" className={buttonStyle} disabled={busy || !date} onClick={() => void save()}>{busy ? 'Saving…' : 'Set first day'}</button>
-    {message && <p role={message.ok ? 'status' : 'alert'} className={`basis-full text-sm ${message.ok ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>{message.text}</p>}
+    {message && <Toast variant={message.ok ? 'success' : 'error'} onClose={() => setMessage(null)}>{message.text}</Toast>}
   </div>;
 }
 

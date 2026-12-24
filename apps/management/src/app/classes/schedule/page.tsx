@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Button } from '@yogaos/ui';
+import { Toast, Button } from '@yogaos/ui';
 import { Plus } from 'lucide-react';
 import type {
   SessionDetails,
@@ -214,29 +214,11 @@ export default function ScheduleCalendarPage() {
       </div>
 
       {actionSuccess && (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
-          <span>{actionSuccess}</span>
-          <button
-            type="button"
-            onClick={() => setActionSuccess(null)}
-            className="font-bold text-emerald-700 hover:text-emerald-900 dark:text-emerald-300 cursor-pointer"
-          >
-            ×
-          </button>
-        </div>
+        <Toast variant="success" onClose={() => setActionSuccess(null)}>{actionSuccess}</Toast>
       )}
 
       {error && (
-        <div className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="font-bold text-red-700 hover:text-red-900 dark:text-red-300 cursor-pointer"
-          >
-            ×
-          </button>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       {yttcError && (

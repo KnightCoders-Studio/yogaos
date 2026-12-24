@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {FunctionalCueAudio} from '../functional-cue-audio';
-import { Button, Badge } from '@yogaos/ui';
+import { Toast, Button, Badge } from '@yogaos/ui';
 import {
   evaluateRepetitionLoopAt,instantiateElementTemplate,TimerElementConfigSchema,RepetitionLoopElementConfigSchema,
   validateVoiceoverTiming,
@@ -393,7 +393,7 @@ export function ElementPreviewModal({
           </button>
         </div>
 
-        {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
+        {error&&<Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
         {functionalItem&&<><FunctionalCueAudio item={functionalItem} elapsedMs={elapsedMs} playing={running} assetUrl={id=>mediaById[id]?.url} onError={setError}/>{!functionalItem.config.spokenCuesEnabled&&<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Open Edit, enable spoken cues and generate speech to hear this asset.</p>}</>}
         {renderBody()}
 

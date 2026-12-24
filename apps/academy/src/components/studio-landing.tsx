@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -513,7 +514,7 @@ function QuickEnquiry({ preview, findSlug, brand, interest, setInterest }: { pre
         <select id="qe-interest" className={field} value={interest} onChange={(e) => setInterest(e.target.value)}>{options.map((o) => <option key={o}>{o}</option>)}</select>
         <button disabled={busy} className="rounded-xl bg-emerald-600 px-7 py-3 text-sm font-bold uppercase tracking-wide text-white shadow-lg shadow-emerald-600/30 transition hover:bg-emerald-700 disabled:opacity-60">{busy ? 'Sending…' : 'Book now'}</button>
       </div>
-      {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+      {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
       <p className="mt-3 flex items-center gap-1.5 text-xs text-stone-500"><ShieldCheck size={14} className="text-emerald-600" />Your details are only shared with the studio.</p>
     </form>}
   </div>;

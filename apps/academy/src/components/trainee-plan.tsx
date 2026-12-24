@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -78,7 +79,7 @@ function CoursePlan({ plan, token, reload }: { plan: Plan; token: string; reload
 
   return <section id="course-plan" aria-label={plan.courseName} className="space-y-5 scroll-mt-28">
     <div className="flex flex-wrap items-end justify-between gap-2"><div><p className="text-xs font-semibold uppercase tracking-widest text-emerald-700 dark:text-emerald-300">My course</p><h2 className="mt-1 font-serif text-3xl">{plan.courseName}</h2></div>{lessons.length > 0 && <p className="text-sm text-stone-500">Day {daysDone} of {dayNumbers.length} complete</p>}</div>
-    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+    {error && <Toast variant="error">{error}</Toast>}
 
     {!lessons.length ? <p className={`${cardStyle} text-sm text-stone-600 dark:text-stone-300`}>You are enrolled. Your studio is preparing the syllabus; your lessons will appear here.</p> : <>
       <div id="rewards" className="grid gap-4 scroll-mt-28 lg:grid-cols-[1.3fr_1fr_1fr]">

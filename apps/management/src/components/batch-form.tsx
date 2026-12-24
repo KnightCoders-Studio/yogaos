@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import {
-  Card,
+  Toast, Card,
   CardHeader,
   CardTitle,
   CardDescription,
@@ -22,7 +22,6 @@ import {
   Plus,
   Trash2,
   RotateCcw,
-  AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
 import type {
@@ -513,13 +512,7 @@ export function BatchForm({
       </div>
 
       {submitError && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{submitError}</span>
-        </div>
+        <Toast variant="error" onClose={() => setSubmitError(null)}>{submitError}</Toast>
       )}
 
       {/* Two-Column Responsive Layout */}

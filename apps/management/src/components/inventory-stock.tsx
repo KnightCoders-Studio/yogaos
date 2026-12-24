@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
@@ -74,7 +75,7 @@ export function StockLedger({ token, tenant, products, onRecord }: { token: stri
       <select aria-label="Product" className={inputStyle} value={productId} onChange={(e) => { setProductId(e.target.value); setPage(1); }}><option value="">All products</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}</select>
       <select aria-label="Type" className={inputStyle} value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}><option value="">All types</option>{Object.entries(MOVEMENT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
     </div>
-    {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    {error && <Toast variant="error">{error}</Toast>}
     {!rows ? <p className="py-8 text-center text-stone-500">{error ? '' : 'Loading movements…'}</p> : !rows.length ? <p className="py-8 text-center text-stone-500">No stock movements here.</p>
       : <ul className="mt-4 divide-y divide-stone-200 text-sm dark:divide-stone-800">{rows.map((m) => <li key={m.id} className="flex items-center justify-between gap-3 py-3">
         <div className="min-w-0"><p><strong>{m.productName}</strong> <span className="font-mono text-xs text-stone-500">{m.sku}</span></p><p className="text-xs text-stone-500">{new Date(m.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} · {m.reason}{m.unitCostMinor !== null ? ` · ${money(m.unitCostMinor)} each` : ''}{m.by ? ` · ${m.by}` : ''}</p></div>

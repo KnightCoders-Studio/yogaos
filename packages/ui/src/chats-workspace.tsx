@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Toast } from './toast.js';
 
 type ChatActorType = 'STAFF' | 'STUDENT';
 type ChatRoomKind = 'DIRECT' | 'GROUP';
@@ -1078,16 +1079,10 @@ export function ChatsWorkspace({
             )}
 
             {statusMsg && (
-              <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
-                <span>{statusMsg}</span>
-                <button type="button" onClick={() => setStatusMsg(null)}><X className="h-3.5 w-3.5" /></button>
-              </div>
+              <Toast variant="success" onClose={() => setStatusMsg(null)}>{statusMsg}</Toast>
             )}
             {error && (
-              <div className="border-b border-rose-200 bg-rose-50 px-4 py-1.5 text-xs font-medium text-rose-800 flex items-center justify-between">
-                <span>{error}</span>
-                <button type="button" onClick={() => setError(null)}><X className="h-3.5 w-3.5" /></button>
-              </div>
+              <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
             )}
 
             {/* Messages Area */}

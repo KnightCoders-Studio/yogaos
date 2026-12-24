@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
-import { Button, Badge } from '@yogaos/ui';
+import { Toast, Button, Badge } from '@yogaos/ui';
 import type { TtsLanguage, TtsVoiceOption } from '@yogaos/contracts';
 
 const LANGUAGES: { value: TtsLanguage; label: string; hint: string }[] = [
@@ -193,14 +193,10 @@ export function VoiceoverStudioPanel({
       </div>
 
       {error && (
-        <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {statusMsg && (
-        <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          {statusMsg}
-        </div>
+        <Toast variant="success" onClose={() => setStatusMsg(null)}>{statusMsg}</Toast>
       )}
 
       {!canManage ? (

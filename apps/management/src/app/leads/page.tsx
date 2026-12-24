@@ -5,7 +5,7 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardContent, Button, Badge, SkeletonTable } from '@yogaos/ui';
+import { Toast, Card, CardContent, Button, Badge, SkeletonTable } from '@yogaos/ui';
 import type { LeadDetails, BranchDetails, LeadActivity, LeadStatusType } from '@yogaos/contracts';
 import { instituteRequest } from '../../lib/institute-api';
 
@@ -319,15 +319,11 @@ export default function LeadsPipelinePage() {
       </div>
 
       {message && (
-        <div className="mb-6 rounded-md bg-emerald-50 p-4 text-sm text-emerald-800 border border-emerald-200">
-          {message}
-        </div>
+        <Toast variant="success" onClose={() => setMessage(null)}>{message}</Toast>
       )}
 
       {error && (
-        <div className="mb-6 rounded-md bg-rose-50 p-4 text-sm text-rose-800 border border-rose-200">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       {/* Filter Bar */}
@@ -518,8 +514,8 @@ export default function LeadsPipelinePage() {
               <button type="button" aria-label="Close lead details" onClick={() => setSelectedLead(null)} className="rounded-md border border-stone-300 px-3 py-1.5 text-sm text-stone-700">Close</button>
             </div>
             <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
-              {detailError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{detailError}</div>}
-              {detailSuccess && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{detailSuccess}</div>}
+              {detailError && <Toast variant="error" onClose={() => setDetailError(null)}>{detailError}</Toast>}
+              {detailSuccess && <Toast variant="success" onClose={() => setDetailSuccess(null)}>{detailSuccess}</Toast>}
               <div className="grid grid-cols-2 gap-2">
                 <a href={`tel:${selectedLead.phone.replace(/[^+\d]/g, '')}`} className="rounded-lg bg-emerald-700 px-3 py-3 text-center text-sm font-semibold text-white">Call lead</a>
                 <button type="button" disabled={detailBusy || !selectedLead.email} onClick={() => sendLeadEmail(false)} className="rounded-lg border border-emerald-700 px-3 py-3 text-sm font-semibold text-emerald-800 disabled:opacity-50">Send follow-up email</button>

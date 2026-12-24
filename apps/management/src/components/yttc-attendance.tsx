@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState } from 'react';
 import { Check, ChevronDown, GraduationCap, X } from 'lucide-react';
@@ -88,7 +89,7 @@ function AttendanceSheet({ courseId, token, tenantId, onSaved }: { courseId: str
       {batches.length > 1 && <label className="text-sm font-medium">Batch<select value={batch} onChange={(e) => setBatch(e.target.value)} className={`${inputStyle} mt-1`}><option value="">All trainees</option>{batches.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>}
       <p className="basis-full text-xs text-stone-500 sm:flex-1 sm:basis-60">Present adds the hours of that class. Absent adds nothing. If a trainee makes up a missed class later, change them to Present with the new date.</p>
     </div>
-    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+    {error && <Toast variant="error">{error}</Toast>}
     {sheet.lessons.filter((l) => l.dayNumber === day).map((l) => <ClassCard key={`${l.id}:${batch}`} lesson={l} trainees={trainees} today={sheet.today} open={openId === l.id} onToggle={() => setOpenId(openId === l.id ? '' : l.id)}
       save={async (date, marks) => { await instituteRequest(`/institute/syllabus/attendance/${courseId}`, token, tenantId, 'POST', { lessonId: l.id, date, marks }); await load(); onSaved?.(); }} />)}
   </div>;
@@ -127,7 +128,7 @@ function ClassCard({ lesson: l, trainees, today, open, onToggle, save }: { lesso
         <button type="button" disabled={busy} className={secondaryStyle} onClick={() => { setMessage(null); setEdits(Object.fromEntries(trainees.map((t) => [t.enrollmentId, 'PRESENT' as const]))); }}>Mark all present</button>
       </div>
       <ul className="divide-y divide-stone-100 dark:divide-stone-800">{trainees.map((t) => <li key={t.enrollmentId} className="flex flex-wrap items-center gap-2 py-2.5"><span className="min-w-0 flex-1 basis-32"><strong className="block truncate text-sm font-medium">{t.name}</strong><span className="text-xs text-stone-500">{hours(t.attendedMinutes)} attended in total</span></span>{choice(t, 'PRESENT')}{choice(t, 'ABSENT')}</li>)}</ul>
-      {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-xl p-3 text-sm ${message.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-700'}`}>{message.text}</p>}
+      {message && <Toast variant={message.ok ? 'success' : 'error'} onClose={() => setMessage(null)}>{message.text}</Toast>}
       <div className="flex justify-end"><button type="button" disabled={busy || !changed.length || !date} className={buttonStyle} onClick={() => void submit()}>{busy ? 'Saving…' : `Save attendance${changed.length ? ` (${changed.length})` : ''}`}</button></div>
     </div>}
   </article>;

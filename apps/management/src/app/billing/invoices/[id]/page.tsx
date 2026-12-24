@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
 import { downloadInvoicePdf, getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   TaxInvoiceDetails,
   PaymentTransactionDetails,
@@ -246,16 +246,10 @@ export default function InvoiceDetailPage() {
       </div>}
       {/* Notifications */}
       {error && !showPaymentModal && (
-        <div className="print:hidden mb-6 rounded-md bg-rose-50 p-4 border border-rose-200 text-sm text-rose-800 flex justify-between">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="font-semibold text-rose-600 hover:text-rose-800">×</button>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {successMsg && (
-        <div className="print:hidden mb-6 rounded-md bg-emerald-50 p-4 border border-emerald-200 text-sm text-emerald-800 flex justify-between">
-          <span>{successMsg}</span>
-          <button onClick={() => setSuccessMsg(null)} className="font-semibold text-emerald-600 hover:text-emerald-800">×</button>
-        </div>
+        <Toast variant="success" onClose={() => setSuccessMsg(null)}>{successMsg}</Toast>
       )}
 
       {/* Printable Invoice Document */}
@@ -551,7 +545,7 @@ export default function InvoiceDetailPage() {
               Confirm that the money has reached the studio before recording it. Paying the full invoice can activate the student's linked plan.
             </p>
             <p className="mb-3 font-semibold">{invoice.customerName} · {invoice.lineItems[0]?.description}</p>
-            {error && <p role="alert" className="mb-3 text-sm text-red-700">{error}</p>}
+            {error && <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>}
             <form onSubmit={handleRecordPayment} className="space-y-4">
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>

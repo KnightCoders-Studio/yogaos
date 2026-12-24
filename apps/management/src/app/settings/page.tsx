@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { FormModal } from '../../components/form-modal';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   BranchDetails,
   OrganizationMemberDetails,
@@ -536,29 +536,11 @@ export default function StudioSettingsPage() {
       </div>
 
       {message && (
-        <div className="animate-fade-in flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200">
-          <span>{message}</span>
-          <button
-            type="button"
-            onClick={() => setMessage(null)}
-            className="rounded px-2 py-0.5 font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 cursor-pointer"
-          >
-            ×
-          </button>
-        </div>
+        <Toast variant="success" onClose={() => setMessage(null)}>{message}</Toast>
       )}
 
       {error && (
-        <div className="animate-fade-in flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="rounded px-2 py-0.5 font-bold hover:bg-rose-100 dark:hover:bg-rose-900/50 cursor-pointer"
-          >
-            ×
-          </button>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       <div

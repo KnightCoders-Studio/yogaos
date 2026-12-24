@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useRef, useState, FormEvent } from 'react';
-import { LoginStatus, useLoginNavigation } from '@yogaos/ui';
+import { Toast, LoginStatus, useLoginNavigation } from '@yogaos/ui';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
@@ -139,9 +139,7 @@ function ManagementUnifiedLoginForm() {
           Your credentials match multiple authorized workspaces. Select one to continue.
         </p>
         {error && (
-          <p role="alert" className="text-xs text-red-600">
-            {error}
-          </p>
+          <Toast variant="error">{error}</Toast>
         )}
         <div className="space-y-2">
           {choices.map((c) => (
@@ -210,9 +208,7 @@ function ManagementUnifiedLoginForm() {
       )}
 
       {error && (
-        <p role="alert" className="text-xs text-red-600">
-          {error}
-        </p>
+        <Toast variant="error">{error}</Toast>
       )}
       <label className="block text-sm">
         Email

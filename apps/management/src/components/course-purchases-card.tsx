@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -51,7 +52,7 @@ export function CoursePurchasesCard({ hideWhenEmpty = true }: { hideWhenEmpty?: 
         {rows.length > 0 && <span className="rounded-full bg-violet-700 px-2 py-0.5 text-xs font-bold text-white">{rows.length}</span>}
       </div>
       <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">Trainees who bought a course on their YTTC dashboard. Confirm the payment to enroll them.</p>
-      {notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-2.5 text-sm text-emerald-800">{notice}</p>}
+      {notice && <Toast variant="success" onClose={() => setNotice('')}>{notice}</Toast>}
       {rows.length === 0 ? (
         <p className="mt-3 text-sm text-stone-500">No purchases waiting.</p>
       ) : (
@@ -90,7 +91,7 @@ export function CoursePurchasesCard({ hideWhenEmpty = true }: { hideWhenEmpty?: 
               <input value={utr} onChange={(e) => setUtr(e.target.value)} maxLength={64} placeholder="UTR / reference (optional)" aria-label="UTR or reference"
                 className="mt-3 block w-full rounded-lg border border-stone-300 px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-800" />
             )}
-            {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-2 text-sm text-rose-700">{error}</p>}
+            {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setOpen(null)} className="rounded-lg border border-stone-300 px-3 py-2 text-sm">Cancel</button>
               <button type="button" disabled={busy} onClick={() => void run(() => instituteRequest(`/institute/course-purchases/${open.id}/confirm`, token, activeTenantId, 'POST', { paymentMode: mode, utrReference: utr || undefined }))}

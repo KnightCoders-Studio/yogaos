@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import type { OwnerRegistrationSummary } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonTable } from '@yogaos/ui';
+import { Toast, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonTable } from '@yogaos/ui';
 import { CheckCircle2, RefreshCw, RotateCcw, ShieldAlert, XCircle } from 'lucide-react';
 import { useAuth } from '../../../context/auth-context';
 
@@ -168,14 +168,10 @@ export default function WebsiteRegistrationsPage() {
       </div>
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {message && (
-        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-          {message}
-        </div>
+        <Toast variant="success" onClose={() => setMessage(null)}>{message}</Toast>
       )}
 
       {/* Filter Bar */}

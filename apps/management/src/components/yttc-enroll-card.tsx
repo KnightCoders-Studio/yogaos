@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState } from 'react';
 import { GraduationCap } from 'lucide-react';
@@ -64,7 +65,7 @@ export function YttcEnrollCard({ studentId, trainee }: { studentId: string; trai
           <button type="button" disabled={busy} onClick={() => void markTrainee()} className="mt-3 rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800 disabled:opacity-60">{busy ? 'Please wait…' : 'Make YTTC trainee'}</button>
         </>
       )}
-      {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-2.5 text-sm text-rose-700">{error}</p>}
+      {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
     </section>
   );
 }

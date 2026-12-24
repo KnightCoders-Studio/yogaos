@@ -11,7 +11,7 @@ import type {
   UnifiedWorkspaceChoice,
 } from '@yogaos/contracts';
 import { saveJourney, safeApplication } from '../../lib/journey';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button, LoginStatus, useLoginNavigation } from '@yogaos/ui';
+import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button, LoginStatus, useLoginNavigation } from '@yogaos/ui';
 
 function isSafePath(path: string | undefined): string {
   if (path && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\')) {
@@ -331,18 +331,11 @@ function AcademyUnifiedLoginContent() {
           )}
 
           {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
-            >
-              {error}
-            </div>
+            <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
           )}
 
           {studentInfoMsg && (
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-              {studentInfoMsg}
-            </div>
+            <Toast variant="success" onClose={() => setStudentInfoMsg(null)}>{studentInfoMsg}</Toast>
           )}
 
           {selectionToken && choices.length > 0 ? (

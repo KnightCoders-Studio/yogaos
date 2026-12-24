@@ -5,7 +5,7 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import {
   AlertTriangle,
   Building2,
@@ -213,12 +213,10 @@ export default function StudentsListPage() {
       </div>
 
       {notice && (
-        <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>
+        <Toast variant="success" onClose={() => setNotice(null)}>{notice}</Toast>
       )}
       {error && (
-        <div className="mb-6 rounded-md bg-rose-50 p-4 text-sm text-rose-800 border border-rose-200">
-          {error}
-        </div>
+        <Toast variant="error">{error}</Toast>
       )}
 
       {/* Filter Bar */}

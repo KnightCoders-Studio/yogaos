@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import {
   Plus,
   Pencil,
@@ -11,7 +11,6 @@ import {
   UserCheck,
   Layers,
   CheckCircle2,
-  AlertCircle,
   Power,
 } from 'lucide-react';
 import type {
@@ -303,13 +302,7 @@ export function BatchWeeklyPlanner({
       </Card>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       {/* Monday - Sunday 7-Day Planner */}
@@ -482,9 +475,7 @@ export function BatchWeeklyPlanner({
                     </div>
 
                     {editorError && (
-                      <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-                        {editorError}
-                      </div>
+                      <Toast variant="error" onClose={() => setEditorError(null)}>{editorError}</Toast>
                     )}
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

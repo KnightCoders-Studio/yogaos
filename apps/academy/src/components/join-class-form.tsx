@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { signInStorage } from '../lib/owner-view';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -112,7 +113,7 @@ export function JoinClassForm({ slug, batch, selectedPkgId, onSelectPkg }: {
         {reg.paymentChoice === 'OFFLINE' ? 'Visit the studio and pay at the desk (cash or UPI). Once the studio records your payment, your seat is confirmed and the class appears in your dashboard.' : 'The studio will confirm your seat shortly. The class then appears in your dashboard.'}
       </p>}
       {failed && <button onClick={() => { setReg(null); setKey(newKey()); }} className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800">Try again</button>}
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {error && <Toast variant="error">{error}</Toast>}
     </div>;
   }
 
@@ -157,7 +158,7 @@ export function JoinClassForm({ slug, batch, selectedPkgId, onSelectPkg }: {
       </div>
     </fieldset>}
 
-    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
+    {error && <Toast variant="error">{error}</Toast>}
     <button disabled={busy} className="w-full rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 sm:w-auto">
       {busy ? 'Sending…' : free ? 'Request to join' : choice === 'ONLINE' ? `Continue to pay ${money(amount, currency)}` : 'Reserve & pay at studio'}
     </button>

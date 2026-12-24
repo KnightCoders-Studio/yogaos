@@ -5,7 +5,7 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import {
-  Card,
+  Toast, Card,
   CardHeader,
   CardTitle,
   CardDescription,
@@ -16,7 +16,6 @@ import {
 import {
   Plus,
   Search,
-  AlertCircle,
   Pause,
   Play,
   CheckCircle2,
@@ -223,23 +222,11 @@ export function BatchStudentsTab({
 
         <CardContent className="space-y-4">
           {actionSuccess && (
-            <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
-              <span>{actionSuccess}</span>
-              <button
-                type="button"
-                onClick={() => setActionSuccess(null)}
-                className="font-bold cursor-pointer"
-              >
-                ×
-              </button>
-            </div>
+            <Toast variant="success" onClose={() => setActionSuccess(null)}>{actionSuccess}</Toast>
           )}
 
           {error && (
-            <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
+            <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
           )}
 
           {/* Filters */}
@@ -488,9 +475,7 @@ export function BatchStudentsTab({
             </div>
 
             {enrollError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-                {enrollError}
-              </div>
+              <Toast variant="error" onClose={() => setEnrollError(null)}>{enrollError}</Toast>
             )}
 
             <form onSubmit={handleEnrollSubmit} className="space-y-4">

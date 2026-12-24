@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -174,9 +175,7 @@ export function AdmissionDecision({
         </div>
       </details>}
       {error && (
-        <p role="alert" className="text-red-700 dark:text-red-300">
-          {error}
-        </p>
+        <Toast variant="error" onClose={() => setError('')}>{error}</Toast>
       )}
     </div>
   );

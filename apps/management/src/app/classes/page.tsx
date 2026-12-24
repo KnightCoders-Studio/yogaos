@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import {
-  Card,
+  Toast, Card,
   CardContent,
   Button,
   Badge,
@@ -18,7 +18,6 @@ import {
   Eye,
   Pencil,
   Archive,
-  X,
   AlertCircle,
   BookOpen,
 } from 'lucide-react';
@@ -220,20 +219,7 @@ export default function ClassesAndBatchesPage() {
       )}
 
       {actionSuccess && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
-        >
-          <span>{actionSuccess}</span>
-          <button
-            type="button"
-            onClick={() => setActionSuccess(null)}
-            className="rounded p-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
-            aria-label="Dismiss notification"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <Toast variant="success" onClose={() => setActionSuccess(null)}>{actionSuccess}</Toast>
       )}
 
       {/* Compact Filter Bar */}

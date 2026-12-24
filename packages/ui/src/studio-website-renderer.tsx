@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Toast } from './toast.js';
 
 export interface StudioWebsiteRenderBranding {
   studioName: string;
@@ -283,14 +284,10 @@ function WebsiteInquiryForm({
     >
       <h3 className="text-lg font-semibold text-stone-900">Send an Inquiry</h3>
       {error && (
-        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-          {error}
-        </p>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {success && (
-        <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-          {success}
-        </p>
+        <Toast variant="success" onClose={() => setSuccess(null)}>{success}</Toast>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>

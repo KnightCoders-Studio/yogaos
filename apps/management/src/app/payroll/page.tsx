@@ -11,7 +11,7 @@ import type {
   TeacherPayoutDetails,
 } from '@yogaos/contracts';
 import {
-  Badge,
+  Toast, Badge,
   Button,
   Card,
   CardContent,
@@ -293,18 +293,11 @@ export default function PayrollPage() {
       </div>
 
       {successMsg && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 flex items-center justify-between dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-          <span>{successMsg}</span>
-          <button type="button" onClick={() => setSuccessMsg(null)} className="font-bold cursor-pointer">
-            ×
-          </button>
-        </div>
+        <Toast variant="success" onClose={() => setSuccessMsg(null)}>{successMsg}</Toast>
       )}
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       <ol className="grid gap-2 text-xs text-stone-600 sm:grid-cols-4 dark:text-stone-300">

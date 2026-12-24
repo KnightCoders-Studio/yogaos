@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
@@ -126,8 +127,8 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
     <div className="flex flex-wrap gap-2" role="tablist" aria-label="Syllabus sections">
       {([['plan', 'Course plan'], ['attendance', 'Attendance'], ['trainees', `Trainees (${data?.trainees.length ?? 0})`]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); setMessage(''); }} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === id ? 'bg-emerald-700 text-white' : 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-200'}`}>{label}</button>)}
     </div>
-    {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {message && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{message}</p>}
+    {error && <Toast variant="error">{error}</Toast>}
+    {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
     {!data && !error && <p className="text-sm text-stone-500">Loading syllabus…</p>}
 
     {data && tab === 'plan' && <>

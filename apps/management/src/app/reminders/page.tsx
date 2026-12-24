@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link';
 import { AlarmClock, Bell, CalendarClock, Check, CheckCircle2, Clock, ExternalLink, Loader2, MessageCircle, MoreVertical, Pencil, Phone, Plus, RefreshCw, Repeat, Send, Trash2, Users, XCircle, type LucideIcon } from 'lucide-react';
 import type { CreateReminderInput, ReminderCategory, ReminderItem, ReminderTemplateItem } from '@yogaos/contracts';
-import { Button, Card, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
+import { Toast, Button, Card, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 import { canOpenStaffPath, staffAccess } from '../../lib/staff-access';
 import type { ChartColor } from '../../components/dashboard-charts';
@@ -220,8 +220,8 @@ export default function RemindersPage() {
       </button>)}
     </div>
 
-    {error && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
-    {message && <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{message}</p>}
+    {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
+    {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
 
     {kinds.length > 1 && <div className="flex flex-wrap gap-2">
       <button type="button" aria-pressed={!chosen} onClick={() => setKind(null)} className={chip(!chosen)}>All</button>

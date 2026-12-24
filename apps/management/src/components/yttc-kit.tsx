@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
@@ -43,8 +44,8 @@ export function YttcKit({ token, tenant, onChange }: { token: string; tenant: st
       <div><h3 className="text-lg font-bold">YTTC kit</h3><p className="text-sm text-stone-500">What each trainee received. Only products marked for YTTC / studio use can be given.</p></div>
       <button className={buttonStyle} disabled={!kit} onClick={() => { setGiving(true); setStudentId(''); setNote(''); setUnits({}); setError(''); }}><Plus size={15} /> Give items</button>
     </div>
-    {error && !giving && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {notice && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+    {error && !giving && <Toast variant="error">{error}</Toast>}
+    {notice && <Toast variant="success" onClose={() => setNotice('')}>{notice}</Toast>}
     {!kit ? <p className="py-8 text-center text-stone-500">{error ? '' : 'Loading…'}</p> : !people.length ? <p className="py-8 text-center text-stone-500">Nothing given yet.</p>
       : <div className="mt-4 grid gap-3 xl:grid-cols-2">{people.map(([id, name]) => <article key={id} className="rounded-xl border border-stone-200 p-4 dark:border-stone-700"><h4 className="font-bold">{name}</h4><ul className="mt-2 divide-y divide-stone-100 text-sm dark:divide-stone-800">{kit.issues.filter((i) => i.studentId === id).map((i) => <li key={i.id} className="flex items-center justify-between gap-3 py-2"><span className={i.returnedAt ? 'text-stone-400' : ''}>{i.quantity} × {i.productName}<span className="block text-xs text-stone-500">Given {day(i.createdAt)}{i.note ? ` · ${i.note}` : ''}{i.returnedAt ? ` · Returned ${day(i.returnedAt)}` : ''}</span></span>{!i.returnedAt && <button className={secondaryStyle} disabled={busy} onClick={() => { if (window.confirm(`${name} returned ${i.quantity} × ${i.productName}? It goes back to stock.`)) void run(`/${i.id}/return`); }}>Returned</button>}</li>)}</ul></article>)}</div>}
 

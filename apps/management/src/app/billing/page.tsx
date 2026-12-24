@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   DailyCollectionSummary,
   PaymentTransactionDetails,
@@ -296,16 +296,10 @@ export default function BillingDashboardPage() {
 
       {/* Notifications */}
       {error && (
-        <div className="mb-6 rounded-md bg-rose-50 p-4 border border-rose-200 text-sm text-rose-800 flex justify-between">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="font-semibold text-rose-600 hover:text-rose-800">×</button>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {successMsg && (
-        <div className="mb-6 rounded-md bg-emerald-50 p-4 border border-emerald-200 text-sm text-emerald-800 flex justify-between">
-          <span>{successMsg}</span>
-          <button onClick={() => setSuccessMsg(null)} className="font-semibold text-emerald-600 hover:text-emerald-800">×</button>
-        </div>
+        <Toast variant="success" onClose={() => setSuccessMsg(null)}>{successMsg}</Toast>
       )}
 
       {/* Daily Reconciliation Banner */}

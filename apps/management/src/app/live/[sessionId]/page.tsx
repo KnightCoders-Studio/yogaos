@@ -7,7 +7,7 @@ import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
 import type { OnlineClassAccess, SessionDetails } from '@yogaos/contracts';
 import {
-  Badge,
+  Toast, Badge,
   Button,
   Card,
   CardContent,
@@ -16,7 +16,6 @@ import {
   LiveClassroom,
 } from '@yogaos/ui';
 import {
-  AlertCircle,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
@@ -311,18 +310,10 @@ export default function TeacherLiveClassroomPage() {
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {message && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
-          {message}
-        </div>
+        <Toast variant="success" onClose={() => setMessage(null)}>{message}</Toast>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

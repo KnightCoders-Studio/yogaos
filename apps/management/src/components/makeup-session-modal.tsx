@@ -9,7 +9,7 @@ import type {
   InstructorSummary,
   SessionDetails,
 } from '@yogaos/contracts';
-import { Button } from '@yogaos/ui';
+import { Toast, Button } from '@yogaos/ui';
 import {
   fetchPublishedV2SequenceOptions,
   type PublishedSequenceOption,
@@ -175,9 +175,7 @@ export function MakeupSessionModal({
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-            {error}
-          </div>
+          <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">

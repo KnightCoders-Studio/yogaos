@@ -4,7 +4,7 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
+import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -49,9 +49,7 @@ function ResetPasswordForm() {
         <CardContent>
           <form method="post" onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="rounded bg-red-50 p-3 text-sm font-medium text-red-800 border border-red-200">
-                {error}
-              </div>
+              <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
             )}
             {success && (
               <div className="rounded bg-emerald-50 p-3 text-sm font-medium text-emerald-800 border border-emerald-200">

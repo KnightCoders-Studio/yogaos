@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Button, Badge } from '@yogaos/ui';
+import { Toast, Button, Badge } from '@yogaos/ui';
 import {
   X,
   Clock,
@@ -15,7 +15,6 @@ import {
   Ban,
   Plus,
   ExternalLink,
-  AlertCircle,
   Repeat,
   CheckCircle2,
   ClipboardCheck,
@@ -401,10 +400,7 @@ export function ClassSessionDetailDrawer({
         {/* Drawer Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
           {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
+            <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
           )}
 
           {/* Class Summary Details */}

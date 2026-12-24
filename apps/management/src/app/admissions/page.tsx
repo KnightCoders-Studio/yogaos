@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 import { AdmissionDecision } from '../../components/admission-decision';
 import { staffAccess } from '../../lib/staff-access';
 import { useSearchParams } from 'next/navigation';
@@ -146,14 +147,10 @@ function AdmissionsView() {
         </button>
       </div>
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">
-          {error}
-        </p>
+        <Toast variant="error">{error}</Toast>
       )}
       {message && (
-        <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-800">
-          {message}
-        </p>
+        <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>
       )}
       {!data || data.tab !== tab ? (
         <p>{error ? 'Unable to load this section.' : 'Loading…'}</p>

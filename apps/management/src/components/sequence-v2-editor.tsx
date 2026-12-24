@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
@@ -168,7 +169,7 @@ export function SequenceV2Editor({id,initialFolderId}:{id:string;initialFolderId
     <button type="button" disabled={saving} onClick={()=>void save()} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"><Save size={14}/>{saving?'Saving…':'Save'}</button>
    </div>
   </header>
-  {error&&<p role="alert" className="mx-2 mt-2 rounded-lg bg-rose-100 p-2 text-xs font-medium text-rose-800">{error}</p>}
+  {error&&<Toast variant="error">{error}</Toast>}
   <div className="p-1.5 sm:p-2"><UniversalTimelineEditor initialTimeline={timeline} onChange={onChange} onHistoryAvailabilityChange={setHistoryState} universalSettings={activeSettings}/></div>
 
   {/* Edit Sequence Details Modal (Emoji Logo, Name, Description — stays in current folder) */}
@@ -194,7 +195,7 @@ export function SequenceV2Editor({id,initialFolderId}:{id:string;initialFolderId
      <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Description
       <textarea rows={3} value={editDescription} onChange={e=>setEditDescription(e.target.value)} placeholder="What is this sequence for?" className="mt-1 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-600 focus:outline-none dark:border-stone-700 dark:bg-stone-950 dark:text-stone-100"/>
      </label>
-     {error&&<p role="alert" className="rounded-lg bg-rose-100 p-2 text-xs text-rose-800">{error}</p>}
+     {error&&<Toast variant="error">{error}</Toast>}
      <div className="flex justify-end gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
       <button type="button" onClick={()=>setEditMetaOpen(false)} className="rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 cursor-pointer">Cancel</button>
       <button type="submit" disabled={saving} className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer">{saving?'Saving…':'Save Changes'}</button>
@@ -380,7 +381,7 @@ export function SequenceV2Editor({id,initialFolderId}:{id:string;initialFolderId
        {folders.filter(f=>f.kind==='SEQUENCE').map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
       </select>
      </label>
-     {error&&<p role="alert" className="rounded-lg bg-rose-100 p-2 text-xs text-rose-800">{error}</p>}
+     {error&&<Toast variant="error">{error}</Toast>}
      <div className="flex justify-end gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
       <button type="button" onClick={()=>setPublishOpen(false)} className="rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 cursor-pointer">Cancel</button>
       <button type="submit" disabled={saving} className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer">{saving?'Publishing…':'Publish for Batches'}</button>
@@ -420,7 +421,7 @@ export function SequenceV2Editor({id,initialFolderId}:{id:string;initialFolderId
        {(saveAs==='ASANA'?asanaFolders:folders).map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
       </select>
      </label>
-     {error&&<p role="alert" className="rounded-lg bg-rose-100 p-2 text-xs text-rose-800">{error}</p>}
+     {error&&<Toast variant="error">{error}</Toast>}
      <div className="flex justify-end gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
       <button type="button" onClick={()=>setSaveAs(null)} className="rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 cursor-pointer">Cancel</button>
       <button type="submit" disabled={saving} className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer">{saving?'Saving…':'Create'}</button>

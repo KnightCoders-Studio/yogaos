@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import { StudentLoginAccessModal } from '../../../components/student-login-access-modal';
 import type {
   StudentDetails,
@@ -269,15 +269,11 @@ export default function StudentDetailPage() {
       </div>
 
       {message && (
-        <div className="mb-6 rounded-md bg-emerald-50 p-4 text-sm text-emerald-800 border border-emerald-200">
-          {message}
-        </div>
+        <Toast variant="success" onClose={() => setMessage(null)}>{message}</Toast>
       )}
 
       {error && (
-        <div className="mb-6 rounded-md bg-rose-50 p-4 text-sm text-rose-800 border border-rose-200">
-          {error}
-        </div>
+        <Toast variant="error">{error}</Toast>
       )}
 
       {/* Student Profile Header */}
@@ -1065,7 +1061,7 @@ export default function StudentDetailPage() {
             <p className="text-xs text-stone-500 mb-4">
               Confirm money received for {student.fullName}, then record the receipt against the correct invoice.
             </p>
-            {error && <p role="alert" className="mb-3 rounded-md bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
+            {error && <Toast variant="error">{error}</Toast>}
             <form onSubmit={handleRecordPayment} className="space-y-4">
               {payableInvoices.length > 0 ? (
                 <label className="block text-xs font-semibold text-stone-700 uppercase">

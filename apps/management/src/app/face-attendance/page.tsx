@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Camera, CheckCircle2, ScanFace, Trash2, UserPlus } from 'lucide-react';
@@ -168,7 +169,7 @@ function AttendanceCamera({ data, token, tenantId }: { data: Overview; token: st
         {devices.length > 1 && <label className="text-sm font-medium">Camera<select value={deviceId} onChange={(e) => setDeviceId(e.target.value)} className={`${inputStyle} mt-1`}><option value="">Default camera</option>{devices.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}</select></label>}
         <button type="button" className={on ? secondaryStyle : buttonStyle} onClick={() => { setError(''); setNotice(noticeFor({ result: 'NO_FACE' })); setOn(!on); }}><Camera className="h-4 w-4" aria-hidden />{on ? 'Stop camera' : 'Start camera'}</button>
       </div>
-      {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {error && <Toast variant="error">{error}</Toast>}
       {on ? <>
         <Preview video={video} live={live} />
         <div role="status" className={`rounded-2xl p-4 ${tones[notice.tone]}`}>
@@ -211,7 +212,7 @@ function Faces({ data, token, tenantId, reload }: { data: Overview; token: strin
       {!shown.length && <p className="text-sm text-stone-500">Nobody found.</p>}
     </section>
     <section aria-label="Register face" className={`${cardStyle} space-y-3`}>
-      {message && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
+      {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
       {chosen ? <RegisterFace key={chosen.id} person={chosen} group={group} token={token} tenantId={tenantId} done={done} /> : <p className="text-sm text-stone-500">Choose a person to register their face. It takes a few seconds and is needed only once.</p>}
     </section>
   </div>;
@@ -240,7 +241,7 @@ function RegisterFace({ person, group, token, tenantId, done }: { person: Person
   return <>
     <h2 className="font-bold">{person.name}</h2>
     <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={consent} disabled={busy} onChange={(e) => { setError(''); setConsent(e.target.checked); }} className="mt-0.5 h-4 w-4 accent-emerald-700" /><span>{group === 'students' ? 'The student (or a parent, if under 18)' : 'The teacher'} agrees to face attendance. No photo is saved, only encrypted face measurements, and they can ask to delete them at any time.</span></label>
-    {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+    {error && <Toast variant="error">{error}</Toast>}
     {consent && <><Preview video={video} live={live} /><p className="text-sm text-stone-500">Only this person in view, face towards the light, looking at the camera.</p></>}
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy || !consent || !live} onClick={() => void register()} className={buttonStyle}><Camera className="h-4 w-4" aria-hidden />{busy ? 'Saving…' : person.registeredAt ? 'Register again' : 'Register face'}</button>

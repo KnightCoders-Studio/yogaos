@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Award, Flame, Plus, RefreshCw } from 'lucide-react';
@@ -96,14 +97,10 @@ export function StudentEngagementPanel({
       </div>
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {logMsg && (
-        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-          {logMsg}
-        </div>
+        <Toast variant="success" onClose={() => setLogMsg(null)}>{logMsg}</Toast>
       )}
 
       {bundle && (

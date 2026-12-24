@@ -5,9 +5,8 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import { classTimeText } from '@yogaos/contracts';
-import { Button, Badge } from '@yogaos/ui';
+import { Toast, Button, Badge } from '@yogaos/ui';
 import {
-  AlertCircle,
   Ban,
   Calendar,
   CheckCircle2,
@@ -294,19 +293,11 @@ export function SessionAttendancePanel({
       )}
 
       {successMsg && (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
-          <span>{successMsg}</span>
-          <button type="button" onClick={() => setSuccessMsg(null)} className="font-bold cursor-pointer">
-            ×
-          </button>
-        </div>
+        <Toast variant="success" onClose={() => setSuccessMsg(null)}>{successMsg}</Toast>
       )}
 
       {error && (
-        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       {/* Roster List */}

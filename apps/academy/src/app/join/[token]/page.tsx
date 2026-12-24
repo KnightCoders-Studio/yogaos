@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import type { OnlineClassAccess, PublicJoinInfo } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, LiveClassroom } from '@yogaos/ui';
+import { Toast, Badge, Button, Card, CardContent, LiveClassroom } from '@yogaos/ui';
 import { CalendarDays, MapPin, Video } from 'lucide-react';
 
 export default function ClassPassPage() {
@@ -125,7 +125,7 @@ export default function ClassPassPage() {
             </p>
           )}
           {info.student.hasHealthCaution && <p className="text-sm text-amber-700 dark:text-amber-300">Please follow any practice adjustments you discussed with your instructor.</p>}
-          {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
+          {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
         </CardContent>
       </Card>
       {access && (

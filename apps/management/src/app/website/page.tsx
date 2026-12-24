@@ -37,7 +37,7 @@ import {
   type WebsiteSection,
   type WebsiteSectionType,
 } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StudioWebsiteRenderer } from '@yogaos/ui';
+import { Toast, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StudioWebsiteRenderer } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 import { LivePreview, WebsiteHomeEditor } from '../../components/website-home-editor';
 import { PhotoPicker } from '../../components/photo-picker';
@@ -450,14 +450,10 @@ export default function WebsiteManagerPage() {
 
       {/* Feedback */}
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {statusMessage && (
-        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
-          {statusMessage}
-        </div>
+        <Toast variant="success" onClose={() => setStatusMessage(null)}>{statusMessage}</Toast>
       )}
 
       {/* Builder Tabs */}

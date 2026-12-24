@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -88,7 +89,7 @@ export default function TeacherAttendancePage() {
           {pending ? `${pending} class${pending === 1 ? '' : 'es'} still need attendance.` : 'All attendance is up to date for the last 7 days.'}
         </div>
       )}
-      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+      {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
       {!rows ? (
         <div className="h-32 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-800" />
       ) : rows.length === 0 ? (
@@ -184,8 +185,8 @@ function ClassAttendanceCard({ row, tz, open, onToggle, client, onSaved }: {
 
       {open && (
         <div className="space-y-3 border-t border-stone-100 p-4 dark:border-stone-800">
-          {err && <p role="alert" className="rounded-lg bg-rose-50 p-2.5 text-sm text-rose-700">{err}</p>}
-          {msg && <p role="status" className="rounded-lg bg-emerald-50 p-2.5 text-sm text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">{msg}</p>}
+          {err && <Toast variant="error" onClose={() => setErr('')}>{err}</Toast>}
+          {msg && <Toast variant="success" onClose={() => setMsg('')}>{msg}</Toast>}
           {!roster ? (
             <div className="h-20 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-800" />
           ) : students.length === 0 ? (

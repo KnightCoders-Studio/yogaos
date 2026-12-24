@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -69,7 +70,7 @@ export function RefundForm({ number, lines, received, busy, error, onSend, onClo
     <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="refund-title" className="relative flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-2xl bg-white text-stone-900 shadow-2xl sm:rounded-2xl dark:bg-stone-900 dark:text-stone-100">
       <div className="flex items-start justify-between gap-3 border-b border-stone-200 px-5 py-4 dark:border-stone-800"><div><h3 id="refund-title" className="text-lg font-bold">Request a refund</h3><p className="text-sm text-stone-500">{number}</p></div><button type="button" aria-label="Close" className="rounded-lg p-2 hover:bg-stone-100 dark:hover:bg-stone-800" onClick={onClose}><X size={18} /></button></div>
       <div className="space-y-4 overflow-y-auto px-5 py-4 text-sm">
-        {(error || photoError) && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-700">{error || photoError}</p>}
+        {(error || photoError) && <Toast variant="error">{error || photoError}</Toast>}
         {lines.length > 1 && <fieldset><legend className="font-medium">Which products?</legend>{lines.map((l) => <label key={l.id} className="mt-2 flex cursor-pointer items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={chosen.includes(l.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, l.id] : chosen.filter((id) => id !== l.id))} /><span className="flex-1">{l.quantity} × {l.productName}</span>{inr(l.totalMinor)}</label>)}</fieldset>}
         <label className="block font-medium">What is wrong?<textarea autoFocus required minLength={5} maxLength={1000} rows={4} className={`${inputStyle} mt-1 font-normal`} placeholder="For example: the mat was torn when I opened it" value={issue} onChange={(e) => setIssue(e.target.value)} /></label>
         <div><p className="font-medium">Photos {received ? '' : '(optional)'}<span className="font-normal text-stone-500"> · up to {MAX_PHOTOS}</span></p>

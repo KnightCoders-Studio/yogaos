@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import { saveJourney } from '../../lib/journey';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
+import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
 
 function ActivateForm() {
   const router = useRouter();
@@ -76,12 +76,7 @@ function ActivateForm() {
         <CardContent>
           <form method="post" onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div
-                role="alert"
-                className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
-              >
-                {error}
-              </div>
+              <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
             )}
 
             <div>

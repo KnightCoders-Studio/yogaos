@@ -7,7 +7,7 @@ import {SpokenFunctionalInspector} from '../spoken-functional-inspector';
 import {functionalTemplateConfig} from '../../lib/functional-template-config';
 import type {TtsVoiceOption} from '@yogaos/contracts';
 import { getApiClient } from '@yogaos/api-client';
-import { Button, Badge } from '@yogaos/ui';
+import { Toast, Button, Badge } from '@yogaos/ui';
 import {
   calculateRepetitionLoopTotalMs,instantiateElementTemplate,
   RepetitionLoopElementConfigSchema,
@@ -547,14 +547,10 @@ export function ElementTemplatesPanel({
 
 </>}
       {error && (
-        <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-          {error}
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {actionSuccess && (
-        <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
-          {actionSuccess}
-        </div>
+        <Toast variant="success" onClose={() => setActionSuccess(null)}>{actionSuccess}</Toast>
       )}
 
       {/* Template Cards */}

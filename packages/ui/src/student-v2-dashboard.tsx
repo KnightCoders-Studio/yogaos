@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { Toast } from './toast.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card.js';
 import { Badge } from './badge.js';
 import { Button } from './button.js';
@@ -715,12 +716,7 @@ export function StudentV2DashboardView({
       )}
 
       {joinError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
-        >
-          {joinError}
-        </div>
+        <Toast variant="error">{joinError}</Toast>
       )}
 
       {loading && !dashboard ? (
@@ -1410,17 +1406,10 @@ export function StudentV2DashboardView({
             </div>
 
             {profileSuccess && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
-                {profileSuccess}
-              </div>
+              <Toast variant="success" onClose={() => setProfileSuccess(null)}>{profileSuccess}</Toast>
             )}
             {profileError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200"
-              >
-                {profileError}
-              </div>
+              <Toast variant="error" onClose={() => setProfileError(null)}>{profileError}</Toast>
             )}
 
             <Card>

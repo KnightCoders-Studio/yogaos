@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -58,7 +59,7 @@ export function FormModal({ title, subtitle, eyebrow, onClose, children, error, 
           <button type="button" onClick={() => closeRef.current()} aria-label="Close" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-900 dark:hover:bg-stone-800 dark:hover:text-stone-100"><X size={18} /></button>
         </div>
         <div className="overflow-y-auto px-5 py-4">
-          {error && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200">{error}</p>}
+          {error && <Toast variant="error">{error}</Toast>}
           {children}
         </div>
       </div>

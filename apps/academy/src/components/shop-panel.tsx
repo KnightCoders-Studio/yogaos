@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -184,8 +185,8 @@ export function ShopPanel({ token }: { token: string }) {
 
   return <div className={`space-y-6 ${units ? 'pb-20' : ''}`}>
     {refunding && <RefundForm number={refunding.number} lines={refunding.lines.filter((l) => !l.returned)} received={refunding.status === 'HANDED_OVER'} busy={busy} error={error} onClose={closeRefund} onSend={(body) => void run(`orders/${refunding.id}/refund`, body).then((done) => { if (done) setRefunding(null); })} />}
-    {error && !cartOpen && !refunding && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-    {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+    {error && !cartOpen && !refunding && <Toast variant="error">{error}</Toast>}
+    {notice && <Toast variant="success" onClose={() => setNotice('')}>{notice}</Toast>}
     <div aria-live="polite" className="space-y-3 empty:hidden">
       {received.map((o) => <div key={o.id} className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-emerald-600 text-white"><Check size={16} aria-hidden /></span>
@@ -253,7 +254,7 @@ export function ShopPanel({ token }: { token: string }) {
       <div className="absolute inset-0 bg-stone-950/60" onClick={() => setCartOpen(false)} aria-hidden />
       <div role="dialog" aria-modal="true" aria-labelledby="cart-title" className="relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl dark:bg-stone-900">
         <div className="flex items-center justify-between border-b border-stone-200 px-5 py-4 dark:border-stone-800"><h2 id="cart-title" className="text-lg font-semibold">Your cart{units ? ` (${units})` : ''}</h2><button type="button" autoFocus aria-label="Close cart" className="grid h-9 w-9 place-items-center rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800" onClick={() => setCartOpen(false)}><X size={18} /></button></div>
-        {error && <p role="alert" className="mx-5 mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+        {error && <Toast variant="error">{error}</Toast>}
         {!lines.length ? <div className="grid flex-1 place-items-center p-8 text-center text-sm text-stone-500"><div><ShoppingCart size={32} className="mx-auto mb-3" aria-hidden />Your cart is empty.<br /><button type="button" className={`${secondaryStyle} mt-4`} onClick={() => setCartOpen(false)}>Continue shopping</button></div></div> : <>
           <ul className="flex-1 divide-y divide-stone-200 overflow-y-auto px-5 dark:divide-stone-800">{lines.map(({ product: p, quantity }) => <li key={p.id} className="flex items-center gap-3 py-4 text-sm">
             <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-lg bg-stone-100 text-stone-400 dark:bg-stone-800">{p.imageUrl ? <img src={p.imageUrl} alt="" className="h-full w-full object-cover" /> : <ShoppingBag size={20} aria-hidden />}</span>

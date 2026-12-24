@@ -8,7 +8,7 @@ import { useAuth } from '../../../context/auth-context';
 import { JoinRequestsCard } from '../../../components/join-requests-card';
 import { CoursePurchasesCard } from '../../../components/course-purchases-card';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   TaxInvoiceDetails,
   StudentSummary,
@@ -190,16 +190,10 @@ function InvoiceList() {
 
       {/* Notifications */}
       {error && (
-        <div className="mb-6 rounded-md bg-rose-50 p-4 border border-rose-200 text-sm text-rose-800 flex justify-between">
-          <span>{error}</span>
-          <button onClick={() => setError(null)} className="font-semibold text-rose-600 hover:text-rose-800">×</button>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
       {successMsg && (
-        <div className="mb-6 rounded-md bg-emerald-50 p-4 border border-emerald-200 text-sm text-emerald-800 flex justify-between">
-          <span>{successMsg}</span>
-          <button onClick={() => setSuccessMsg(null)} className="font-semibold text-emerald-600 hover:text-emerald-800">×</button>
-        </div>
+        <Toast variant="success" onClose={() => setSuccessMsg(null)}>{successMsg}</Toast>
       )}
 
       {/* Filters & Search */}
@@ -501,7 +495,7 @@ function InvoiceList() {
                 </div>
               </div>
 
-              {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
+              {createError && <Toast variant="error" onClose={() => setCreateError('')}>{createError}</Toast>}
               <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-stone-200">
                 <Button
                   type="button"

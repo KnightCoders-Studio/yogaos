@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -171,8 +172,8 @@ export default function YttcManagement() {
       </button>)}
     </nav>
 
-    {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</p>}
-    {message && <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900">{message}</p>}
+    {error && <Toast variant="error">{error}</Toast>}
+    {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
     {!data ? <p>{error ? 'YTTC data unavailable. Refresh to retry.' : 'Loading YTTC records…'}</p> : <>
       {view === 'setup' && <section key="yttc-setup" className={`${cardStyle} space-y-5 animate-tab-enter`}>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">YTTC batches</h2><p className="mt-1 text-sm text-stone-500">Assign a YTTC batch to its course. No dates needed.</p></div><button type="button" onClick={() => setShowPublish(value => !value)} className={buttonStyle}>{showPublish ? 'Close form' : '+ Assign batch to course'}</button></div>

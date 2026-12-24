@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
 import { useAuth } from '../context/auth-context';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
 import { Building2, MapPin, CheckCircle2, ArrowRight } from 'lucide-react';
 
 interface OnboardingWizardProps {
@@ -143,9 +143,7 @@ export function StudioOnboardingWizard({ onComplete, onCancel }: OnboardingWizar
 
       <CardContent className="pt-6">
         {error && (
-          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800">
-            {error}
-          </div>
+          <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
         )}
 
         {step === 1 && (

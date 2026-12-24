@@ -4,7 +4,7 @@ import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   SessionRoster,
   BookingDetails,
@@ -282,27 +282,11 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
       </div>
 
       {actionSuccess && (
-        <div className="mb-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800 border border-emerald-200 flex justify-between items-center">
-          <span>{actionSuccess}</span>
-          <button
-            onClick={() => setActionSuccess(null)}
-            className="text-emerald-700 font-bold hover:text-emerald-900"
-          >
-            ×
-          </button>
-        </div>
+        <Toast variant="success" onClose={() => setActionSuccess(null)}>{actionSuccess}</Toast>
       )}
 
       {error && (
-        <div className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-800 border border-red-200 flex justify-between items-center">
-          <span>{error}</span>
-          <button
-            onClick={() => setError(null)}
-            className="text-red-700 font-bold hover:text-red-900"
-          >
-            ×
-          </button>
-        </div>
+        <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
       )}
 
       {/* Session Header Card */}
@@ -397,7 +381,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
           <label className="block text-sm">How was full attendance verified?
             <textarea name="reason" required autoFocus maxLength={500} className="mt-1 w-full rounded-lg border bg-transparent p-2" />
           </label>
-          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+          {error && <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={!!busyBookingId}>Save correction</Button>
             <Button type="button" variant="outline" disabled={!!busyBookingId} onClick={() => {setCorrection(null);setError(null);}}>Cancel</Button>

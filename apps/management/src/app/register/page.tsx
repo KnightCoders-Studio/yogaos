@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import { useAuth } from '../../context/auth-context';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
+import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -55,9 +55,7 @@ export default function RegisterPage() {
         <CardContent>
           <form method="post" onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="rounded bg-red-50 p-3 text-sm font-medium text-red-800 border border-red-200">
-                {error}
-              </div>
+              <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
             )}
 
             <div className="space-y-1">

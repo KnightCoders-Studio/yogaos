@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/auth-context';
 import { useTheme } from '../context/theme-context';
-import { NotificationBell } from '@yogaos/ui';
+import { Toast, NotificationBell } from '@yogaos/ui';
 import {
   Menu,
   X,
@@ -385,7 +385,7 @@ export function NavHeader() {
             </Link>
           ))}
       </div>
-      {error && <p className="px-4 pb-2 text-xs font-medium text-rose-600">{error}</p>}
+      {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
       {user && links.length > 0 && !isSequenceEditor && (
         <nav
           aria-label="Quick navigation"

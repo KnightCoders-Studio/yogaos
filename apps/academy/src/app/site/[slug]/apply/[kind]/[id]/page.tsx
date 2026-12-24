@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -84,7 +85,7 @@ export default function Apply() {
     </div>
     {user && token ? <form className={`${cardStyle} space-y-4`} onSubmit={apply}>
       <h2 className="text-xl font-semibold">{isTeacher ? 'Apply for this role' : 'Apply for admission'}</h2>
-      {applyError && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-800">{applyError}</p>}
+      {applyError && <Toast variant="error" onClose={() => setApplyError('')}>{applyError}</Toast>}
       <p className="text-sm text-stone-500">Applying as {user.fullName}{user.email ? ` (${user.email})` : ''}</p>
       {!isTeacher && ([['fullName', 'Full name', 'text', user.fullName || ''], ['phone', 'Mobile number', 'tel', user.phone || ''], ['emergencyName', 'Emergency contact name', 'text', ''], ['emergencyPhone', 'Emergency contact phone', 'tel', ''], ['emergencyRelation', 'Emergency contact relation', 'text', '']] as const).map(([field, label, type, value]) => <label className="block text-sm" key={field}>{label}<input className={inputStyle} name={field} type={type} defaultValue={value} required maxLength={150} /></label>)}
       <label className="block text-sm">Yoga experience<textarea name="experience" className={inputStyle} required maxLength={2000} placeholder="Training and experience; enter beginner if new to yoga" /></label>

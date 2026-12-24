@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import type { PublicStudioInfo, PublicTrialInquiryResponse } from '@yogaos/contracts';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
+import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
 import { Calendar, MapPin, CheckCircle2, Clock, User } from 'lucide-react';
 
 const PHONE_PATTERN = '\\+?[0-9 \\(\\)\\.\\-]{8,32}';
@@ -254,7 +254,7 @@ export default function PublicStudioBookingPage() {
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-3">
                 {error && (
-                  <div role="alert" className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-red-800">{error}</div>
+                  <Toast variant="error" onClose={() => setError(null)}>{error}</Toast>
                 )}
                 {mode === 'trial' && (
                   <div className={`rounded-lg p-2.5 text-xs ${selectedSession ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100' : 'bg-amber-50 text-amber-900'}`}>

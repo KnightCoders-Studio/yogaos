@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState, FormEvent } from 'react';
 import Link from 'next/link';
@@ -95,14 +96,10 @@ function TeacherWorkspace({ token, tenant }: { token: string; tenant: string }) 
       </header>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
-          {error}
-        </p>
+        <Toast variant="error">{error}</Toast>
       )}
       {message && (
-        <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
-          {message}
-        </p>
+        <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>
       )}
 
       {!data ? (

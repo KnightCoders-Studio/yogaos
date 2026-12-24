@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2 } from 'lucide-react';
@@ -67,7 +68,7 @@ export function EnquiryForm({ slug, interest, title = 'Send an enquiry', intro, 
       <h2 className="text-xl font-semibold">{title}</h2>
       <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">{intro ?? 'Leave your details and the studio will call you back. No account or payment needed.'}</p>
     </div>}
-    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/60 dark:text-red-200">{error}</p>}
+    {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="block text-sm font-medium">Full name *<input className={`${inputStyle} mt-1`} required minLength={2} maxLength={120} autoComplete="name" value={fullName} onChange={event => setFullName(event.target.value)} /></label>
       <label className="block text-sm font-medium">Mobile number *<input className={`${inputStyle} mt-1`} required minLength={7} maxLength={30} type="tel" autoComplete="tel" value={phone} onChange={event => setPhone(event.target.value)} /></label>

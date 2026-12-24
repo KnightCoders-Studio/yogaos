@@ -1,4 +1,5 @@
 'use client';
+import { Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, Check, Plus, Search, X } from 'lucide-react';
@@ -106,8 +107,8 @@ export function ShopOrders({ token, tenant, onChange }: { token: string; tenant:
     </div>
     {late > 0 && <p className="mt-4 flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900"><AlertTriangle size={16} className="shrink-0" aria-hidden /> {late} {late === 1 ? 'order has' : 'orders have'} waited more than 48 hours. Its stock is on hold: confirm the payment or cancel.</p>}
     {refunds > 0 && <p className="mt-4 flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm font-medium text-amber-900"><AlertTriangle size={16} className="shrink-0" aria-hidden /> {refunds} {refunds === 1 ? 'student is' : 'students are'} waiting for an answer about a refund.</p>}
-    {error && !confirming && !selling && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {notice && <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+    {error && !confirming && !selling && <Toast variant="error">{error}</Toast>}
+    {notice && <Toast variant="success" onClose={() => setNotice('')}>{notice}</Toast>}
     <div className="mt-4 flex flex-wrap gap-2"><button className={filter === 'OPEN' ? buttonStyle : secondaryStyle} aria-pressed={filter === 'OPEN'} onClick={() => setFilter('OPEN')}>To do ({open.length})</button><button className={filter === 'DONE' ? buttonStyle : secondaryStyle} aria-pressed={filter === 'DONE'} onClick={() => setFilter('DONE')}>Finished</button><div className="relative min-w-0 flex-1 basis-56"><Search size={16} className="absolute left-3 top-3 text-stone-400" aria-hidden /><input aria-label="Search orders" className={`${inputStyle} pl-9`} placeholder="Order number, customer or product" value={search} onChange={(e) => setSearch(e.target.value)} /></div></div>
     {!data ? <p className="py-8 text-center text-stone-500">{error ? '' : 'Loading orders…'}</p> : !rows.length ? <p className="py-8 text-center text-stone-500">{words.length ? 'No matching orders.' : filter === 'OPEN' ? 'No orders waiting.' : 'No finished orders yet.'}</p>
       : <ul className="mt-4 space-y-3">{rows.map((o) => <li key={o.id} className="flex flex-col gap-3 rounded-xl border border-stone-200 p-4 sm:flex-row sm:items-center dark:border-stone-700">
