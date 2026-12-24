@@ -21,6 +21,7 @@ import {TraineePlan} from './trainee-plan';
 import {JourneyNextStep} from './journey-next-step';
 import {YttcCoursesPanel} from './yttc-courses-panel';
 import {StudentEngagementPanel} from './student-engagement-panel';
+import {useClassPlayer} from './class-player';
 import {SharedConductorDisplay,LiveClassroom,StudentV2DashboardView,type StudentV2DashboardData,type StudentModuleBarId} from '@yogaos/ui';
 import type {OnlineClassAccess,StudentPortalDashboard} from '@yogaos/contracts';
 type Offer={id:string;course:{name:string;kind:string;hours:number;durationDays:number;syllabus:string;feeMinor:number;imageUrl?:string|null;rel_categoryId?:{name:string};rel_instructorId?:{displayName:string}|null};batch:{name:string;deliveryMode:string;startDate:string;branch:{name:string}};closesAt:string;seats:number};
@@ -49,7 +50,7 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
  const openSequenceViewer=useCallback(async(sessionId:string)=>{if(!studentToken)return;const request=++seqRequest.current;setSeqLoading(true);setSeqError(null);setSeqModal(null);try{const data=await getApiClient().getStudentSessionSequence(sessionId,studentToken);if(request!==seqRequest.current)return;setSeqModal({title:data.sequenceTitle,version:data.versionNumber,batchName:data.batchName,totalDurationMs:data.totalDurationMs,items:data.items||[]});}catch(e:any){if(request===seqRequest.current)setSeqError(e?.message||'Unable to load sequence.');}finally{if(request===seqRequest.current)setSeqLoading(false);}},[studentToken]);
  const loadStudentDisplay=useCallback(async()=>{if(!livePresSessionId||!studentToken)throw new Error('Sign in to view presentation');const data=await getApiClient().getStudentLivePresentation(livePresSessionId,studentToken);if(!data.active||!data.display)throw new Error('Waiting for instructor presentation');return data.display;},[livePresSessionId,studentToken]);
  const loadV2Dashboard=useCallback(async(tok:string,quiet=false)=>{if(!quiet){setV2Loading(true);setV2Error(null);}try{const data=await getApiClient().getStudentV2Dashboard(tok);setV2Dashboard(data);}catch(e:any){if(!quiet)setV2Error(e?.message||'Unable to load your Batch V2 dashboard.');}finally{if(!quiet)setV2Loading(false);}},[]);
- const liveSession=v2Dashboard?.upcomingSessions.find(s=>s.id===joinedClassId);const liveTitle=liveSession?`${liveSession.batchName||liveSession.title} · ${liveSession.instructorName}`:'Online class';
+ const liveSession=v2Dashboard?.upcomingSessions.find(s=>s.id===joinedClassId);const classPlayer=useClassPlayer(liveAccess&&liveSession?.sequenceTitle&&liveSession.studentAccess.livePresentation?joinedClassId:null,studentToken);const liveTitle=liveSession?`${liveSession.batchName||liveSession.title} · ${liveSession.instructorName}`:'Online class';
  // The video server can take a moment to list someone who just connected, so the arrival is tried a few times.
  async function recordJoin(){if(!joinedClassId||!studentToken)return;for(let attempt=1;;attempt++){try{await getApiClient().confirmStudentClassJoin(joinedClassId,studentToken);break;}catch(e){if(attempt===4)throw e;await new Promise(r=>setTimeout(r,attempt*800));}}void loadV2Dashboard(studentToken,true);}
  async function handleJoinV2Class(sessionId:string){if(!studentToken||joiningSessionId)return;setJoiningSessionId(sessionId);setJoinError(null);try{const access=await getApiClient().getEnrolledStudentVideoAccess(sessionId,studentToken);setJoinedClassId(sessionId);setLiveAccess(access);}catch(e:any){setJoinError(e?.message||'Unable to join this live class right now.');}finally{setJoiningSessionId(null);}}
@@ -130,7 +131,7 @@ export function JourneyDashboard({mode}:{mode:Exclude<Journey,'careers'>}){
  {studioTrainee&&studentToken&&<YttcCoursesPanel token={studentToken} onEnrolled={()=>window.dispatchEvent(new Event('focus'))}/>}
  {!hasV2StudentView && mode==='student'&&(user||student)&&<StudentDashboardOverview dashboard={student} user={user} noStudio={studios?.length===0&&!!apps&&!confirmed.length&&!studentToken}/>}
  {hasV2StudentView&&studentToken&&<section aria-label="Batch V2 student dashboard" className="space-y-6 animate-fade-in">
-  {liveAccess&&<LiveClassroom access={liveAccess} title={liveTitle} host={false} onConnected={recordJoin} onClosed={()=>setLiveAccess(null)} onError={setJoinError}/>}
+  {liveAccess&&<LiveClassroom access={liveAccess} title={liveTitle} host={false} player={classPlayer} onConnected={recordJoin} onClosed={()=>setLiveAccess(null)} onError={setJoinError}/>}
   <StudentV2DashboardView
    mode="SELF"
    dashboard={v2Dashboard}

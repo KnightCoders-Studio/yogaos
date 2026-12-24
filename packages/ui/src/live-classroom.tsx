@@ -1,31 +1,23 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { DisconnectReason, Room, RoomEvent, Track, type Participant, type TrackPublication } from 'livekit-client';
+import { DisconnectReason, Room, RoomEvent, Track, type LocalParticipant, type Participant, type TrackPublication } from 'livekit-client';
 import { cn } from './utils.js';
 
 type VideoAccess = { serverUrl: string; token: string; endsAt: string; serverTime: string };
-export type LivePosePresentation = {
-  key: string;
-  name: string;
-  phase: string;
-  progress: string;
-  status: string;
-  cues?: string | null;
-  imageUrl?: string | null;
-  videoUrl?: string | null;
-  audioUrl?: string | null;
-};
+/** The teacher's button that starts or closes the sequence player for the whole class. */
+export type ClassPlayerControl = { on: boolean; busy: boolean; toggle: () => void };
 
 type Tile = { id: string; participant: Participant; publication?: TrackPublication; screen: boolean };
 
 const isTeacher = (p: Participant) => p.identity.startsWith('staff-');
 const initials = (name: string) => name.trim().split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toUpperCase() || '?';
 
-/** One shared screen (when there is one) and one tile per person, teachers first. */
-function tilesOf(room: Room | null): Tile[] {
+/** One shared screen (when there is one) and one tile per person: teachers first, and a teacher's own picture last so the students lead. */
+function tilesOf(room: Room | null, host: boolean): Tile[] {
   if (!room) return [];
-  const people: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()].sort((a, b) => Number(isTeacher(b)) - Number(isTeacher(a)));
+  const place = (p: Participant) => (host && p === room.localParticipant ? 2 : isTeacher(p) ? 0 : 1);
+  const people: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()].sort((a, b) => place(a) - place(b));
   const shared = people.flatMap((p) => {
     const publication = p.getTrackPublication(Track.Source.ScreenShare);
     return publication?.track ? [{ id: `${p.identity}:screen`, participant: p, publication, screen: true }] : [];
@@ -50,13 +42,26 @@ function VideoTile({ tile, local, big, pinned, onPin }: { tile: Tile; local: boo
       className={cn('relative block h-full min-h-0 w-full min-w-0 cursor-pointer overflow-hidden rounded-xl bg-stone-800 text-left ring-2 ring-inset focus-visible:outline-none focus-visible:ring-white',
         participant.isSpeaking && !screen ? 'ring-emerald-400' : 'ring-transparent')}>
       {track
-        ? <video ref={video} autoPlay playsInline muted className={cn('absolute inset-0 h-full w-full', big || screen ? 'object-contain' : 'object-cover', local && !screen && '-scale-x-100')} />
+        ? <video ref={video} autoPlay playsInline muted className={cn('absolute inset-0 h-full w-full object-contain', local && !screen && '-scale-x-100')} />
         : <span className="absolute inset-0 flex items-center justify-center"><span className={cn('flex items-center justify-center rounded-full bg-emerald-700 font-semibold text-white', big ? 'h-24 w-24 text-3xl' : 'h-12 w-12 text-base')}>{initials(name)}</span></span>}
       <span className="absolute bottom-2 left-2 max-w-[calc(100%-1rem)] truncate rounded-md bg-black/70 px-2 py-1 text-xs text-white">
         {!screen && !participant.isMicrophoneEnabled && <span aria-label="Mic off" className="mr-1.5 text-rose-300">Mic off</span>}{label}
       </span>
     </button>
   );
+}
+
+/** Turns on camera and mic together (one question from the browser); without one of them the other still comes on. */
+async function turnOnMedia(me: LocalParticipant): Promise<string> {
+  try {
+    await me.enableCameraAndMicrophone();
+    return '';
+  } catch {
+    const camera = await me.setCameraEnabled(true).then(() => true, () => false);
+    const mic = await me.setMicrophoneEnabled(true).then(() => true, () => false);
+    if (camera && mic) return '';
+    return `Your ${!camera && !mic ? 'camera and mic are' : !camera ? 'camera is' : 'mic is'} off. Allow it for this site in the browser (lock icon near the address), check that no other app is using it, then press the button below.`;
+  }
 }
 
 function RemoteAudio({ publication }: { publication: TrackPublication }) {
@@ -75,6 +80,7 @@ const ICONS = {
   mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4" /></>,
   camera: <><rect x="2" y="6" width="13" height="12" rx="2" /><path d="m15 11 7-4v10l-7-4" /></>,
   screen: <><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 14V8m-3 3 3-3 3 3" /></>,
+  player: <><circle cx="12" cy="12" r="10" /><path d="m10 8 6 4-6 4z" /></>,
   sound: <><path d="M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></>,
   grow: <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />,
   shrink: <path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5" />,
@@ -97,11 +103,15 @@ function Control({ icon, label, onClick, disabled, tone = 'plain', pressed }: { 
  * The video class, inside YogaOS. It opens over the whole window like a meeting app; "Small view" puts it
  * back in the page, so a teacher can mark attendance next to it. The connection stays open either way.
  */
-export function LiveClassroom({ access, title = 'Online class', host = false, presentation, onConnected, onLeave, onClosed, onError }: {
+export function LiveClassroom({ access, title = 'Online class', host = false, player, playerControl, alert, onConnected, onLeave, onClosed, onError }: {
   access: VideoAccess;
   title?: string;
   host?: boolean;
-  presentation?: LivePosePresentation | null;
+  /** The sequence player, shown next to the cameras while it is on. */
+  player?: ReactNode;
+  playerControl?: ClassPlayerControl;
+  /** A problem from the page behind the class, e.g. the player did not start. */
+  alert?: string | null;
   onConnected?: () => Promise<void>;
   onLeave?: () => Promise<void>;
   onClosed: () => void;
@@ -109,25 +119,15 @@ export function LiveClassroom({ access, title = 'Online class', host = false, pr
 }) {
   const room = useRef<Room | null>(null);
   const section = useRef<HTMLElement>(null);
-  const poseVideo = useRef<HTMLVideoElement>(null);
-  const poseAudio = useRef<HTMLAudioElement>(null);
   const callbacks = useRef({ onConnected, onLeave, onClosed, onError });
   callbacks.current = { onConnected, onLeave, onClosed, onError };
   const [status, setStatus] = useState<'connecting' | 'connected' | 'reconnecting'>('connecting');
   const [enableSound, setEnableSound] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [large, setLarge] = useState(true);
   const [pinned, setPinned] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [, setRevision] = useState(0);
-
-  useEffect(() => {
-    for (const element of [poseVideo.current, poseAudio.current]) {
-      if (!element) continue;
-      if (presentation?.status === 'RUNNING') void element.play().catch(() => {});
-      else element.pause();
-    }
-  }, [presentation?.key, presentation?.status]);
 
   // The browser's top layer keeps the class above the site header and every other floating part of the page.
   useLayoutEffect(() => {
@@ -180,6 +180,13 @@ export function LiveClassroom({ access, title = 'Online class', host = false, pr
         if (!current) return;
         setStatus('connected');
         refresh();
+        // Like any meeting: camera and mic come on by themselves. The browser asks the person first.
+        void turnOnMedia(connection.localParticipant).then((problem) => {
+          if (!current) return;
+          if (problem) setNotice(problem);
+          setBusy(false);
+          refresh();
+        });
         // Recording the arrival can fail while the video works: the person stays in the class.
         await callbacks.current.onConnected?.().catch((error) => {
           if (current) setNotice(`You are in the class, but attendance was not recorded${error instanceof Error && error.message ? `: ${error.message}` : '.'} Tell your teacher.`);
@@ -229,7 +236,7 @@ export function LiveClassroom({ access, title = 'Online class', host = false, pr
   const connection = room.current;
   const me = connection?.localParticipant;
   const ready = status === 'connected';
-  const tiles = status === 'connecting' ? [] : tilesOf(connection);
+  const tiles = status === 'connecting' ? [] : tilesOf(connection, host);
   const teacherHere = tiles.some((t) => isTeacher(t.participant));
   // The big picture: what the person picked, else a shared screen, else (for students) the teacher.
   const main = tiles.find((t) => t.id === pinned) ?? tiles.find((t) => t.screen) ?? (host ? undefined : tiles.find((t) => isTeacher(t.participant)));
@@ -253,22 +260,19 @@ export function LiveClassroom({ access, title = 'Online class', host = false, pr
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">{large ? ICONS.shrink : ICONS.grow}</svg>{large ? 'Small view' : 'Full view'}
         </button>
       </div>
+      {alert && <p role="alert" className="mx-3 mb-2 rounded-lg bg-rose-100 px-3 py-2 text-xs text-rose-950 sm:mx-4">{alert}</p>}
       {notice && <p role="alert" className="mx-3 mb-2 flex items-start justify-between gap-3 rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-950 sm:mx-4"><span>{notice}</span><button type="button" onClick={() => setNotice('')} className="cursor-pointer font-semibold underline">Close</button></p>}
       {ready && !host && !teacherHere && <p role="status" className="mx-3 mb-2 rounded-lg bg-stone-800 px-3 py-2 text-center text-xs text-stone-200 sm:mx-4">Your teacher has not joined yet. Stay here, the class starts when they come in.</p>}
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 sm:px-4">
-        {presentation && <div className="grid max-h-[45%] shrink-0 gap-3 overflow-auto rounded-xl bg-stone-900 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.45fr)]">
-          <div className="flex items-center justify-center overflow-hidden rounded-lg bg-black">
-            {presentation.videoUrl ? <video ref={poseVideo} key={presentation.key + ':video'} src={presentation.videoUrl} autoPlay={presentation.status === 'RUNNING'} muted loop controls playsInline className="max-h-[35vh] w-full object-contain" /> :
-              presentation.imageUrl ? <img src={presentation.imageUrl} alt={presentation.name} className="max-h-[35vh] w-full object-contain" /> :
-              <p className="px-4 py-8 text-center text-sm text-stone-400">Follow the instructor for this pose.</p>}
-          </div>
-          <div className="space-y-2"><p className="text-xs text-stone-300">{presentation.progress} · {presentation.phase.replaceAll('_', ' ')}</p><h3 className="text-xl font-bold">{presentation.name}</h3>
-            {presentation.cues && <p className="whitespace-pre-wrap text-sm text-stone-300">{presentation.cues}</p>}
-            {presentation.audioUrl && <audio ref={poseAudio} key={presentation.key + ':audio'} src={presentation.audioUrl} controls autoPlay={presentation.status === 'RUNNING'} className="w-full" />}
-          </div>
-        </div>}
         {tiles.length === 0 ? <p className="flex flex-1 items-center justify-center text-center text-sm text-stone-300">Connecting to the class…</p>
+          : player ? <div className={cn('flex min-h-0 flex-1 flex-col gap-2 lg:grid', host ? 'lg:grid-cols-2' : 'lg:grid-cols-[3fr_2fr]')}>
+            <div className="h-[48%] min-h-0 shrink-0 lg:h-full">{player}</div>
+            <div className={cn('grid min-h-0 flex-1 auto-rows-min grid-cols-2 content-start gap-2 overflow-y-auto', !main && rest.length <= 2 && 'lg:grid-cols-1')}>
+              {main && <div className="col-span-2 aspect-video">{tile(main, true)}</div>}
+              {rest.map((t) => <div key={t.id} className="aspect-video">{tile(t, false)}</div>)}
+            </div>
+          </div>
           : main ? <>
             <div className="min-h-0 flex-1">{tile(main, true)}</div>
             {rest.length > 0 && <div className="flex h-24 shrink-0 gap-2 overflow-x-auto sm:h-32">{rest.map((t) => <div key={t.id} className="h-full w-36 shrink-0 sm:w-52">{tile(t, false)}</div>)}</div>}
@@ -280,6 +284,7 @@ export function LiveClassroom({ access, title = 'Online class', host = false, pr
         <Control icon="mic" label={me?.isMicrophoneEnabled ? 'Mic on' : 'Mic off'} tone={me?.isMicrophoneEnabled ? 'plain' : 'off'} pressed={!!me?.isMicrophoneEnabled} disabled={busy || !ready} onClick={() => void setMedia('microphone')} />
         <Control icon="camera" label={me?.isCameraEnabled ? 'Camera on' : 'Camera off'} tone={me?.isCameraEnabled ? 'plain' : 'off'} pressed={!!me?.isCameraEnabled} disabled={busy || !ready} onClick={() => void setMedia('camera')} />
         {host && <Control icon="screen" label={me?.isScreenShareEnabled ? 'Stop sharing' : 'Share screen'} tone={me?.isScreenShareEnabled ? 'attention' : 'plain'} pressed={!!me?.isScreenShareEnabled} disabled={busy || !ready} onClick={() => void setMedia('screen')} />}
+        {playerControl && <Control icon="player" label={playerControl.on ? 'Close player' : 'Play sequence'} tone={playerControl.on ? 'attention' : 'plain'} pressed={playerControl.on} disabled={playerControl.busy || !ready} onClick={playerControl.toggle} />}
         {enableSound && <Control icon="sound" label="Turn on sound" tone="attention" onClick={() => void room.current?.startAudio()} />}
         <Control icon="leave" label="Leave" tone="leave" disabled={busy} onClick={() => void leave()} />
       </div>

@@ -24,6 +24,7 @@ import {
   Play,
   Video,
 } from 'lucide-react';
+import { ConductorV2Display } from '../../../components/conductor-v2-display';
 import { SessionAttendancePanel } from '../../../components/session-attendance-panel';
 import {
   extractConductorSessionId,
@@ -48,6 +49,8 @@ export default function TeacherLiveClassroomPage() {
   const [opening, setOpening] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [launchingSequence, setLaunchingSequence] = useState(false);
+  /** The sequence player inside the video class: its id while it is open. */
+  const [playerId, setPlayerId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
@@ -119,8 +122,6 @@ export default function TeacherLiveClassroomPage() {
     }
     setLaunchingSequence(true);
     setError(null);
-    // During the video class the player opens in its own tab, so the teacher stays in the class and can share it.
-    const playerTab = access ? window.open('about:blank', '_blank') : null;
     try {
       const client = getApiClient();
       client.setAuthToken(token);
@@ -130,16 +131,35 @@ export default function TeacherLiveClassroomPage() {
       if (!conductorId) {
         throw new Error('Sequence player session could not be resolved.');
       }
-      if (playerTab) {
-        playerTab.location.href = `/conductor-v2/${conductorId}`;
+      if (access) {
+        // In the video class it plays right there, for the teacher and every student at the same moment.
+        if (res?.session?.status !== 'RUNNING') await client.actConductorV2Session(conductorId, 'START');
+        setPlayerId(conductorId);
         setLaunchingSequence(false);
       } else router.push(`/conductor-v2/${conductorId}`);
     } catch (err: any) {
-      playerTab?.close();
       setError(err?.message || 'Unable to launch sequence playback.');
       setLaunchingSequence(false);
     }
   };
+
+  /** Closes the player for everyone in the class. */
+  async function closePlayer() {
+    if (!activeTenantId || !token || !playerId) return;
+    setLaunchingSequence(true);
+    setError(null);
+    try {
+      const client = getApiClient();
+      client.setAuthToken(token);
+      client.setTenantId(activeTenantId);
+      await client.actConductorV2Session(playerId, 'COMPLETE');
+      setPlayerId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The player could not be closed. Try again.');
+    } finally {
+      setLaunchingSequence(false);
+    }
+  }
 
   async function joinRoom() {
     if (!activeTenantId || !token || opening) return;
@@ -311,8 +331,12 @@ export default function TeacherLiveClassroomPage() {
               access={access}
               title={session.batchName || effectiveTitle}
               host
+              alert={error}
+              player={playerId ? <ConductorV2Display sessionId={playerId} embedded /> : null}
+              playerControl={flags.canLaunchSequence ? { on: !!playerId, busy: launchingSequence, toggle: () => void (playerId ? closePlayer() : handleLaunchSequence()) } : undefined}
               onClosed={() => {
                 setAccess(null);
+                setPlayerId(null);
               }}
               onError={setError}
             />
@@ -327,7 +351,7 @@ export default function TeacherLiveClassroomPage() {
                 {videoOpen ? (
                   <div className="space-y-2">
                     <p className="text-xs text-stone-600 dark:text-stone-300">
-                      Your video class runs right here, no Zoom needed. Students join from their own dashboard with Join Class. Turn on your camera and mic after you enter.
+                      Your video class runs right here, no Zoom needed. Students join from their own dashboard with Join Class. Your camera and mic turn on when you enter, and Play sequence shows the player to everyone in the class.
                     </p>
                     <Button onClick={() => void joinRoom()} disabled={opening}>
                       {opening ? 'Opening classroom…' : 'Enter Classroom'}

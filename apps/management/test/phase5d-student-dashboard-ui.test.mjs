@@ -106,3 +106,16 @@ test('Student class dialogs use the browser modal top layer and shared read-only
   assert.match(academy, /<LiveClassroom[^>]*onConnected=\{recordJoin\}/);
   assert.match(academy, /async function recordJoin\(\)\{[^\n]*confirmStudentClassJoin\(joinedClassId,studentToken\)/);
 });
+
+test('The video class plays the sequence inside the room and turns camera and mic on', () => {
+  const room = readRepo('packages/ui/src/live-classroom.tsx');
+  const teacher = readRepo('apps/management/src/app/live/[sessionId]/page.tsx');
+  const academy = readRepo('apps/academy/src/components/journey-dashboard.tsx');
+  const player = readRepo('apps/academy/src/components/class-player.tsx');
+  assert.match(room, /enableCameraAndMicrophone\(\)/);
+  assert.match(teacher, /player=\{playerId \? <ConductorV2Display sessionId=\{playerId\} embedded/);
+  assert.match(academy, /<LiveClassroom[^>]*player=\{classPlayer\}/);
+  // Students follow the teacher's player; they never control it.
+  assert.match(player, /<SharedConductorDisplay[^>]*participant embedded/);
+  assert.doesNotMatch(player, /control=/);
+});
