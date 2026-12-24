@@ -119,6 +119,8 @@ export default function TeacherLiveClassroomPage() {
     }
     setLaunchingSequence(true);
     setError(null);
+    // During the video class the player opens in its own tab, so the teacher stays in the class and can share it.
+    const playerTab = access ? window.open('about:blank', '_blank') : null;
     try {
       const client = getApiClient();
       client.setAuthToken(token);
@@ -128,8 +130,12 @@ export default function TeacherLiveClassroomPage() {
       if (!conductorId) {
         throw new Error('Sequence player session could not be resolved.');
       }
-      router.push(`/conductor-v2/${conductorId}`);
+      if (playerTab) {
+        playerTab.location.href = `/conductor-v2/${conductorId}`;
+        setLaunchingSequence(false);
+      } else router.push(`/conductor-v2/${conductorId}`);
     } catch (err: any) {
+      playerTab?.close();
       setError(err?.message || 'Unable to launch sequence playback.');
       setLaunchingSequence(false);
     }
@@ -303,9 +309,8 @@ export default function TeacherLiveClassroomPage() {
           {access && videoOpen ? (
             <LiveClassroom
               access={access}
+              title={session.batchName || effectiveTitle}
               host
-              presentation={null}
-              onConnected={async () => {}}
               onClosed={() => {
                 setAccess(null);
               }}
@@ -322,7 +327,7 @@ export default function TeacherLiveClassroomPage() {
                 {videoOpen ? (
                   <div className="space-y-2">
                     <p className="text-xs text-stone-600 dark:text-stone-300">
-                      Your online classroom window is open. Enter as the host when ready.
+                      Your video class runs right here, no Zoom needed. Students join from their own dashboard with Join Class. Turn on your camera and mic after you enter.
                     </p>
                     <Button onClick={() => void joinRoom()} disabled={opening}>
                       {opening ? 'Opening classroom…' : 'Enter Classroom'}

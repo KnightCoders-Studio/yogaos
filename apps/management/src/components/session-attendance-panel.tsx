@@ -307,9 +307,9 @@ export function SessionAttendancePanel({
             return (
               <div
                 key={item.studentId}
-                className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-wrap items-center justify-between gap-3 p-3.5"
               >
-                <div className="min-w-0 space-y-0.5">
+                <div className="min-w-0 flex-1 basis-56 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/students/${item.studentId}`}
@@ -338,7 +338,7 @@ export function SessionAttendancePanel({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="flex max-w-full flex-wrap items-center gap-1.5">
                   {STATUS_OPTIONS.map((opt) => {
                     const active = currentStatus === opt.value;
                     return (

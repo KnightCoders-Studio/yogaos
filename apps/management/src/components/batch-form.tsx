@@ -735,13 +735,18 @@ export function BatchForm({
                 </div>
               </div>
 
-              {deliveryMode !== 'OFFLINE' && (
+              {deliveryMode !== 'OFFLINE' && !isYttc && (
+                <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  The video class runs inside YogaOS. At class time the teacher presses Enter Classroom and students press Join Class. No Zoom link is needed.
+                </p>
+              )}
+              {deliveryMode !== 'OFFLINE' && initialBatch?.meetingUrl && (
                 <div>
                   <label
                     htmlFor="batch-meeting-url"
                     className="mb-1.5 flex items-center justify-between text-sm font-medium text-stone-800 dark:text-stone-200"
                   >
-                    <span>Meeting Link</span>
+                    <span>Old meeting link (staff only)</span>
                     <span className="text-xs font-normal text-stone-400">Optional</span>
                   </label>
                   <input

@@ -209,7 +209,7 @@ function joinStateMessage(s: StudentV2SessionData): string {
   if (s.status === 'CANCELLED' || s.joinWindowState === 'CANCELLED') return 'Cancelled';
   if (s.deliveryMode === 'OFFLINE' || s.joinWindowState === 'NOT_APPLICABLE') return 'In-studio class';
   if (s.joinWindowState === 'ENDED' || s.status === 'COMPLETED') return 'Class ended';
-  if (s.joinWindowState === 'UPCOMING') return 'Opens during class time';
+  if (s.joinWindowState === 'UPCOMING') return 'Join opens when the class starts';
   return 'Ready to join';
 }
 

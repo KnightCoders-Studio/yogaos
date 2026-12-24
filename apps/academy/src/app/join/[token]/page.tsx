@@ -60,7 +60,7 @@ export default function ClassPassPage() {
       setInfo(await client.checkInPublicJoin(token, studentToken));
     } catch {
       // LiveKit may still be marking the participant active as the browser connects.
-      await new Promise(resolve => window.setTimeout(resolve, 750));
+      await new Promise(resolve => window.setTimeout(resolve, 2000));
       setInfo(await client.checkInPublicJoin(token, studentToken));
     }
     setConnected(true);
@@ -130,7 +130,7 @@ export default function ClassPassPage() {
       </Card>
       {access && (
         <div className="space-y-4">
-          <LiveClassroom access={access} presentation={null} onConnected={recordArrival} onLeave={async () => {
+          <LiveClassroom access={access} title={session.className} onConnected={recordArrival} onLeave={async () => {
             setInfo(await getApiClient().checkOutPublicJoin(token, studentToken));
           }} onClosed={close} onError={setError} />
         </div>

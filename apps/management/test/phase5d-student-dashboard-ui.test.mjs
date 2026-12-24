@@ -103,5 +103,6 @@ test('Student class dialogs use the browser modal top layer and shared read-only
   assert.match(shared, /requestFullscreen/);
   assert.match(shared, /Exit Fullscreen/);
   assert.match(shared, /isFallbackFullscreen/);
-  assert.match(academy, /onConnected=\{async\(\)=>\{[^}]*confirmStudentClassJoin/);
+  assert.match(academy, /<LiveClassroom[^>]*onConnected=\{recordJoin\}/);
+  assert.match(academy, /async function recordJoin\(\)\{[^\n]*confirmStudentClassJoin\(joinedClassId,studentToken\)/);
 });
