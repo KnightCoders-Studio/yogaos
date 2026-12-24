@@ -10,6 +10,7 @@ import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, type AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
 import { LeoServices } from './services.js';
 import { buildAssistantCtx } from './context.js';
+import { pageAt } from './pages.js';
 import { runChat } from './chat.js';
 import { cancelAction, executeAction } from './actions.js';
 import { NOT_CONFIGURED, assistantEnabled, envProvider } from './providers/config.js';
@@ -60,6 +61,7 @@ export class AssistantController {
     const provider = envProvider();
     if (!provider) throw new ServiceUnavailableException(NOT_CONFIGURED);
     const ctx = await buildAssistantCtx(user);
+    ctx.page = pageAt(ctx, parsed.data.page)?.label;
     rateLimit(`chat:m:${user.id}`, intEnv('ASSISTANT_CHAT_RATE_PER_MINUTE', 20), 60);
     rateLimit(`chat:h:${user.id}`, intEnv('ASSISTANT_CHAT_RATE_PER_HOUR', 300), 3600);
 

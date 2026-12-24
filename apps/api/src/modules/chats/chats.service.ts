@@ -237,26 +237,41 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     if (!membership) {
       throw new ForbiddenException('You do not have active access to this studio.');
     }
-    const roleLabel =
-      membership.role === 'OWNER'
-        ? 'Owner'
-        : membership.customRole?.name ||
-          (membership.role === 'INSTRUCTOR'
-            ? 'Teacher'
-            : membership.role === 'THERAPIST'
-            ? 'Therapist'
-            : membership.role.charAt(0) + membership.role.slice(1).toLowerCase());
-    const actor: ChatActor = {
-      tenantId: membership.tenantId,
-      actorType: 'STAFF',
-      actorId: session.user.id,
-      displayName: session.user.fullName || session.user.email,
-      roleLabel,
-      staffRole: membership.role,
-      sessionId: session.id,
-    };
+    const actor = this.toStaffActor(membership, session.user, session.id);
     void this.touchPresence(actor);
     return actor;
+  }
+
+  private toStaffActor(
+    membership: { tenantId: string; role: ChatActor['staffRole']; customRole: { name: string } | null },
+    user: { id: string; fullName: string | null; email: string },
+    sessionId?: string
+  ): ChatActor {
+    const role = String(membership.role);
+    const roleLabel =
+      role === 'OWNER'
+        ? 'Owner'
+        : membership.customRole?.name ||
+          (role === 'INSTRUCTOR' ? 'Teacher' : role === 'THERAPIST' ? 'Therapist' : role.charAt(0) + role.slice(1).toLowerCase());
+    return {
+      tenantId: membership.tenantId,
+      actorType: 'STAFF',
+      actorId: user.id,
+      displayName: user.fullName || user.email,
+      roleLabel,
+      staffRole: membership.role,
+      sessionId,
+    };
+  }
+
+  /** A staff member the API has already signed in (Assistant Leo): the same person as on the Chats page. */
+  async staffActor(tenantId: string, userId: string): Promise<ChatActor> {
+    const membership = await prisma.organizationMember.findFirst({
+      where: { tenantId, userId, status: 'ACTIVE', organization: { deletedAt: null }, user: { deletedAt: null } },
+      include: { customRole: { select: { name: true } }, user: { select: { id: true, fullName: true, email: true } } },
+    });
+    if (!membership) throw new ForbiddenException('You do not have active access to this studio.');
+    return this.toStaffActor(membership, membership.user);
   }
 
   /** For chat files and live events, which the browser opens without a login header. */

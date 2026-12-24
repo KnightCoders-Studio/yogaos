@@ -393,7 +393,7 @@ const textOf = (c: unknown): string =>
 const MAX_AUTO_WAIT_SEC = 30;
 const MAX_RATE_RETRIES = 3;
 const MAX_SERVER_RETRIES = 2;
-const GEMINI_FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"] as const;
+const GEMINI_FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-flash-lite-latest"] as const;
 
 /**
  * One chat-completions request, retried automatically on rate-limit (429) and transient 500/502/503 server spikes
@@ -420,8 +420,12 @@ export async function chatTurn(
       try {
         return await chatTurnOnce(reqProvider, reqBody, opts);
       } catch (e) {
-        lastErr = e;
         if (opts.signal?.aborted || !(e instanceof AiProviderError)) throw e;
+        // A backup model that is gone must not hide why the first one failed.
+        if (e.code !== "not_found" || !lastErr) lastErr = e;
+        const hasNext = p.preset === "gemini" && mIdx < fallbackChain.length - 1;
+        // Every Gemini model has its own limit, so the next one answers now instead of after a wait.
+        if (hasNext && e.code === "rate_limit") break;
 
         if (e.code === "rate_limit" && attempt < MAX_RATE_RETRIES) {
           const wait = e.retryAfterSec ?? 5 * (attempt + 1);
@@ -444,9 +448,9 @@ export async function chatTurn(
         }
 
         // For Gemini preset, try the next stable Flash model on 404 / 429 / 503 before surfacing an error
-        const canTryNextGemini = p.preset === "gemini" && mIdx < fallbackChain.length - 1 && (e.code === "server" || e.code === "rate_limit" || e.code === "not_found");
+        const canTryNextGemini = hasNext && (e.code === "server" || e.code === "not_found");
         if (canTryNextGemini) break;
-        throw e;
+        throw lastErr;
       }
     }
   }

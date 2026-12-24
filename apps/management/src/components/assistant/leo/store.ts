@@ -774,7 +774,7 @@ class ChatStore implements LeoStore {
       const post = (_pid: string | null) =>
         leoFetch("/assistant/chat", {
           method: "POST",
-          body: JSON.stringify({ messages: history, conversationId: this.convId }),
+          body: JSON.stringify({ messages: history, conversationId: this.convId, page: window.location.pathname }),
           signal: ctrl.signal,
         });
       let res = await post(providerId);

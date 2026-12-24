@@ -5,7 +5,7 @@ import { prisma } from '@yogaos/database';
 import { YTTC_TRAINEE_ACTIVITY } from '../institute/yttc-trainee.js';
 import { yttcProgress } from '../institute/yttc-progress.js';
 import { addDays, fmtTime, todayInTz, type AssistantCtx } from './context.js';
-import { GUIDES, GUIDE_TOPICS, guideFor } from './guide.js';
+import { GUIDES, GUIDE_TOPICS, guideFor, screenFor } from './guide.js';
 import type { LeoServices } from './services.js';
 import type { ToolDef } from './tools.js';
 
@@ -80,7 +80,62 @@ export async function yttcSheet(ctx: AssistantCtx, s: LeoServices, classId: stri
   };
 }
 
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/** The current user's own chats, exactly those of their Chats page. */
+export async function myChats(ctx: AssistantCtx, s: LeoServices) {
+  const actor = await s.chats.staffActor(ctx.tenantId, ctx.user.id);
+  return { actor, rooms: await s.chats.listRooms(actor) };
+}
+
 export const STUDIO_TOOLS: ToolDef<any>[] = [
+  {
+    name: 'my_chats',
+    label: 'Checking your chats',
+    description:
+      "The current user's own chats (direct and groups) with unread counts and the last message. Pass chat (person or group name) to read its messages, and search for a word in them. Use for \"koi naya message\", \"Asha ne kya bola\", unread messages. Reading here doesn't mark anything as read.",
+    parameters: {
+      type: 'object',
+      properties: {
+        chat: { type: 'string', description: 'name of the person or group whose messages to read' },
+        search: { type: 'string', description: 'only messages with this text (needs chat)' },
+        unread_only: { type: 'boolean', description: 'only chats with unread messages' },
+      },
+      additionalProperties: false,
+    },
+    schema: z.object({ chat: z.string().trim().min(1).max(100).optional(), search: z.string().trim().max(80).optional(), unread_only: z.boolean().optional() }),
+    allowed: () => true,
+    denied: '',
+    run: async (ctx, { chat, search, unread_only }, s) => {
+      const { actor, rooms } = await myChats(ctx, s);
+      const when = (iso: string | null) => (iso ? fmtTime(new Date(iso), ctx.org.timezone) : undefined);
+      const row = (r: (typeof rooms)[number]) => ({ name: r.name, type: r.kind === 'GROUP' ? `group of ${r.participants.length}` : r.peer?.roleLabel, unread: r.unreadCount || undefined });
+      if (!chat) {
+        const list = rooms.filter((r) => !unread_only || r.unreadCount > 0);
+        return {
+          unreadMessages: rooms.reduce((n, r) => n + r.unreadCount, 0),
+          chats: list.length,
+          list: list.slice(0, 25).map((r) => ({ ...row(r), last: r.lastMessage ? { from: r.lastMessage.senderName, text: cut(r.lastMessage.body, 160), at: when(r.lastMessage.createdAt) } : 'no messages yet' })),
+        };
+      }
+      const q = chat.toLowerCase();
+      const exact = rooms.filter((r) => r.name.toLowerCase() === q);
+      const found = exact.length ? exact : rooms.filter((r) => r.name.toLowerCase().includes(q));
+      if (!found.length) return { message: `You have no chat with "${chat}" yet.` };
+      if (found.length > 1) return { message: 'More than one chat matches. Ask which one.', chats: found.slice(0, 10).map(row) };
+      const page = await s.chats.listMessages(actor, found[0].id, { limit: 30, q: search || undefined });
+      return {
+        ...row(found[0]),
+        olderMessagesNotShown: page.hasMore || undefined,
+        messages: page.messages.map((m) => ({
+          from: m.isMine ? 'me' : m.senderName,
+          at: when(m.createdAt),
+          text: m.deletedAt ? '(deleted)' : m.poll ? `Poll: ${m.poll.question} (${m.poll.options.map((o) => `${o.text}: ${o.voteCount}`).join(', ')})` : cut(m.body, 600) || undefined,
+          files: !m.deletedAt && m.attachments.length ? m.attachments.map((a) => a.fileName) : undefined,
+        })),
+      };
+    },
+  },
   {
     name: 'waiting_for_studio',
     label: 'Checking what waits for you',
@@ -259,12 +314,12 @@ export const STUDIO_TOOLS: ToolDef<any>[] = [
   {
     name: 'app_help',
     label: 'Looking up the steps',
-    description: `Exact steps to do a job in this app. ALWAYS use it for "how do I / kaise kare / kaha se" questions and for jobs you can't do yourself. Topics: ${GUIDE_TOPICS.map((t) => `${t} (${GUIDES[t].about})`).join('; ')}.`,
-    parameters: { type: 'object', properties: { topic: { type: 'string', enum: GUIDE_TOPICS } }, required: ['topic'], additionalProperties: false },
-    schema: z.object({ topic: z.enum(GUIDE_TOPICS) }),
+    description: `How the app works. topic: exact steps of a job. screen: what is on a page (tabs, buttons, lists). Neither: every page this user has. ALWAYS use it for "how do I / kaise kare / kaha se / ye page kya karta hai" and for jobs you can't do yourself. Topics: ${GUIDE_TOPICS.map((t) => `${t} (${GUIDES[t].about})`).join('; ')}.`,
+    parameters: { type: 'object', properties: { topic: { type: 'string', enum: GUIDE_TOPICS }, screen: { type: 'string', description: 'page name' } }, additionalProperties: false },
+    schema: z.object({ topic: z.enum(GUIDE_TOPICS).optional(), screen: z.string().trim().max(80).optional() }),
     allowed: () => true,
     denied: '',
-    run: async (ctx, { topic }) => guideFor(ctx, topic),
+    run: async (ctx, { topic, screen }) => (topic ? guideFor(ctx, topic) : screenFor(ctx, screen || undefined)),
   },
 ];
 

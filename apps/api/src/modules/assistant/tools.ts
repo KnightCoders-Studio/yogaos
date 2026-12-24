@@ -9,6 +9,7 @@ import type { NeutralTool } from './providers/types.js';
 import { yttcTraineeIds } from '../institute/yttc-trainee.js';
 import { yttcProgress } from '../institute/yttc-progress.js';
 import type { LeoServices } from './services.js';
+import { WEBSITE_TOOLS } from './website-tools.js';
 import { STUDIO_TOOLS, financeExtras, waitingForStudio, yttcClassId, yttcClasses, yttcSheet } from './studio-tools.js';
 
 type ToolResult = { ok: true; content: string } | { ok: false; content: string };
@@ -156,6 +157,7 @@ export const TOOLS: ToolDef<any>[] = [
         const fees = await s.fees.feesDue(ctx.tenantId, ctx.branchScope);
         out.classFees = { overdue: fees.counts.OVERDUE, dueSoon: fees.counts.DUE_SOON, neverPaid: fees.counts.NOT_SET };
       }
+      out.unreadChatMessages = (await s.chats.unreadCount(await s.chats.staffActor(ctx.tenantId, ctx.user.id))).totalUnread;
       const w = await waitingForStudio(ctx, s);
       const waiting = { classJoinRequests: w.joinRequests?.length, yttcCoursePayments: w.coursePurchases?.length, shopOrders: w.shopOrders?.length, refundRequests: w.refundRequests?.length };
       if (Object.values(waiting).some((n) => n !== undefined)) out.waitingForStudio = waiting;
@@ -757,6 +759,7 @@ export const TOOLS: ToolDef<any>[] = [
     },
   },
   ...STUDIO_TOOLS,
+  ...WEBSITE_TOOLS,
 ];
 
 /** Everyone expected in a class session (active V2 enrollments covering the day) plus anyone already marked. */

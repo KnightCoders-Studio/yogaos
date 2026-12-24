@@ -18,6 +18,8 @@ import { ShopService } from '../src/modules/institute/shop.service.js';
 import { LeadsService } from '../src/modules/leads/leads.service.js';
 import { PayrollService } from '../src/modules/payroll/payroll.service.js';
 import { RemindersService } from '../src/modules/reminders/reminders.service.js';
+import { ChatsService } from '../src/modules/chats/chats.service.js';
+import { WebsiteService } from '../src/modules/website/website.service.js';
 import { PublicRegistrationService } from '../src/modules/website/public-registration.service.js';
 
 /** The real services Leo works through, built without Nest. */
@@ -36,6 +38,8 @@ export function leoServices(): LeoServices {
     new FinanceService(audit, fees),
     new PayrollService(audit, invoices, new PaymentsService(numbering, audit)),
     new RemindersService(),
-    new PublicRegistrationService(audit)
+    new PublicRegistrationService(audit),
+    new ChatsService(crypto),
+    new WebsiteService(audit)
   );
 }

@@ -9,7 +9,8 @@ import { isYttcTrainee } from '../institute/yttc-trainee.js';
 import { applyBranchFilter } from '../../common/utils/branch-scope.util.js';
 import { FRONT_DESK, dayBounds, fmtTime, todayInTz, type AssistantCtx } from './context.js';
 import { CLASS_ID, attendanceSheet, findBatches } from './tools.js';
-import { yttcSheet } from './studio-tools.js';
+import { myChats, yttcSheet } from './studio-tools.js';
+import { WEBSITE_CHANGE_FIELDS, WebsiteChange, applyWebsiteChange, canWebsite } from './website-tools.js';
 import type { LeoServices } from './services.js';
 import type { NeutralTool } from './providers/types.js';
 
@@ -528,6 +529,97 @@ export const ACTIONS: ActionDef<any>[] = [
     execute: async (ctx, p, deps) => {
       await deps.reminders.create(ctx.user, CreateReminderSchema.parse(p.data));
       return { message: `Reminder saved: ${p.data.title}, ${fmtTime(new Date(p.data.dueAt), ctx.org.timezone)}.`, route: '/reminders' };
+    },
+  },
+  {
+    name: 'send_message',
+    type: 'chat.send',
+    label: 'Preparing a message',
+    description:
+      "Prepare a chat message from the current user to one person (student, trainee, teacher or staff) or to one of their group chats, e.g. 'Asha ko message karo ki kal class 7 baje hai'. Only when the user asks for it.",
+    parameters: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: 'name of the person or group' },
+        message: { type: 'string', description: "the full message, in the user's words" },
+      },
+      required: ['to', 'message'],
+      additionalProperties: false,
+    },
+    schema: z.object({ to: z.string().trim().min(1).max(100), message: z.string().trim().min(1).max(2000) }),
+    allowed: () => true,
+    denied: '',
+    prepare: async (ctx, i, deps) => {
+      const { actor, rooms } = await myChats(ctx, deps);
+      const q = i.to.toLowerCase();
+      const people = await deps.chats.listContacts(actor);
+      const all = [
+        ...rooms.filter((r) => r.kind === 'GROUP').map((r) => ({ name: r.name, who: `group of ${r.participants.length}`, target: { roomId: r.id } as Record<string, string> })),
+        ...people.map((p) => ({ name: p.displayName, who: [p.roleLabel, p.subtitle].filter(Boolean).join(', '), target: { actorType: p.actorType, actorId: p.actorId } as Record<string, string> })),
+      ];
+      const full = (c: { name: string; who: string }) => `${c.name} (${c.who})`;
+      const exact = all.filter((c) => c.name.toLowerCase() === q || full(c).toLowerCase() === q);
+      const found = exact.length ? exact : all.filter((c) => c.name.toLowerCase().includes(q));
+      if (!found.length) return { status: 'needs_details', message: `I couldn't find "${i.to}" in your chat contacts. What is the full name?` };
+      if (found.length > 1) return { status: 'needs_details', message: `Who should get the message?`, options: found.slice(0, 6).map(full) };
+      const lines: Line[] = [
+        { label: 'To', value: full(found[0]) },
+        { label: 'Message', value: i.message },
+      ];
+      return { status: 'pending_confirmation', title: 'Send message', summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '), lines, params: { ...found[0].target, name: found[0].name, message: i.message }, route: '/chats' };
+    },
+    execute: async (ctx, p, deps) => {
+      const actor = await deps.chats.staffActor(ctx.tenantId, ctx.user.id);
+      const roomId = p.roomId ?? (await deps.chats.createOrGetDirectRoom(actor, { targetActorType: p.actorType, targetActorId: p.actorId })).id;
+      await deps.chats.sendMessage(actor, roomId, { body: p.message });
+      return { message: `Message sent to ${p.name}.`, route: '/chats' };
+    },
+  },
+  {
+    name: 'change_website',
+    type: 'website.change',
+    label: 'Preparing a website change',
+    description:
+      'Prepare a change to the public website: heading or text of a home page section, show or hide a section, tagline, contact details, social links or the Google text. Pass only what changes. It is saved as a draft; publish_website puts it live. Not for photos, cards or the logo.',
+    parameters: { type: 'object', properties: WEBSITE_CHANGE_FIELDS, additionalProperties: false },
+    schema: WebsiteChange,
+    allowed: canWebsite,
+    denied: 'Only the owner can change the website.',
+    prepare: async (ctx, i, deps) => {
+      const r = applyWebsiteChange((await deps.website.getOwnerState(ctx.tenantId)).draftConfig, i);
+      if (typeof r === 'string') return { status: 'needs_details', message: r };
+      const lines: Line[] = [...r.lines, { label: 'Goes live', value: 'after Publish' }];
+      return { status: 'pending_confirmation', title: 'Change website draft', summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '), lines, params: { change: i }, route: '/website' };
+    },
+    execute: async (ctx, p, deps) => {
+      // Applied to the draft as it is now, so edits made meanwhile on the page are kept.
+      const r = applyWebsiteChange((await deps.website.getOwnerState(ctx.tenantId)).draftConfig, WebsiteChange.parse(p.change));
+      if (typeof r !== 'string') await deps.website.saveDraft(ctx.tenantId, ctx.user.id, r.config);
+      return { message: 'Saved in the website draft. Visitors see it after you publish.', route: '/website' };
+    },
+  },
+  {
+    name: 'publish_website',
+    type: 'website.publish',
+    label: 'Preparing to publish the website',
+    description: 'Prepare publishing the website draft, so visitors see all saved changes. Only when the user asks to publish or make it live.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    schema: z.object({}),
+    allowed: canWebsite,
+    denied: 'Only the owner can publish the website.',
+    prepare: async (ctx, _i, deps) => {
+      const w = await deps.website.getOwnerState(ctx.tenantId);
+      if (w.publishedConfig && JSON.stringify(w.publishedConfig) === JSON.stringify(w.draftConfig)) return { status: 'needs_details', message: 'Everything is already live. What would you like to change?' };
+      const lines: Line[] = [
+        { label: 'Website', value: w.draftConfig.branding.studioName },
+        { label: 'Publishes', value: 'every change saved in the draft, for all visitors' },
+        { label: 'Last published', value: w.publishedAt ? fmtTime(new Date(w.publishedAt), ctx.org.timezone) : 'never' },
+      ];
+      return { status: 'pending_confirmation', title: 'Publish website', summary: lines.map((l) => `${l.label}: ${l.value}`).join(' | '), lines, params: {}, route: '/website' };
+    },
+    execute: async (ctx, _p, deps) => {
+      await deps.website.publish(ctx.tenantId, ctx.user.id);
+      return { message: 'The website is published.', route: '/website' };
     },
   },
 ];

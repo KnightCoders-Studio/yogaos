@@ -1,7 +1,7 @@
 // Assistant Leo: how each job is done in the console, in the words shown on the screens. Update the steps here
 // when a page or button is renamed.
 import type { AssistantCtx } from './context.js';
-import { PAGES, pageAllowed } from './pages.js';
+import { PAGES, pageAllowed, pagesFor, resolvePage } from './pages.js';
 
 type Guide = { page: string; about: string; steps: string[] };
 
@@ -111,6 +111,11 @@ export const GUIDES: Record<string, Guide> = {
     about: 'reminders and phone alerts',
     steps: ['Class reminders are automatic: 15 minutes before class, and again after it starts if attendance is not marked. Students and teachers both get them.', 'New reminder adds your own. Leo can prepare one too.', 'For phone alerts, each person allows notifications once in their browser.'],
   },
+  chats: {
+    page: 'chats',
+    about: 'chats with students, trainees and the team',
+    steps: ['Chats page: Chat starts a chat with one person, Group makes a group.', 'Batches makes a group for every active batch. Press it again after new enrollments to update the members.', 'Inside a chat you can attach files, make a poll or schedule a message.', 'Students and trainees reply from their own dashboard. Leo can read your chats and prepare a message too.'],
+  },
   reports: {
     page: 'reports',
     about: 'reports and CSV files',
@@ -120,6 +125,61 @@ export const GUIDES: Record<string, Guide> = {
     page: 'website',
     about: 'the public website',
     steps: ['Website Builder, Home page: slider, services, classes, about us, teachers, courses, shop, gallery, reviews and more. Sections can be hidden.', 'Logo & contact, Google & sharing and Extra pages are separate tabs.', 'Publish to show the changes on the live site.', 'Batches, open courses and shop products appear by themselves.'],
+  },
+  website_edit: {
+    page: 'website',
+    about: 'changing text, photos, sections, logo or contact of the website',
+    steps: ['Website Builder, Home page: open a section, change its heading, text and cards. Library or upload adds a photo.', 'Use Show or Hide on a section, and the arrows to change the order.', 'Logo, phone, WhatsApp, address and social links are under Logo & contact. The text Google shows is under Google & sharing.', 'Save Draft keeps the work, Preview shows it, Publish puts it on the live website. Restore Live throws the draft away.', 'Leo can prepare text, contact and show / hide changes, and publishing. Photos and cards are changed on the page.'],
+  },
+  my_earnings: {
+    page: 'my-earnings',
+    about: "a teacher's own pay",
+    steps: ['Earnings shows your pay rate, the classes counted for the month and your payslips.', 'Classes count from attendance. If something looks wrong, ask the owner.'],
+  },
+  my_profile: {
+    page: 'my-profile',
+    about: "a teacher's own profile",
+    steps: ['Open the profile menu at the top, then your teacher profile.', 'Change Display Name, Bio, certifications and styles, then Save Instructor Profile.'],
+  },
+  teach_class: {
+    page: 'instructor',
+    about: 'running a class as a teacher, online or at the studio',
+    steps: ["Dashboard: today's class has Launch Sequence and Attendance.", 'For an online class open Live Classroom and use Enter Classroom.', 'After class open Attendance and use Save & complete class.'],
+  },
+  exams_assignments: {
+    page: 'institute',
+    about: 'assignments, exams, results and teaching practice of a course',
+    steps: ['Institute Management, Academics: pick the course.', 'Assessments has assignments, exams, results and teaching practice. Certificates shows who is ready.'],
+  },
+  expenses: {
+    page: 'institute',
+    about: 'recording a studio expense',
+    steps: ['Institute Management: choose the expenses section.', 'Add record: title, category, amount and date, then Save record. A saved expense cannot be edited or deleted, so check it first.', 'It counts as Money out in the Finance summary.'],
+  },
+  events: {
+    page: 'institute',
+    about: 'retreats, workshops and events',
+    steps: ['Institute Management, Retreats & events: + New event with dates, seats and fee, then Save event.', 'Add participant. For a paid event create the invoice first, then Confirm paid booking.', 'Mark attended after the event. Export CSV gives the list.'],
+  },
+  recruit_teacher: {
+    page: 'recruitment',
+    about: 'hiring a teacher through a vacancy',
+    steps: ['Admissions & recruitment, Teacher recruitment: Publish a teacher vacancy, Save vacancy and Publish.', 'Open Teacher applications, set the decision and interview time, then Save decision.'],
+  },
+  branches: {
+    page: 'settings',
+    about: 'branches and studio details',
+    steps: ['Studio Settings: + New Branch with name, address, state and phone, then Create Branch.', 'Studio Profile has the studio name, legal name, PAN, timezone and currency. Save Studio Settings keeps it.'],
+  },
+  makeup_class: {
+    page: 'schedule',
+    about: 'an extra or makeup class',
+    steps: ['Schedule: Schedule Makeup Class, choose the batch, date and time.', 'It can also be added in the Calendar tab of the batch.'],
+  },
+  refund_fee: {
+    page: 'billing',
+    about: 'refunding a class or course payment',
+    steps: ['Refunds & payment setup: find the payment and use Refund.', 'Give the amount and reason, then Confirm Refund & Credit Note.'],
   },
   add_teacher: {
     page: 'teachers',
@@ -140,13 +200,29 @@ export const GUIDES: Record<string, Guide> = {
 
 export const GUIDE_TOPICS = Object.keys(GUIDES) as [string, ...string[]];
 
-export function guideFor(ctx: AssistantCtx, topic: string) {
+const noAccess = (page: string) => ({
+  access: 'none',
+  message: `${page} is not part of this user's access. Say that in one short line and tell them to ask the owner or a manager. Give no steps and no details of it.`,
+});
+
+/** The steps of a job, only for someone who can open its page. */
+export function guideFor(ctx: AssistantCtx, topic: string): Record<string, unknown> {
+  // A teacher asking about pay means their own Earnings page.
+  if (ctx.isRole('INSTRUCTOR', 'THERAPIST') && topic === 'payroll') return { ...guideFor(ctx, 'my_earnings'), note: 'Making payslips and paying is done by the owner or a manager.' };
   const g = GUIDES[topic];
   const page = PAGES.find((p) => p.id === g.page)!;
-  return {
-    about: g.about,
-    page: page.label,
-    steps: g.steps,
-    ...(pageAllowed(ctx, page.route) ? {} : { note: `This user's role can't open ${page.label}. They need to ask the owner or a manager.` }),
-  };
+  if (!pageAllowed(ctx, page.route)) return noAccess(page.label);
+  return { about: g.about, page: page.label, steps: g.steps };
+}
+
+/** What is on a screen: tabs, buttons and lists. Without a name, all screens of this user. */
+export function screenFor(ctx: AssistantCtx, name?: string) {
+  if (!name) return { screens: pagesFor(ctx).map((p) => ({ page: p.label, has: p.what })) };
+  const r = resolvePage(ctx, name);
+  if (r.status === 'ok') {
+    const jobs = GUIDE_TOPICS.filter((t) => GUIDES[t].page === r.page.id);
+    return { page: r.page.label, has: r.page.what, jobs: jobs.length ? jobs.map((t) => ({ topic: t, about: GUIDES[t].about })) : undefined };
+  }
+  if (r.status === 'not_allowed') return noAccess(r.page.label);
+  return { message: 'No such page. Ask which one they mean.', pages: (r.status === 'ambiguous' ? r.candidates : pagesFor(ctx)).map((p) => p.label) };
 }

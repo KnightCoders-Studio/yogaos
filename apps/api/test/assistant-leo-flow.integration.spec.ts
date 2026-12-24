@@ -3,10 +3,10 @@ import { prisma } from '@yogaos/database';
 import { Permissions } from '@yogaos/permissions';
 import { leoServices } from './leo-services.js';
 import { actionToolsFor, executeAction, prepareAction } from '../src/modules/assistant/actions.js';
-import { SYSTEM_PROMPT, toolsForQuestion, unknownAmounts } from '../src/modules/assistant/chat.js';
+import { SYSTEM_PROMPT, contextBlock, toolsForQuestion, unknownAmounts } from '../src/modules/assistant/chat.js';
 import { addDays, buildAssistantCtx, todayInTz } from '../src/modules/assistant/context.js';
 import { GUIDE_TOPICS, GUIDES } from '../src/modules/assistant/guide.js';
-import { PAGES, openPageCommand, pageAllowed } from '../src/modules/assistant/pages.js';
+import { PAGES, openPageCommand, pageAllowed, pageAt } from '../src/modules/assistant/pages.js';
 import { TOOLS, readToolsFor, runTool } from '../src/modules/assistant/tools.js';
 
 const ALL_PERMISSIONS = Object.values(Permissions);
@@ -51,7 +51,7 @@ describe('Assistant Leo: YTTC, shop, fees and payments of the current flow', () 
   });
 
   afterAll(async () => {
-    for (const m of ['assistantAction', 'auditLog', 'reminderDeliveryLog', 'reminder', 'publicBatchRegistration', 'instituteStoreOrder', 'instituteStockMovement', 'instituteProduct', 'instituteProductCategory', 'courseLessonProgress', 'courseLesson', 'instituteEnrollment', 'courseOffering', 'batchEnrollment', 'batchPricingPackage', 'classBatch', 'instituteCourse', 'instituteCourseCategory', 'lead', 'studentActivity', 'student', 'instructorProfile', 'branch', 'organizationMember'] as const) await (prisma as any)[m].deleteMany({ where: { tenantId } });
+    for (const m of ['studioWebsite', 'sequence', 'chatMessage', 'chatParticipant', 'chatRoom', 'assistantAction', 'auditLog', 'reminderDeliveryLog', 'reminder', 'publicBatchRegistration', 'instituteStoreOrder', 'instituteStockMovement', 'instituteProduct', 'instituteProductCategory', 'courseLessonProgress', 'courseLesson', 'instituteEnrollment', 'courseOffering', 'batchEnrollment', 'batchPricingPackage', 'classBatch', 'instituteCourse', 'instituteCourseCategory', 'lead', 'studentActivity', 'student', 'instructorProfile', 'branch', 'organizationMember'] as const) await (prisma as any)[m].deleteMany({ where: { tenantId } });
     await prisma.organization.deleteMany({ where: { id: tenantId } });
     await prisma.user.deleteMany({ where: { id: { in: Object.values(ids) } } });
   });
@@ -137,6 +137,24 @@ describe('Assistant Leo: YTTC, shop, fees and payments of the current flow', () 
     expect(await prisma.reminder.findFirstOrThrow({ where: { tenantId, title: 'Call Neha' } })).toMatchObject({ recipientActorId: ids.teacher, visibility: 'PRIVATE', dueAt: new Date(`${addDays(today, 1)}T17:00:00+05:30`) });
   });
 
+  it('shows only your own chats and sends a message on Confirm', async () => {
+    const sent = await prepare(teacher(), 'send_message', { to: 'asha', message: 'Kal class 7 baje hai' });
+    expect(sent.card).toBeTruthy();
+    expect(await prisma.chatMessage.count({ where: { tenantId } })).toBe(0); // nothing before Confirm
+    expect(await confirm(teacher(), sent.card!.id)).toMatchObject({ status: 'completed', message: 'Message sent to Asha Regular.' });
+    await s.chats.sendMessage({ tenantId, actorType: 'STUDENT', actorId: studentId, displayName: 'Asha Regular', roleLabel: 'Student' }, (await prisma.chatRoom.findFirstOrThrow({ where: { tenantId } })).id, { body: 'Theek hai, aa jaungi' });
+    expect(await ask(teacher(), 'my_chats', { unread_only: true })).toMatchObject({ unreadMessages: 1, chats: 1, list: [{ name: 'Asha Regular', type: 'Student', unread: 1, last: { text: 'Theek hai, aa jaungi' } }] });
+    const read = await ask(teacher(), 'my_chats', { chat: 'asha' });
+    expect(read.messages).toMatchObject([{ from: 'me', text: 'Kal class 7 baje hai' }, { from: 'Asha Regular', text: 'Theek hai, aa jaungi' }]);
+    expect((await ask(teacher(), 'my_chats', { chat: 'asha', search: 'jaungi' })).messages).toHaveLength(1);
+    expect((await ask(teacher(), 'my_chats')).unreadMessages).toBe(1); // reading through Leo leaves it unread
+    // Someone else's private chat stays private, for the owner too.
+    expect(await ask(owner(), 'my_chats')).toMatchObject({ unreadMessages: 0, chats: 0 });
+    expect((await ask(owner(), 'my_chats', { chat: 'asha' })).messages).toBeUndefined();
+    expect((await prepare(owner(), 'send_message', { to: 'flow', message: 'hi' })).reply).toMatchObject({ status: 'needs_details' });
+    expect((await prepare(owner(), 'send_message', { to: 'nobody here', message: 'hi' })).reply.message).toMatch(/couldn't find/);
+  });
+
   it('keeps every new lookup behind the rules of its page', async () => {
     const names = async (u: any) => { const c = await buildAssistantCtx(u); return [...readToolsFor(c), ...actionToolsFor(c)].map((t) => t.name); };
     const locked = ['waiting_for_studio', 'yttc_overview', 'shop_orders', 'shop_stock', 'list_teachers', 'collections_summary'];
@@ -158,6 +176,59 @@ describe('Assistant Leo: YTTC, shop, fees and payments of the current flow', () 
     for (const r of ['/face-attendance', '/reminders', '/chats', '/instructor/attendance']) expect(pageAllowed(ins, r)).toBe(true);
   });
 
+  it('knows every screen of the role and nothing outside it', async () => {
+    const own = await buildAssistantCtx(owner()), ins = await buildAssistantCtx(teacher());
+    const all = (await ask(owner(), 'app_help')).screens.map((x: any) => x.page), mine = (await ask(teacher(), 'app_help')).screens.map((x: any) => x.page);
+    for (const p of ['Website builder', 'Studio Settings', 'Finance summary', 'Reports', 'Teacher recruitment']) { expect(all).toContain(p); expect(mine).not.toContain(p); }
+    for (const p of ['Earnings', 'My batches', 'Attendance', 'Chats']) expect(mine).toContain(p);
+    expect(all).not.toContain('Earnings');
+    expect(await ask(owner(), 'app_help', { screen: 'website' })).toMatchObject({ page: 'Website builder', has: expect.stringMatching(/Save Draft, Publish/) });
+    for (const screen of ['website', 'finance', 'payroll', 'inventory', 'settings']) { const a = await ask(teacher(), 'app_help', { screen }); expect([screen, a.access, a.has]).toEqual([screen, 'none', undefined]); }
+    // The same word opens the page of the role.
+    expect(openPageCommand(ins, 'salary kholo')?.page.route).toBe('/instructor#earnings');
+    expect(openPageCommand(own, 'salary kholo')?.page.route).toBe('/payroll');
+    expect(openPageCommand(ins, 'my batches kholo')?.page.route).toBe('/instructor#batches');
+    expect(openPageCommand(own, 'vacancies kholo')?.page.route).toBe('/admissions?tab=teachers');
+    const boss = await buildAssistantCtx(user('desk', 'MANAGER', { effectivePermissions: ALL_PERMISSIONS }));
+    for (const p of ['/website', '/website/registrations', '/finance']) { expect(pageAllowed(boss, p)).toBe(false); expect(pageAllowed(own, p)).toBe(true); }
+    expect(pageAt(own, '/students/123/dashboard')?.label).toBe('Students');
+    expect(pageAt(ins, '/website')).toBeNull();
+    expect(contextBlock({ ...ins, page: 'Earnings' })).toMatch(/Earnings/);
+    expect(contextBlock(ins)).not.toMatch(/Website|Payroll|payroll\b(?!:)/);
+  });
+
+  it('shows and changes the website for the owner only, draft first', async () => {
+    const w = await ask(owner(), 'website_info');
+    expect(w).toMatchObject({ live: false, publishedAt: 'never published' });
+    expect(w.sections).toHaveLength(12);
+    const c = await prepare(owner(), 'change_website', { section: 'about', heading: 'Hamari kahani', phone: '+919811100000' });
+    expect(c.card!.lines.map((l: any) => l.label)).toEqual(['About us: heading', 'Phone', 'Goes live']);
+    expect(await confirm(owner(), c.card!.id)).toMatchObject({ status: 'completed' });
+    expect(await ask(owner(), 'website_info', { section: 'about' })).toMatchObject({ heading: 'Hamari kahani', shown: true, live: false });
+    const p = await prepare(owner(), 'publish_website', {});
+    expect(await confirm(owner(), p.card!.id)).toMatchObject({ status: 'completed' });
+    expect((await prepare(owner(), 'publish_website', {})).reply).toMatchObject({ status: 'needs_details' });
+    const h = await prepare(owner(), 'change_website', { section: 'gallery', show: false });
+    await confirm(owner(), h.card!.id);
+    expect(await ask(owner(), 'website_info', { section: 'gallery' })).toMatchObject({ shown: false, live: true, unpublishedChanges: true });
+    const site = await prisma.studioWebsite.findUniqueOrThrow({ where: { tenantId } });
+    expect((site.publishedConfig as any).landing.hidden).not.toContain('gallery'); // visitors still see the published one
+    expect((await prepare(owner(), 'change_website', { heading: 'X' })).reply.message).toMatch(/Which section/);
+    expect((await prepare(owner(), 'change_website', { instagram: 'javascript:alert(1)' })).reply).toMatchObject({ status: 'needs_details' });
+    for (const u of [teacher(), user('desk', 'MANAGER', { effectivePermissions: ALL_PERMISSIONS })]) {
+      expect((await runTool(await buildAssistantCtx(u), 'website_info', {}, s)).ok).toBe(false);
+      for (const t of ['change_website', 'publish_website']) expect((await prepareAction(await buildAssistantCtx(u), t, { tagline: 'x' }, s)).card).toBeFalsy();
+    }
+  });
+
+  it('looks through the smaller lists within the role', async () => {
+    await prisma.sequence.create({ data: { tenantId, creatorUserId: ids.teacher!, title: 'Morning flow', builderVersion: 2, estimatedTotalDurationSecs: 600 } });
+    expect((await ask(owner(), 'studio_records', { kind: 'branches' })).count).toBe(2);
+    for (const kind of ['asanas', 'media', 'expenses', 'events', 'exams', 'assignments', 'feedback', 'course_applications', 'teacher_applications']) expect([kind, (await ask(owner(), 'studio_records', { kind })).list]).toEqual([kind, expect.any(Array)]);
+    expect(await ask(teacher(), 'studio_records', { kind: 'sequences', search: 'morning' })).toMatchObject({ count: 1, list: [{ name: 'Morning flow', minutes: 10 }] });
+    for (const kind of ['branches', 'expenses', 'feedback', 'course_applications', 'teacher_applications', 'exams']) { const a = await ask(teacher(), 'studio_records', { kind }); expect([kind, a.access, a.list]).toEqual([kind, 'none', undefined]); }
+  });
+
   it('spots a wrong amount in an answer', () => {
     const data = ['{"order":"SO-5768","total":800,"phone":"+919811101800"}', '{"amount":1500.5,"fee":25000}'];
     expect(unknownAmounts('Cork mat ka ₹1,800 aur fee ₹25,000', data)).toEqual(['1,800']);
@@ -168,7 +239,10 @@ describe('Assistant Leo: YTTC, shop, fees and payments of the current flow', () 
   it('has a guide for every job and a page for every guide', async () => {
     for (const t of GUIDE_TOPICS) expect(PAGES.map((p) => p.id)).toContain(GUIDES[t]!.page);
     expect((await ask(owner(), 'app_help', { topic: 'create_batch' })).steps.join(' ')).toMatch(/Create Batch/);
-    expect((await ask(teacher(), 'app_help', { topic: 'payroll' })).note).toMatch(/can't open/);
+    expect(await ask(teacher(), 'app_help', { topic: 'payroll' })).toMatchObject({ page: 'Earnings' });
+    const no = await ask(teacher(), 'app_help', { topic: 'products_stock' });
+    expect(no).toMatchObject({ access: 'none' });
+    expect(no.steps).toBeUndefined();
     const own = await buildAssistantCtx(owner());
     expect(toolsForQuestion(own, [{ role: 'user', content: 'naya batch kaise banaye' }]).map((t) => t.name)).toContain('app_help');
     // Every tool the instructions name exists.

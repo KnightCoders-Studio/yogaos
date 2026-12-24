@@ -10,6 +10,8 @@ export type AssistantCtx = {
   role: string;
   org: { name: string; timezone: string; currency: string };
   branchScope: BranchScopeContext;
+  /** name of the page open on the user's screen, from the page catalog */
+  page?: string;
   /** has this permission (owners have all) */
   can: (permission: string) => boolean;
   /** role is one of these */

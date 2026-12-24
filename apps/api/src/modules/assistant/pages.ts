@@ -6,39 +6,50 @@ import type { LeoOpenPageAction, LeoQuickReplies } from '@yogaos/contracts';
 import type { AssistantCtx } from './context.js';
 import type { NeutralTool } from './providers/types.js';
 
-export type LeoPage = { id: string; label: string; route: string; aliases: string[] };
+/** `what`: the tabs, buttons and lists on the page, in the words on the screen. `only`: the page itself is limited to these roles. */
+export type LeoPage = { id: string; label: string; route: string; aliases: string[]; what: string; only?: readonly string[] };
+
+const OWNER = ['OWNER'] as const;
+const TEACHERS = ['INSTRUCTOR', 'THERAPIST'] as const;
 
 export const PAGES: LeoPage[] = [
-  { id: 'dashboard', label: 'Dashboard', route: '/dashboard', aliases: ['dashboard', 'home', 'overview', 'summary', 'aaj ka summary'] },
-  { id: 'students', label: 'Students', route: '/students', aliases: ['students', 'student', 'members', 'member list', 'sadhaks', 'student list', 'स्टूडेंट्स'] },
-  { id: 'leads', label: 'Enquiries', route: '/leads', aliases: ['leads', 'lead', 'enquiries', 'enquiry', 'inquiries', 'inquiry', 'trials', 'trial bookings', 'follow ups', 'follow up', 'लीड'] },
-  { id: 'schedule', label: 'Class schedule', route: '/classes/schedule', aliases: ['schedule', 'class schedule', 'timetable', 'calendar', 'studio calendar', 'classes today', 'classes'] },
-  { id: 'class-attendance', label: 'Attendance', route: '/instructor/attendance', aliases: ['attendance', 'class attendance', 'mark attendance', 'session attendance', 'haazri', 'student attendance'] },
-  { id: 'new-batch', label: 'Create batch', route: '/classes/new', aliases: ['new batch', 'create batch', 'add batch', 'naya batch'] },
-  { id: 'join-requests', label: 'Join requests & payments', route: '/website/registrations', aliases: ['join requests', 'join request', 'registrations', 'web registrations', 'class requests', 'payments to confirm', 'pending payments', 'confirm payments'] },
-  { id: 'inventory', label: 'Inventory & Shop', route: '/inventory', aliases: ['inventory', 'shop', 'store', 'products', 'product', 'stock', 'dukaan', 'low stock', 'categories', 'sku', 'yttc kit'] },
-  { id: 'shop-orders', label: 'Shop orders', route: '/inventory?tab=orders', aliases: ['orders', 'order', 'shop orders', 'orders and sales', 'refund requests', 'counter sale'] },
-  { id: 'reminders', label: 'Reminders', route: '/reminders', aliases: ['reminders', 'reminder', 'alerts', 'notifications', 'yaad'] },
-  { id: 'chats', label: 'Chats', route: '/chats', aliases: ['chats', 'chat', 'messages', 'message'] },
-  { id: 'classes', label: 'Classes & batches', route: '/classes', aliases: ['batches', 'batch', 'class types', 'classes and batches', 'enrollment', 'batch students', 'plans', 'pricing', 'packages', 'memberships', 'membership plans'] },
-  { id: 'kiosk', label: 'Check-in kiosk', route: '/kiosk', aliases: ['kiosk', 'check in kiosk', 'self check in'] },
-  { id: 'invoices', label: 'Payments & invoices', route: '/billing/invoices', aliases: ['invoices', 'invoice', 'fees', 'fee', 'payments', 'collect fees', 'dues', 'bill', 'bills'] },
-  { id: 'billing', label: 'Refunds & payment setup', route: '/billing', aliases: ['billing', 'gst', 'tax settings', 'refunds', 'refund', 'payment setup', 'payment gateway', 'credit notes', 'reconciliation'] },
-  { id: 'finance', label: 'Finance summary', route: '/finance', aliases: ['finance', 'revenue', 'collections', 'profit', 'finance report'] },
-  { id: 'reports', label: 'Reports', route: '/reports', aliases: ['reports', 'report', 'analytics'] },
-  { id: 'face-attendance', label: 'Face attendance', route: '/face-attendance', aliases: ['face attendance', 'face detection', 'face recognition', 'camera attendance', 'camera', 'register face'] },
-  { id: 'website', label: 'Website builder', route: '/website', aliases: ['website', 'website builder', 'site', 'public page', 'logo'] },
-  { id: 'payroll', label: 'Teacher payroll', route: '/payroll', aliases: ['payroll', 'payslip', 'payslips', 'salary', 'salaries', 'teacher pay', 'payouts'] },
-  { id: 'teacher-attendance', label: 'Teacher attendance', route: '/payroll/attendance', aliases: ['teacher attendance', 'staff attendance', 'teacher report'] },
-  { id: 'teachers', label: 'Teachers', route: '/teachers', aliases: ['teachers', 'teacher', 'instructors', 'staff', 'team'] },
-  { id: 'admissions', label: 'Admissions & recruitment', route: '/admissions', aliases: ['admissions', 'admission', 'applications', 'course applications', 'recruitment'] },
-  { id: 'yttc', label: 'YTTC management', route: '/yttc', aliases: ['yttc', 'teacher training', 'ttc', 'syllabus', 'trainees', 'trainee', 'certificate', 'certificates', 'course purchases'] },
-  { id: 'institute', label: 'Institute Management', route: '/institute', aliases: ['institute', 'courses', 'course', 'exams', 'assignments', 'expenses', 'expense', 'kharcha', 'cms', 'feedback'] },
-  { id: 'sequences', label: 'Sequences', route: '/sequences-v2', aliases: ['sequences', 'sequence', 'flows', 'class plans'] },
-  { id: 'asanas', label: 'Asana library', route: '/asana-library', aliases: ['asana library', 'asanas', 'asana', 'poses', 'pose library'] },
-  { id: 'media', label: 'Media library', route: '/media-library', aliases: ['media library', 'media', 'videos', 'music', 'audio'] },
-  { id: 'instructor', label: 'My teaching', route: '/instructor', aliases: ['my classes', 'meri classes', 'my teaching', 'my batches', 'mere batch', 'instructor', 'teaching'] },
-  { id: 'settings', label: 'Studio Settings', route: '/settings', aliases: ['settings', 'setting', 'studio settings', 'branches', 'roles', 'सेटिंग्स'] },
+  { id: 'dashboard', label: 'Dashboard', route: '/dashboard', aliases: ['dashboard', 'home', 'overview', 'summary', 'aaj ka summary'], what: "Join requests and shop orders to confirm at the top; period buttons (7 days, This month, 6 months, 12 months) and a branch filter; cards and charts for Money in, Money left, attendance, new students and enquiries; Classes on this day with a date picker." },
+  { id: 'students', label: 'Students', route: '/students', aliases: ['students', 'student', 'members', 'member list', 'sadhaks', 'student list', 'स्टूडेंट्स'], what: "List with search. + Register New Student adds a Student or YTTC trainee. A student's page has Edit Contact Details, Manage Login Access, Open Dashboard (owner only), attendance, health notes, batches, invoices with + Collect Payment, activity and Post Note." },
+  { id: 'leads', label: 'Enquiries', route: '/leads', aliases: ['leads', 'lead', 'enquiries', 'enquiry', 'inquiries', 'inquiry', 'trials', 'trial bookings', 'follow ups', 'follow up', 'लीड'], what: "Called Leads in the menu. + New Enquiry, search, stage and source filters. Open CRM on an enquiry has Call, Status, Next follow-up, Notes, Log call, Write a custom email. Convert to Student makes a student or a YTTC trainee." },
+  { id: 'schedule', label: 'Class schedule', route: '/classes/schedule', aliases: ['schedule', 'class schedule', 'timetable', 'calendar', 'studio calendar', 'classes today', 'classes'], what: "Calendar of all classes with filters for batch, branch, instructor and status. Schedule Makeup Class adds an extra class, Manage Batches goes to the batches." },
+  { id: 'class-attendance', label: 'Attendance', route: '/instructor/attendance', aliases: ['attendance', 'class attendance', 'mark attendance', 'session attendance', 'haazri', 'student attendance'], what: "Choose a class, tick Present or Absent or Mark all present, then Save or Save & complete class. YTTC classes are under Teacher training (YTTC)." },
+  { id: 'new-batch', label: 'Create batch', route: '/classes/new', aliases: ['new batch', 'create batch', 'add batch', 'naya batch'], what: "Form for a new batch: name, category, branch, teacher, mode, dates and pricing packages." },
+  { id: 'join-requests', label: 'Join requests & payments', route: '/website/registrations', aliases: ['join requests', 'join request', 'registrations', 'web registrations', 'class requests', 'payments to confirm', 'pending payments', 'confirm payments'], what: "Requests from the website and student dashboard with their payment: Confirm payment & enroll, Approve or reject.", only: OWNER },
+  { id: 'inventory', label: 'Inventory & Shop', route: '/inventory', aliases: ['inventory', 'shop', 'store', 'products', 'product', 'stock', 'dukaan', 'low stock', 'categories', 'sku', 'yttc kit'], what: "Tabs: Products, Orders & sales, YTTC kit and Stock ledger. Add product, categories, Generate SKU, Bulk upload, Update stock, low stock." },
+  { id: 'shop-orders', label: 'Shop orders', route: '/inventory?tab=orders', aliases: ['orders', 'order', 'shop orders', 'orders and sales', 'refund requests', 'counter sale'], what: "Student orders to confirm, Complete order with the 6-digit code, refund requests with photos, and Counter sale." },
+  { id: 'reminders', label: 'Reminders', route: '/reminders', aliases: ['reminders', 'reminder', 'alerts', 'notifications', 'yaad'], what: "Late, Today, Coming up and Done lists. New reminder, Change, Done; the owner can use Check studio to look for new things to do." },
+  { id: 'chats', label: 'Chats', route: '/chats', aliases: ['chats', 'chat', 'messages', 'message'], what: "Chat (one person), Group, Batches (a group per batch), search. Inside a chat: files, stickers, poll, schedule a message, reply, react, save as reminder." },
+  { id: 'classes', label: 'Classes & batches', route: '/classes', aliases: ['batches', 'batch', 'class types', 'classes and batches', 'enrollment', 'batch students', 'plans', 'pricing', 'packages', 'memberships', 'membership plans'], what: "All batches with filters and Create Batch. A batch has the tabs Overview, Calendar, Students, Fees, Pricing and Settings / Status (Publish, Pause, Mark Completed, Archive)." },
+  { id: 'invoices', label: 'Payments & invoices', route: '/billing/invoices', aliases: ['invoices', 'invoice', 'fees', 'fee', 'payments', 'collect fees', 'dues', 'bill', 'bills'], what: "All invoices with search and Pending fees. Review & collect records a payment. An invoice can be opened, and voided with Void Tax Invoice." },
+  { id: 'billing', label: 'Refunds & payment setup', route: '/billing', aliases: ['billing', 'gst', 'tax settings', 'refunds', 'refund', 'payment setup', 'payment gateway', 'credit notes', 'reconciliation'], what: "+ Record Payment, today's collection by payment mode, refunds, credit notes, billing reminders, Gateways & Webhooks (Razorpay, Stripe) and GST & Tax Configuration." },
+  { id: 'finance', label: 'Finance summary', route: '/finance', aliases: ['finance', 'revenue', 'collections', 'profit', 'finance report'], what: "Date and branch filter; Money in, Money out, Fees due from students, fees by branch, method and batch. Transactions CSV and Dues CSV.", only: OWNER },
+  { id: 'reports', label: 'Reports', route: '/reports', aliases: ['reports', 'report', 'analytics'], what: "Choose dates and branch, then Download CSV on any card (students, attendance, classes, YTTC trainees, enquiries, payments, fees due, expenses, salary, orders, stock) or Download all CSV." },
+  { id: 'face-attendance', label: 'Face attendance', route: '/face-attendance', aliases: ['face attendance', 'face detection', 'face recognition', 'camera attendance', 'camera', 'register face'], what: "Camera with Start camera marks people as they are recognised. Register faces stores the face of each student, trainee and teacher." },
+  { id: 'website', label: 'Website builder', route: '/website', aliases: ['website', 'website builder', 'site', 'public page', 'logo'], what: "Tabs: Home page (slider, services, classes, about us, teachers, courses, shop, gallery, reviews, how to start, questions, free trial banner; show, hide and reorder), Logo & contact, Google & sharing, Extra pages, Extra pages menu and Preview. Buttons: Save Draft, Publish, Restore Live, Open Live.", only: OWNER },
+  { id: 'payroll', label: 'Teacher payroll', route: '/payroll', aliases: ['payroll', 'payslip', 'payslips', 'salary', 'salaries', 'teacher pay', 'payouts'], what: "Pay rate of each teacher, classes counted from attendance, Create payslip, Mark paid." },
+  { id: 'teacher-attendance', label: 'Teacher attendance', route: '/payroll/attendance', aliases: ['teacher attendance', 'staff attendance', 'teacher report'], what: "Each teacher's month: present, late, absent, paid leave. Download CSV." },
+  { id: 'teachers', label: 'Teachers', route: '/teachers', aliases: ['teachers', 'teacher', 'instructors', 'staff', 'team'], what: "Add Teacher Profile, Edit Profile, Assign to Batch, Open Dashboard (owner only), batches and upcoming sessions of each teacher." },
+  { id: 'admissions', label: 'Admissions & recruitment', route: '/admissions', aliases: ['admissions', 'admission', 'applications', 'course applications'], what: "Tabs Course admissions (publish a course batch, review applications, invoice and enroll) and Teacher recruitment." },
+  { id: 'yttc', label: 'YTTC management', route: '/yttc', aliases: ['yttc', 'teacher training', 'ttc', 'syllabus', 'trainees', 'trainee', 'certificate', 'certificates', 'course purchases'], what: "1 Batches (assign a YTTC batch to its course), 2 Admissions (applications), 3 Syllabus & progress, 4 Batch trainees, and YTTC course purchases to confirm." },
+  { id: 'institute', label: 'Institute Management', route: '/institute', aliases: ['institute', 'courses', 'course', 'exams', 'assignments', 'expenses', 'expense', 'kharcha', 'cms', 'feedback'], what: "Sections: Academics (Course setup, Trainees, Assessments, Certificates), Retreats & events, Inventory, expenses, Website & feedback. Add record, Export CSV." },
+  { id: 'sequences', label: 'Sequences', route: '/sequences-v2', aliases: ['sequences', 'sequence', 'flows', 'class plans'], what: "Folders of sequences: + Create Folder, + New Sequence. The editor has Library, Preview, Timeline, Audio & Cues, Save and Publish." },
+  { id: 'asanas', label: 'Asana library', route: '/asana-library', aliases: ['asana library', 'asanas', 'asana', 'poses', 'pose library'], what: "Folders of reusable poses: + Create Folder, + Add Asana. They can be dropped into any sequence." },
+  { id: 'media', label: 'Media library', route: '/media-library', aliases: ['media library', 'media', 'videos', 'music', 'audio'], what: "Visuals, Audio / Voiceovers, Functional Elements, Supporting Audio, PDFs, Product photos and Website photos." },
+  { id: 'instructor', label: 'My teaching', route: '/instructor', aliases: ['my classes', 'meri classes', 'my teaching', 'mere batch', 'instructor', 'dashboard', 'home', 'teaching'], what: "A teacher's home: today's classes with Attendance and Launch Sequence, next class, their batches and recent classes." },
+  { id: 'my-schedule', label: 'My schedule', route: '/instructor#schedule', aliases: ['my schedule', 'my timetable', 'schedule'], what: 'Upcoming and completed classes of the teacher.', only: TEACHERS },
+  { id: 'my-batches', label: 'My batches', route: '/instructor#batches', aliases: ['my batches', 'my batch', 'batches', 'batch'], what: 'Batches and academy courses the teacher teaches. View Batch and View Calendar.', only: TEACHERS },
+  { id: 'my-earnings', label: 'Earnings', route: '/instructor#earnings', aliases: ['earnings', 'my earnings', 'my salary', 'salary', 'payslip', 'my payslips', 'kamai'], what: "The teacher's own pay rate, counted classes and payslips.", only: TEACHERS },
+  { id: 'my-profile', label: 'My teacher profile', route: '/instructor#account', aliases: ['my profile', 'profile', 'my account', 'account'], what: 'Display Name, Bio, certifications and yoga styles, then Save Instructor Profile.', only: TEACHERS },
+  { id: 'my-resources', label: 'Teaching resources', route: '/instructor/resources', aliases: ['resources', 'teaching resources'], what: 'Links to Assigned Sequences, Sequence Studio, Asana Library and Media Library.', only: TEACHERS },
+  { id: 'my-sequences', label: 'Assigned sequences', route: '/instructor/sequences', aliases: ['assigned sequences', 'my sequences', 'teaching flows', 'my flows'], what: "The teacher's batches with the sequence of each class and Open player.", only: TEACHERS },
+  { id: 'my-courses', label: 'Assigned courses', route: '/teaching', aliases: ['assigned courses', 'my courses', 'academy courses', 'assignment reviews'], what: 'Academy courses given to the teacher: study material, assignments and reviews, training progress and exam results.', only: TEACHERS },
+  { id: 'recruitment', label: 'Teacher recruitment', route: '/admissions?tab=teachers', aliases: ['teacher recruitment', 'vacancy', 'vacancies', 'teacher applications', 'hiring', 'jobs'], what: 'Publish a teacher vacancy, Vacancies, and Teacher applications with interview time and decision.' },
+  { id: 'settings', label: 'Studio Settings', route: '/settings', aliases: ['settings', 'setting', 'studio settings', 'branches', 'roles', 'सेटिंग्स'], what: "Studio Profile (name, legal name, timezone, currency), Physical Branches (+ New Branch), Team & Staff (+ Add Teacher / Staff, Permissions, branch access, Suspend) and Custom Roles." },
 ];
 
 const isUnder = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
@@ -53,7 +64,10 @@ const LIMITED_ROLE_PATHS: Record<string, readonly string[]> = {
 
 /** Mirrors canOpenStaffPath in the management app. */
 export function pageAllowed(ctx: AssistantCtx, fullRoute: string): boolean {
-  const route = fullRoute.split('?')[0];
+  const page = PAGES.find((p) => p.route === fullRoute) ?? PAGES.find((p) => p.route === fullRoute.split(/[?#]/)[0]);
+  if (page?.only && !page.only.includes(ctx.role)) return false;
+  if (page?.id === 'recruitment' && !((ctx.role === 'OWNER' || ctx.branchScope.allBranches) && ctx.can('staff:invite'))) return false;
+  const route = fullRoute.split(/[?#]/)[0];
   if (!ctx.isRole('OWNER', 'MANAGER')) {
     if (!LIMITED_ROLE_PATHS[ctx.role]?.some((b) => isUnder(route, b))) return false;
   }
@@ -65,6 +79,15 @@ export function pageAllowed(ctx: AssistantCtx, fullRoute: string): boolean {
   if (isUnder(route, '/billing/invoices')) return ctx.can('billing:record_payment') || ctx.can('billing:view_financials');
   if (isUnder(route, '/billing')) return ctx.can('billing:view_financials');
   return true;
+}
+
+export const pagesFor = (ctx: AssistantCtx) => PAGES.filter((p) => pageAllowed(ctx, p.route));
+
+/** The page the user has open, by its address. Only names from the catalog are used, never the address itself. */
+export function pageAt(ctx: AssistantCtx, path: string | undefined): LeoPage | null {
+  if (!path) return null;
+  const hits = pagesFor(ctx).filter((p) => !/[?#]/.test(p.route) && isUnder(path, p.route));
+  return hits.sort((a, b) => b.route.length - a.route.length)[0] ?? null;
 }
 
 /* ───────────── text normalisation (from Technova) ───────────── */

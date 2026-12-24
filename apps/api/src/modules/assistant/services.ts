@@ -12,6 +12,8 @@ import { ShopService } from '../institute/shop.service.js';
 import { FinanceService } from '../finance/finance.service.js';
 import { PayrollService } from '../payroll/payroll.service.js';
 import { RemindersService } from '../reminders/reminders.service.js';
+import { ChatsService } from '../chats/chats.service.js';
+import { WebsiteService } from '../website/website.service.js';
 import { PublicRegistrationService } from '../website/public-registration.service.js';
 
 @Injectable()
@@ -28,6 +30,8 @@ export class LeoServices {
     readonly finance: FinanceService,
     readonly payroll: PayrollService,
     readonly reminders: RemindersService,
-    readonly registrations: PublicRegistrationService
+    readonly registrations: PublicRegistrationService,
+    readonly chats: ChatsService,
+    readonly website: WebsiteService
   ) {}
 }

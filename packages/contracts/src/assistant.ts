@@ -73,6 +73,8 @@ export const LeoChatRequestSchema = z.object({
     .trim()
     .regex(/^[A-Za-z0-9_-]{8,64}$/)
     .optional(),
+  /** address of the page the user has open, so "this page" can be understood */
+  page: z.string().max(200).regex(/^\/[\w\-/]*$/).optional().catch(undefined),
 });
 export type LeoChatRequest = z.infer<typeof LeoChatRequestSchema>;
 

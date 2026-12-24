@@ -92,7 +92,7 @@ export function startersFor(can: (p: string) => boolean): StarterGroup[] {
     ...(yttc || store
       ? [{ title: yttc && store ? "YTTC & shop" : yttc ? "YTTC" : "Shop", icon: Target, items: [...(yttc ? ["YTTC trainees ki progress batao"] : []), ...(store ? ["Kaunsa product khatam ho raha hai?"] : [])] }]
       : []),
-    { title: "Help & reminders", icon: ListTodo, items: ["Naya batch kaise banaye?", "Kal subah 10 baje fees check karna yaad dilana"] },
+    { title: "Chats, help & reminders", icon: ListTodo, items: ["Mere naye messages dikhao", "Naya batch kaise banaye?", "Kal subah 10 baje fees check karna yaad dilana"] },
   ];
 }
 
