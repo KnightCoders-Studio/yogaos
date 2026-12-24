@@ -20,6 +20,8 @@ import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { RequireRoles } from '../../common/decorators/roles.decorator.js';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator.js';
+import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
+import { extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 import { StudentPortalService } from '../students/student-portal.service.js';
 import { EngagementService } from './engagement.service.js';
 
@@ -67,7 +69,7 @@ export class EngagementController {
   @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR', 'THERAPIST')
   async listExceptions(@CurrentUser() user: AuthenticatedUser) {
     if (!user.activeTenantId) throw new BadRequestException('No active organization context');
-    const data = await this.engagement.listLocationExceptions(user.activeTenantId);
+    const data = await this.engagement.listLocationExceptions(user.activeTenantId, extractUserBranchScope(user));
     return { success: true, data, timestamp: new Date().toISOString() };
   }
 
@@ -84,7 +86,8 @@ export class EngagementController {
       user.activeTenantId,
       id,
       user.id,
-      dto
+      dto,
+      extractUserBranchScope(user)
     );
     return { success: true, data, timestamp: new Date().toISOString() };
   }
@@ -97,12 +100,15 @@ export class EngagementController {
     @Param('studentId') studentId: string
   ) {
     if (!user.activeTenantId) throw new BadRequestException('No active organization context');
+    await this.engagement.assertStaffMaySee(user.activeTenantId, studentId, extractUserBranchScope(user));
     const data = await this.engagement.getStudentBundle(user.activeTenantId, studentId);
     return { success: true, data, timestamp: new Date().toISOString() };
   }
 }
 
 @Controller('public/student-portal/engagement')
+@UseGuards(RateLimitGuard)
+@RateLimit(60, 60)
 export class StudentEngagementController {
   constructor(
     private readonly engagement: EngagementService,

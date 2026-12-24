@@ -44,6 +44,8 @@ function phoneDigits(phone: string): string {
   return phone.replace(/\D/g, '');
 }
 
+/** Compared when no student matches, so that an unknown number takes as long as a wrong password. */
+const UNKNOWN_STUDENT_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9gQ2pS7J6S2F5J7n0sX1pY3wR7K9n3u';
 const PIN_MAX_FAILURES = 5;
 const PIN_LOCK_WINDOW_MS = 15 * 60 * 1000;
 
@@ -230,49 +232,38 @@ export class StudentPortalService {
     };
   }
 
-  async loginWithPin(input: StudentPinLoginInput) {
-    const matches = await this.findMatchingStudents(input.mobilePhone, input.studioSlug);
-    if (matches.length === 0) {
-      throw new NotFoundException('No active student found with this mobile number');
+  /**
+   * Checks the password against every matching student and answers the same way for "unknown", "no password" and
+   * "wrong password". Studio names are only shown to someone who knows the password.
+   */
+  private async loginAmong<T extends { id: string; tenantId: string; fullName: string; mobilePhone: string; email: string | null; portalPinHash: string | null; academyUserId: string | null; organization: { id: string; name: string; slug: string; timezone: string } }>(matches: T[], password: string, wrong: string) {
+    const usable = matches.filter((m) => m.portalPinHash && !m.academyUserId && !isOwnerStudentPassword(m.portalPinHash));
+    if (!usable.length) await this.cryptoService.comparePassword(password, UNKNOWN_STUDENT_HASH);
+    const right: T[] = [];
+    let locked: unknown;
+    for (const m of usable) {
+      try { await this.assertPasswordNotLocked(m.id); } catch (e) { locked = e; continue; }
+      const ok = await this.cryptoService.comparePassword(password, m.portalPinHash!);
+      await this.recordPasswordAttempt(m.tenantId, m.id, ok);
+      if (ok) right.push(m);
     }
-    if (matches.length > 1 && !input.studioSlug) {
-      return {
-        requiresStudioSelection: true,
-        studios: matches.map((m) => ({
-          slug: m.organization.slug,
-          name: m.organization.name,
-          studentName: '',
-        })),
-      };
+    if (!right.length) throw locked ?? new UnauthorizedException(wrong);
+    if (right.length > 1) {
+      return { requiresStudioSelection: true, studios: right.map((m) => ({ slug: m.organization.slug, name: m.organization.name, studentName: '' })) };
     }
-
-    if(matches.length!==1)throw new BadRequestException('Select your studio or contact the studio to resolve duplicate mobile records.');
-    const student = matches[0];
-    if (isOwnerStudentPassword(student.portalPinHash)) throw new UnauthorizedException("Use the main sign-in page for your studio password.");
-    if (!student.portalPinHash) {
-      throw new UnauthorizedException(
-        'No PIN/password set yet. Please sign in once using Mobile OTP and set a PIN in your dashboard.'
-      );
-    }
-    await this.assertPasswordNotLocked(student.id);
-    const ok = await this.cryptoService.comparePassword(input.pinOrPassword, student.portalPinHash);
-    await this.recordPasswordAttempt(student.tenantId, student.id, ok);
-    if (!ok) {
-      throw new UnauthorizedException('Invalid mobile number or PIN/password');
-    }
-
+    const student = right[0]!;
     const token = await this.issuePortalSession(student.id, student.tenantId);
     return {
       requiresStudioSelection: false,
       token,
-      student: {
-        id: student.id,
-        fullName: student.fullName,
-        mobilePhone: student.mobilePhone,
-        email: student.email,
-      },
+      student: { id: student.id, fullName: student.fullName, mobilePhone: student.mobilePhone, email: student.email },
       studio: student.organization,
     };
+  }
+
+  async loginWithPin(input: StudentPinLoginInput) {
+    const matches = await this.findMatchingStudents(input.mobilePhone, input.studioSlug);
+    return this.loginAmong(matches, input.pinOrPassword, 'Invalid mobile number or PIN/password. If you have no PIN yet, ask your studio.');
   }
 
   private async learningSessionFilter(tenantId:string,studentId:string,journey:string):Promise<Prisma.ClassSessionInstanceWhereInput>{
@@ -1515,55 +1506,7 @@ export class StudentPortalService {
       orderBy: { createdAt: 'desc' },
     });
 
-    if (candidates.length === 0) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    if (candidates.length > 1 && !input.studioSlug) {
-      return {
-        requiresStudioSelection: true,
-        studios: candidates.map((m) => ({
-          slug: m.organization.slug,
-          name: m.organization.name,
-          studentName: '',
-        })),
-      };
-    }
-
-    if (candidates.length !== 1) {
-      throw new BadRequestException(
-        'Select your studio or contact the studio to resolve duplicate email records.'
-      );
-    }
-
-    const student = candidates[0];
-    if (student.academyUserId) {
-      throw new UnauthorizedException('Sign in with your Academy account credentials.');
-    }
-    if (isOwnerStudentPassword(student.portalPinHash)) throw new UnauthorizedException("Use the main sign-in page for your studio password.");
-    if (!student.portalPinHash) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    await this.assertPasswordNotLocked(student.id);
-    const ok = await this.cryptoService.comparePassword(input.password, student.portalPinHash);
-    await this.recordPasswordAttempt(student.tenantId, student.id, ok);
-    if (!ok) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    const token = await this.issuePortalSession(student.id, student.tenantId);
-    return {
-      requiresStudioSelection: false,
-      token,
-      student: {
-        id: student.id,
-        fullName: student.fullName,
-        mobilePhone: student.mobilePhone,
-        email: student.email,
-      },
-      studio: student.organization,
-    };
+    return this.loginAmong(candidates, input.password, 'Invalid email or password');
   }
 
   /**

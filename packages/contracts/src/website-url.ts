@@ -19,3 +19,10 @@ export const SafeUrlSchema = z
     },
     { message: 'URL must start with https://, http://, /, or #' }
   );
+
+/** A full web address or empty. People click these, so `javascript:` and similar are refused. */
+export const WebLinkSchema = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine((val) => val === '' || (/^https?:\/\//i.test(val) && URL.canParse(val)), { message: 'Link must start with https:// or http://' });

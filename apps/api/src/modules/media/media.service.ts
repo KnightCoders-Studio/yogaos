@@ -179,6 +179,13 @@ export class MediaService {
     return { file, size: fs.statSync(file).size };
   }
 
+  /** Files are found by the last part of their key, so a key must not point at a file of another studio. */
+  private async assertOwnFile(tenantId: string, storageKey: string) {
+    const name = storageKey.split(/[\\/]/).pop()!;
+    const taken = await prisma.mediaAsset.findFirst({ where: { tenantId: { not: tenantId }, OR: [{ storageKey: name }, { storageKey: { endsWith: `/${name}` } }] }, select: { id: true } });
+    if (taken) throw new ForbiddenException('This file belongs to another studio');
+  }
+
   async createMedia(
     tenantId: string | null,
     data: CreateMediaAssetInput,
@@ -190,6 +197,7 @@ export class MediaService {
     if(!tenantId||data.isSharedReference)throw new ForbiddenException('Tenant media only; shared platform assets are read-only');
     const assetTenantId = tenantId;
     const folderId=await validateAssetFolder(tenantId,data.folderId,mediaType);
+    await this.assertOwnFile(tenantId, data.storageKey);
 
     const media = await prisma.mediaAsset.create({
       data: {
@@ -317,6 +325,7 @@ export class MediaService {
     }
 
     await this.assertNotUsedInPublishedSequence(tenantId, existing.id);
+    await this.assertOwnFile(tenantId, data.storageKey);
     this.validateMediaFile(existing.mediaType, data.mimeType, data.fileSize);
 
     const updated = await prisma.mediaAsset.update({

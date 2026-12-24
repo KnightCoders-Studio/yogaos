@@ -17,6 +17,7 @@ import {
   UpdateReminderSchema,
 } from '@yogaos/contracts';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
+import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 import { AuthenticatedUser, CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { RemindersService } from './reminders.service.js';
 import { ReminderChannelsService, type ReminderChannelKey } from './reminder-channels.service.js';
@@ -60,7 +61,10 @@ export class RemindersController {
     return this.channels.getStatuses();
   }
 
+  // Sends real messages in the studio's name.
   @Post(':id/dispatch')
+  @UseGuards(RateLimitGuard)
+  @RateLimit(20, 60)
   dispatch(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,

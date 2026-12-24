@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SafeUrlSchema } from './website-url.js';
 import { MediaSourceKindEnum, TtsConfigMetadataSchema } from './tts.js';
 
 export const MediaTypeEnum = z.enum([
@@ -30,8 +31,8 @@ export const CreateMediaAssetSchema = z.object({
   fileName: z.string().trim().min(1).max(255),
   fileSize: z.number().int().positive(),
   mimeType: z.string().trim().min(3).max(100),
-  url: z.string().min(1),
-  thumbnailUrl: z.string().min(1).optional(),
+  url: SafeUrlSchema.refine((v) => v !== '', 'File address is required'),
+  thumbnailUrl: SafeUrlSchema.optional(),
   storageKey: z.string().min(1).max(512),
   durationSeconds: z.number().int().min(0).optional(),
   sha256Hash: z.string().max(64).optional(),
@@ -56,7 +57,7 @@ export const ReplaceMediaAssetSchema = z.object({
   fileName: z.string().trim().min(1).max(255),
   fileSize: z.number().int().positive(),
   mimeType: z.string().trim().min(3).max(100),
-  url: z.string().min(1),
+  url: SafeUrlSchema.refine((v) => v !== '', 'File address is required'),
   storageKey: z.string().min(1).max(512),
   sha256Hash: z.string().max(64).optional(),
   durationSeconds: z.number().int().min(0).optional(),

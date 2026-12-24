@@ -53,7 +53,7 @@ export default function RegisterPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form method="post" onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <div className="rounded bg-red-50 p-3 text-sm font-medium text-red-800 border border-red-200">
                 {error}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WebLinkSchema } from './website-url.js';
 
 // ----------------------------------------------------------------------------
 // Class Types / Programs
@@ -248,7 +249,7 @@ export const CreateBatchSchema = z.object({
   defaultSequenceVersionId: z.string().uuid('Valid Sequence Version ID is required').optional().nullable(),
   status: BatchStatusEnum.default('DRAFT'),
   dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
-  meetingUrl: z.string().max(1000).optional().nullable(),
+  meetingUrl: WebLinkSchema.optional().nullable(),
   pricingPackages: z.array(BatchPricingPackageInputSchema).optional(),
   // Optional legacy fields retained for historical/legacy test compatibility
   classTypeId: z.string().uuid('Valid Class Type ID is required').optional().nullable(),
@@ -289,7 +290,7 @@ export const UpdateBatchSchema = z.object({
   defaultSequenceVersionId: z.string().uuid().optional().nullable(),
   status: BatchStatusEnum.optional(),
   dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
-  meetingUrl: z.string().max(1000).optional().nullable(),
+  meetingUrl: WebLinkSchema.optional().nullable(),
   pricingPackages: z.array(BatchPricingPackageInputSchema).optional(),
   classTypeId: z.string().uuid().optional().nullable(),
   roomId: z.string().uuid().optional().nullable(),
@@ -423,7 +424,7 @@ export const UpdateSessionInstanceSchema = z.object({
   status: SessionStatusEnum.optional(),
   deliveryMode: DeliveryModeEnum.optional(),
   dropInPrice: z.coerce.number<number>().min(0).optional().nullable(),
-  meetingUrl: z.string().max(1000).optional().nullable(),
+  meetingUrl: WebLinkSchema.optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
   title: z.string().trim().max(150).optional().nullable(),
   description: z.string().trim().max(2000).optional().nullable(),
@@ -442,7 +443,7 @@ export const CreateMakeupSessionSchema = z.object({
   title: z.string().trim().max(150).optional().nullable(),
   description: z.string().trim().max(2000).optional().nullable(),
   deliveryMode: DeliveryModeEnum.optional(),
-  meetingUrl: z.string().max(1000).optional().nullable(),
+  meetingUrl: WebLinkSchema.optional().nullable(),
   notes: z.string().max(1000).optional().nullable(),
 }).refine((v) => new Date(v.startTimestamp) < new Date(v.endTimestamp), {
   message: 'Start timestamp must be strictly before end timestamp',

@@ -32,12 +32,23 @@ import type {
   UpdateGroupRoomInput,
 } from '@yogaos/contracts';
 import { CryptoService } from '../../common/services/crypto.service.js';
+import { createLinkTicket, readLinkTicket } from '../../common/security/link-ticket.js';
+import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
 
 export const CHAT_EDIT_WINDOW_MS = 10 * 60 * 1000;
 const ONLINE_WINDOW_MS = 60 * 1000;
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-const ALLOWED_MIME_PREFIXES = ['image/', 'audio/', 'video/'];
+const ALLOWED_MIME_PREFIXES = ['audio/', 'video/'];
+// Images are listed one by one: an SVG is a page that can run scripts.
 const ALLOWED_EXACT_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/heic',
+  'image/heif',
   'application/pdf',
   'text/plain',
   'text/csv',
@@ -46,6 +57,12 @@ const ALLOWED_EXACT_MIMES = new Set([
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
+
+const MIME_SHAPE = /^[a-z]+\/[a-z0-9.+-]+(;\s*codecs=[\w.,\s"-]+)?$/;
+
+export function isAllowedChatMime(mime: string): boolean {
+  return MIME_SHAPE.test(mime) && (ALLOWED_MIME_PREFIXES.some((p) => mime.startsWith(p)) || ALLOWED_EXACT_MIMES.has(mime));
+}
 
 const BUILTIN_STICKERS: ChatStickerItem[] = [
   { id: 'builtin-namaste', name: 'Namaste', emoji: '🙏', builtin: true },
@@ -65,6 +82,8 @@ export interface ChatActor {
   displayName: string;
   roleLabel: string;
   staffRole?: string | null;
+  /** The login behind this request, used to issue link tickets. */
+  sessionId?: string;
 }
 
 export interface ChatRealtimeEvent {
@@ -122,7 +141,7 @@ function safeFileName(name: string): string {
 export class ChatsService implements OnModuleInit, OnModuleDestroy {
   private readonly emitter = new EventEmitter();
   private flushTimer: NodeJS.Timeout | null = null;
-  private readonly storageRoot = path.resolve(process.cwd(), 'storage', 'chat-attachments');
+  private readonly storageRoot = path.resolve(process.cwd(), 'uploads', 'chat-attachments');
 
   constructor(private readonly crypto: CryptoService) {
     this.emitter.setMaxListeners(200);
@@ -153,21 +172,17 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
   async resolveActor(
     authHeader?: string,
     tenantHeader?: string,
-    queryToken?: string
+    linkTicket?: string
   ): Promise<ChatActor> {
-    let token = '';
-    if (authHeader?.startsWith('Bearer ')) {
-      token = authHeader.slice(7).trim();
-    } else if (queryToken?.trim()) {
-      token = queryToken.trim();
-    }
-    if (!token) {
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const ticket = token ? null : readLinkTicket(linkTicket);
+    if (!token && !ticket) {
       throw new UnauthorizedException('Sign in required to access chats.');
     }
 
-    if (token.startsWith('st_')) {
+    if (ticket ? ticket.kind === 'STUDENT' : token.startsWith('st_')) {
       const session = await prisma.studentPortalSession.findUnique({
-        where: { tokenHash: this.crypto.hashToken(token) },
+        where: ticket ? { id: ticket.sessionId } : { tokenHash: this.crypto.hashToken(token) },
         include: { student: true, organization: true },
       });
       if (
@@ -181,23 +196,27 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
       ) {
         throw new UnauthorizedException('Student session expired or inactive.');
       }
+      await assertStudentSessionOrigin(session);
       const actor: ChatActor = {
         tenantId: session.tenantId,
         actorType: 'STUDENT',
         actorId: session.student.id,
         displayName: session.student.fullName,
         roleLabel: 'Student',
+        sessionId: session.id,
       };
       void this.touchPresence(actor);
       return actor;
     }
 
     const session = await prisma.session.findUnique({
-      where: { tokenHash: this.crypto.hashToken(token) },
+      where: ticket ? { id: ticket.sessionId } : { tokenHash: this.crypto.hashToken(token) },
       include: { user: true },
     });
     if (
       !session ||
+      // An Academy login of the same person must not open the staff side.
+      session.portal !== 'MANAGEMENT' ||
       session.revokedAt ||
       session.expiresAt < new Date() ||
       !session.user ||
@@ -205,7 +224,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     ) {
       throw new UnauthorizedException('Invalid or expired session token.');
     }
-    const requestedTenant = tenantHeader?.trim() || undefined;
+    const requestedTenant = ticket?.tenantId ?? (tenantHeader?.trim() || undefined);
     const membership = await prisma.organizationMember.findFirst({
       where: {
         ...(requestedTenant ? { tenantId: requestedTenant } : {}),
@@ -234,9 +253,16 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
       displayName: session.user.fullName || session.user.email,
       roleLabel,
       staffRole: membership.role,
+      sessionId: session.id,
     };
     void this.touchPresence(actor);
     return actor;
+  }
+
+  /** For chat files and live events, which the browser opens without a login header. */
+  linkTicket(actor: ChatActor): { ticket: string } {
+    if (!actor.sessionId) throw new UnauthorizedException('Sign in required to access chats.');
+    return { ticket: createLinkTicket({ kind: actor.actorType === 'STUDENT' ? 'STUDENT' : 'STAFF', sessionId: actor.sessionId, tenantId: actor.tenantId }) };
   }
 
   private async touchPresence(actor: ChatActor) {
@@ -923,9 +949,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     await this.assertParticipant(actor, roomId);
 
     const mime = input.mimeType.trim().toLowerCase();
-    const allowed =
-      ALLOWED_MIME_PREFIXES.some((p) => mime.startsWith(p)) || ALLOWED_EXACT_MIMES.has(mime);
-    if (!allowed) {
+    if (!isAllowedChatMime(mime)) {
       throw new BadRequestException(`Unsupported attachment type (${mime}).`);
     }
 

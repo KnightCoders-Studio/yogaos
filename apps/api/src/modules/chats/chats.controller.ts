@@ -10,6 +10,7 @@ import {
   Post,
   Query,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { prisma } from '@yogaos/database';
@@ -28,9 +29,13 @@ import {
   UploadChatAttachmentSchema,
   VoteChatPollSchema,
 } from '@yogaos/contracts';
-import { ChatsService } from './chats.service.js';
+import { ChatsService, isAllowedChatMime } from './chats.service.js';
+import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 
+// The chat page asks for news every few seconds, and a whole studio can share one internet address.
 @Controller('chats')
+@UseGuards(RateLimitGuard)
+@RateLimit(600, 60)
 export class ChatsController {
   constructor(private readonly chats: ChatsService) {}
 
@@ -51,6 +56,11 @@ export class ChatsController {
     return this.chats.me(actor);
   }
 
+  @Post('ticket')
+  async ticket(@Headers('authorization') auth?: string, @Headers('x-tenant-id') tenantId?: string) {
+    return this.chats.linkTicket(await this.chats.resolveActor(auth, tenantId));
+  }
+
   @Get('unread-count')
   async unreadCount(
     @Headers('authorization') auth?: string,
@@ -65,11 +75,10 @@ export class ChatsController {
     @Headers('origin') origin: string | undefined,
     @Headers('authorization') auth: string | undefined,
     @Headers('x-tenant-id') tenantHeader: string | undefined,
-    @Query('token') queryToken: string | undefined,
-    @Query('tenantId') queryTenant: string | undefined,
+    @Query('ticket') ticket: string | undefined,
     @Res() reply: FastifyReply
   ) {
-    const actor = await this.chats.resolveActor(auth, tenantHeader || queryTenant, queryToken);
+    const actor = await this.chats.resolveActor(auth, tenantHeader, ticket);
     reply.hijack();
     const raw = reply.raw;
     const headers: Record<string, string> = {
@@ -234,6 +243,7 @@ export class ChatsController {
   }
 
   @Post('rooms/:roomId/attachments')
+  @RateLimit(60, 60)
   async uploadAttachment(
     @Headers('authorization') auth: string | undefined,
     @Headers('x-tenant-id') tenantId: string | undefined,
@@ -249,16 +259,19 @@ export class ChatsController {
   async serveAttachment(
     @Headers('authorization') auth: string | undefined,
     @Headers('x-tenant-id') tenantHeader: string | undefined,
-    @Query('token') queryToken: string | undefined,
-    @Query('tenantId') queryTenant: string | undefined,
+    @Query('ticket') ticket: string | undefined,
     @Param('attachmentId') attachmentId: string,
     @Res() reply: FastifyReply
   ) {
-    const actor = await this.chats.resolveActor(auth, tenantHeader || queryTenant, queryToken);
+    const actor = await this.chats.resolveActor(auth, tenantHeader, ticket);
     const { record, buffer } = await this.chats.getAttachmentFile(actor, attachmentId);
+    const safe = isAllowedChatMime(record.mimeType);
     reply
-      .header('Content-Type', record.mimeType)
-      .header('Content-Disposition', `inline; filename="${record.fileName.replace(/"/g, '')}"`)
+      .header('Content-Type', safe ? record.mimeType : 'application/octet-stream')
+      .header('Content-Disposition', `${safe ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(record.fileName.replace(/\p{Cs}/gu, ''))}`)
+      .header('X-Content-Type-Options', 'nosniff')
+      // A file someone sent must never run as a page. (A sandboxed PDF does not open in Chrome.)
+      .header('Content-Security-Policy', record.mimeType === 'application/pdf' ? "script-src 'none'" : "sandbox; script-src 'none'")
       .header('Cache-Control', 'private, max-age=3600')
       .send(buffer);
   }

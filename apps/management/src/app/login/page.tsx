@@ -184,7 +184,7 @@ function ManagementUnifiedLoginForm() {
         </button>
       </div>
   ) : (
-    <form className={`${cardStyle} mx-auto mt-10 max-w-md space-y-4 rounded-3xl shadow-md animate-section-enter`} onSubmit={submitCredentials}>
+    <form method="post" className={`${cardStyle} mx-auto mt-10 max-w-md space-y-4 rounded-3xl shadow-md animate-section-enter`} onSubmit={submitCredentials}>
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">
         YogaOS Sign In
       </p>

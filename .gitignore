@@ -66,3 +66,7 @@ face-venv/
 face-models/
 face-tmp/
 __pycache__/
+
+# Database copies hold personal data and must never be committed
+*.dump
+backups/

@@ -24,6 +24,7 @@ import type {
   FinanceTransactionRow,
   RecordOfflinePaymentRequest,
 } from '@yogaos/contracts';
+import { applyBranchFilter, assertBranchAllowed, resolveEffectiveBranchScope } from '../../common/utils/branch-scope.util.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import { BatchFeesService } from '../classes/batch-fees.service.js';
 import {
@@ -67,9 +68,14 @@ export class FinanceService {
     }
     const hasDateFilter = Boolean(query.dateFrom || query.dateTo);
 
+    // Staff limited to some branches only see those; salaries, expenses and shop sales belong to the whole studio.
+    const scope = resolveEffectiveBranchScope();
+    const branch = applyBranchFilter('branchId', query.branchId, scope);
+    const wholeStudioOnly = scope.allBranches ? {} : { id: { in: [] as string[] } };
+
     const txWhere: any = {
       tenantId,
-      ...(query.branchId ? { branchId: query.branchId } : {}),
+      ...branch,
       ...(hasDateFilter ? { paidAt: paidAtFilter } : {}),
     };
 
@@ -97,6 +103,7 @@ export class FinanceService {
         where: {
           tenantId,
           status: RefundStatus.COMPLETED,
+          ...(scope.allBranches ? {} : { payment: branch }),
           ...(hasDateFilter ? { createdAt: paidAtFilter } : {}),
         },
         select: {
@@ -109,7 +116,7 @@ export class FinanceService {
       prisma.taxInvoice.findMany({
         where: {
           tenantId,
-          ...(query.branchId ? { branchId: query.branchId } : {}),
+          ...branch,
           status: {
             in: [
               InvoiceStatus.ISSUED,
@@ -126,6 +133,7 @@ export class FinanceService {
       prisma.teacherPayout.findMany({
         where: {
           tenantId,
+          ...wholeStudioOnly,
           // Money that left in this period, plus every payslip that is still unpaid today.
           OR: [
             { status: PayrollStatus.PAID, ...(hasDateFilter ? { paidAt: paidAtFilter } : {}) },
@@ -143,13 +151,13 @@ export class FinanceService {
         },
       }),
       prisma.instituteExpense.findMany({
-        where: { tenantId },
+        where: { tenantId, ...wholeStudioOnly },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.publicBatchRegistration.findMany({
         where: {
           tenantId,
-          ...(query.branchId ? { branchId: query.branchId } : {}),
+          ...branch,
         },
         select: {
           batchId: true,
@@ -166,11 +174,12 @@ export class FinanceService {
         where: {
           tenantId,
           status: { in: ['CONFIRMED', 'HANDED_OVER'] },
+          ...wholeStudioOnly,
           ...(hasDateFilter ? { paidAt: paidAtFilter } : {}),
         },
         _sum: { totalMinor: true },
       }),
-      this.batchFees.feesDue(tenantId, query.branchId ? { allBranches: false, allowedBranchIds: [query.branchId] } : undefined),
+      this.batchFees.feesDue(tenantId, query.branchId ? { allBranches: false, allowedBranchIds: [query.branchId] } : scope),
     ]);
 
     const batchIds = [...new Set(publicRegs.map((r) => r.batchId))];
@@ -485,6 +494,8 @@ export class FinanceService {
       select: { id: true },
     });
     if (!branch) throw new BadRequestException('Invalid branch for this organization.');
+    assertBranchAllowed(branch.id);
+    assertBranchAllowed(student.homeBranchId);
 
     const org = await prisma.organization.findUnique({
       where: { id: tenantId },

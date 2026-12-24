@@ -225,6 +225,7 @@ export function ChatsWorkspace({
   const [scheduled, setScheduled] = useState<ScheduledChatMessageItem[]>([]);
 
   const [search, setSearch] = useState('');
+  const [ticket, setTicket] = useState('');
   const [showRoomSearch, setShowRoomSearch] = useState(false);
   const [roomSearch, setRoomSearch] = useState('');
   const [draft, setDraft] = useState('');
@@ -273,13 +274,28 @@ export function ChatsWorkspace({
     [apiBaseUrl, token, tenantId]
   );
 
+  // Files and live events open without a login header, so they use a ticket. It lasts 12 hours.
+  useEffect(() => {
+    if (!token) return;
+    let stop = false;
+    let timer = 0;
+    const load = async () => {
+      let wait = 10 * 60 * 60 * 1000;
+      try {
+        const data = await req<{ ticket: string }>('/chats/ticket', { method: 'POST' });
+        if (!stop) setTicket(data.ticket);
+      } catch {
+        wait = 15_000;
+      }
+      if (!stop) timer = window.setTimeout(() => void load(), wait);
+    };
+    void load();
+    return () => { stop = true; window.clearTimeout(timer); };
+  }, [req, token]);
+
   const attachmentUrl = useCallback(
-    (id: string) => {
-      const qs = new URLSearchParams({ token });
-      if (tenantId) qs.set('tenantId', tenantId);
-      return `${base}/chats/attachments/${id}?${qs.toString()}`;
-    },
-    [base, token, tenantId]
+    (id: string) => (ticket ? `${base}/chats/attachments/${id}?ticket=${encodeURIComponent(ticket)}` : undefined),
+    [base, ticket]
   );
 
   const loadRooms = useCallback(async () => {
@@ -400,12 +416,10 @@ export function ChatsWorkspace({
   // Real-time SSE + fallback polling
   useEffect(() => {
     if (!token) return;
-    const qs = new URLSearchParams({ token });
-    if (tenantId) qs.set('tenantId', tenantId);
     let es: EventSource | null = null;
     try {
-      es = new EventSource(`${base}/chats/events?${qs.toString()}`);
-      es.addEventListener('chat', (rawEvent) => {
+      if (ticket) es = new EventSource(`${base}/chats/events?ticket=${encodeURIComponent(ticket)}`);
+      es?.addEventListener('chat', (rawEvent) => {
         try {
           const ev = JSON.parse((rawEvent as MessageEvent).data);
           if (ev.type === 'typing' && ev.roomId === activeRoomId) {
@@ -440,7 +454,7 @@ export function ChatsWorkspace({
       es?.close();
       clearInterval(pollId);
     };
-  }, [base, token, tenantId, activeRoomId, roomSearch, me, loadRooms, loadMessages]);
+  }, [base, token, ticket, activeRoomId, roomSearch, me, loadRooms, loadMessages]);
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) ?? null,

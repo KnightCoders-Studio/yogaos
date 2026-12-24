@@ -70,7 +70,8 @@ export function verifySandboxSignature(
 }
 
 function generateReference(prefix: string): string {
-  const token = crypto.randomBytes(4).toString('hex').toUpperCase();
+  // Whoever has this number can open the receipt, so it must not be guessable.
+  const token = crypto.randomBytes(10).toString('hex').toUpperCase();
   return `${prefix}-${token}`;
 }
 

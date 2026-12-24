@@ -130,6 +130,14 @@ export class UnifiedAuthService {
     };
   }
 
+  private async isKnownPlace(email: string, ip: string): Promise<boolean> {
+    if (ip === 'unknown') return false;
+    return !!(await prisma.session.findFirst({
+      where: { user: { email, deletedAt: null }, ipAddress: ip, createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } },
+      select: { id: true },
+    }));
+  }
+
   async unifiedLogin(
     data: UnifiedLoginRequest,
     meta: { ip?: string; userAgent?: string } = {}
@@ -149,6 +157,15 @@ export class UnifiedAuthService {
       });
       throw new HttpException(
         'Too many failed sign-in attempts from this location. Please try again later.',
+        HttpStatus.TOO_MANY_REQUESTS
+      );
+    }
+
+    // Many wrong tries on one account from many addresses: only a place this person used before may go on.
+    if (await this.loginHardening.isGlobalSprayActive(normalizedEmail) && !(await this.isKnownPlace(normalizedEmail, clientIp))) {
+      await this.audit.log({ action: 'AUTH_UNIFIED_LOGIN_SPRAY_BLOCKED', resourceType: 'User', ipAddress: clientIp, userAgent: meta.userAgent });
+      throw new HttpException(
+        'Too many failed sign-in attempts on this account. Try again in 30 minutes, or from a device you already use.',
         HttpStatus.TOO_MANY_REQUESTS
       );
     }
@@ -189,6 +206,7 @@ export class UnifiedAuthService {
     ]);
 
     let checkedAnyCredential = false;
+    const wrongForStudents: string[] = [];
     const verifiedChoices: InternalVerifiedChoice[] = [];
 
     // 1. Independently verify User + UserCredential
@@ -289,14 +307,14 @@ export class UnifiedAuthService {
       checkedAnyCredential = true;
       const ownerManaged = isOwnerStudentPassword(s.portalPinHash);
       const studentRateKey = `student:${s.id}`;
-      if (ownerManaged && (await this.loginHardening.checkAcctIpBlocked(studentRateKey, clientIp) ||
-          await this.loginHardening.isGlobalSprayActive(studentRateKey))) continue;
+      // PINs are short, so every student account is locked by itself, whatever address the tries come from.
+      if (await this.loginHardening.checkAcctIpBlocked(studentRateKey, clientIp) ||
+          await this.loginHardening.isGlobalSprayActive(studentRateKey)) continue;
       const studentOk = (!ownerManaged || /^[0-9]{8}$/.test(data.password)) &&
         await this.crypto.comparePassword(data.password, getStudentPasswordHash(s.portalPinHash));
-      if (ownerManaged) {
-        if (studentOk) await this.loginHardening.clearAcctIpFailures(studentRateKey, clientIp);
-        else await this.loginHardening.recordFailedAttempt(studentRateKey, clientIp);
-      }
+      if (studentOk) await this.loginHardening.clearAcctIpFailures(studentRateKey, clientIp);
+      else if (ownerManaged) await this.loginHardening.recordFailedAttempt(studentRateKey, clientIp);
+      else wrongForStudents.push(studentRateKey);
       if (studentOk) {
         verifiedChoices.push({
           choiceId: `stu:${s.id}`,
@@ -320,6 +338,8 @@ export class UnifiedAuthService {
     }
 
     if (verifiedChoices.length === 0) {
+      // A right staff password with the same email is not a wrong PIN.
+      for (const key of wrongForStudents) await this.loginHardening.recordFailedAttempt(key, clientIp);
       await this.loginHardening.recordFailedAttempt(normalizedEmail, clientIp);
       await this.audit.log({
         action: 'AUTH_UNIFIED_LOGIN_FAILED',

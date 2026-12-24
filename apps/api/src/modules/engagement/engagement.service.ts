@@ -23,6 +23,7 @@ import {
   type StudentRewardBadgeView,
   type UpdateBranchLocationSettingsRequest,
 } from '@yogaos/contracts';
+import { applyBranchFilter, assertBranchAllowed, assertSessionAccess, type BranchScopeContext } from '../../common/utils/branch-scope.util.js';
 import { AuditService } from '../../common/services/audit.service.js';
 import {
   computePracticeStreaks,
@@ -495,9 +496,15 @@ export class EngagementService {
     };
   }
 
-  async listLocationExceptions(tenantId: string): Promise<LocationExceptionView[]> {
+  async assertStaffMaySee(tenantId: string, studentId: string, scope: BranchScopeContext) {
+    const student = await prisma.student.findFirst({ where: { id: studentId, tenantId, deletedAt: null }, select: { homeBranchId: true } });
+    if (!student) throw new NotFoundException('Student not found.');
+    assertBranchAllowed(student.homeBranchId, scope);
+  }
+
+  async listLocationExceptions(tenantId: string, scope?: BranchScopeContext): Promise<LocationExceptionView[]> {
     const logs = await prisma.locationCheckInLog.findMany({
-      where: { tenantId, isException: true },
+      where: { tenantId, isException: true, ...applyBranchFilter('branchId', undefined, scope) },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
@@ -544,12 +551,16 @@ export class EngagementService {
     tenantId: string,
     logId: string,
     actorUserId: string,
-    dto: ResolveLocationExceptionRequest
+    dto: ResolveLocationExceptionRequest,
+    scope?: BranchScopeContext
   ) {
     const log = await prisma.locationCheckInLog.findFirst({
       where: { id: logId, tenantId },
     });
     if (!log) throw new NotFoundException('Location check-in record not found.');
+    const session = await prisma.classSessionInstance.findFirst({ where: { id: log.sessionInstanceId, tenantId }, select: { branchId: true, instructorId: true } });
+    if (!session) throw new NotFoundException('Class session not found.');
+    assertSessionAccess(session, scope);
 
     const targetStatus =
       dto.decision === 'MARK_PRESENT'

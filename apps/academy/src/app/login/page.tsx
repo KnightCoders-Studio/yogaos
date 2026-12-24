@@ -386,7 +386,7 @@ function AcademyUnifiedLoginContent() {
               </button>
             </div>
           ) : loginMode === 'email' ? (
-            <form onSubmit={handleUnifiedSubmit} className="space-y-4">
+            <form method="post" onSubmit={handleUnifiedSubmit} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
                   Email or mobile number
@@ -500,7 +500,7 @@ function AcademyUnifiedLoginContent() {
               )}
 
               {studentMethod === 'pin' ? (
-                <form onSubmit={handleStudentPinLogin} className="space-y-4">
+                <form method="post" onSubmit={handleStudentPinLogin} className="space-y-4">
                   <div className="space-y-1">
                     <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
                       Registered Mobile Number *
@@ -532,7 +532,7 @@ function AcademyUnifiedLoginContent() {
                   </Button>
                 </form>
               ) : !otpSent ? (
-                <form onSubmit={handleRequestStudentOtp} className="space-y-4">
+                <form method="post" onSubmit={handleRequestStudentOtp} className="space-y-4">
                   <div className="space-y-1">
                     <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
                       Registered Mobile Number *
@@ -554,7 +554,7 @@ function AcademyUnifiedLoginContent() {
                   </Button>
                 </form>
               ) : (
-                <form onSubmit={handleVerifyStudentOtp} className="space-y-3">
+                <form method="post" onSubmit={handleVerifyStudentOtp} className="space-y-3">
                   {devOtpHint && (
                     <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs">
                       Local Dev OTP: <strong>{devOtpHint}</strong>

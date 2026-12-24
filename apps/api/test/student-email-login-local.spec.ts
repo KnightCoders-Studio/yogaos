@@ -215,13 +215,13 @@ describe('YogaOS: Student Email+Password Login & Local Dev Test Login Provisioni
   });
 
   it('handles duplicate email across orgs via studio selection, rejects wrong password, and resolves original studentId', async () => {
-    // Duplicate email without studioSlug asks for studio selection instead of colliding
+    // Studio B has no password for this email, so it is not named and Studio A opens directly
     const choice = await portalService.loginWithEmail({
       email: sharedEmail,
       password: 'Test@12345',
     });
-    expect(choice.requiresStudioSelection).toBe(true);
-    expect(choice.studios?.length).toBe(2);
+    expect(choice).toMatchObject({ requiresStudioSelection: false, student: { id: studentAId } });
+    expect(choice).not.toHaveProperty('studios');
 
     // Wrong password rejected for Studio A
     await expect(

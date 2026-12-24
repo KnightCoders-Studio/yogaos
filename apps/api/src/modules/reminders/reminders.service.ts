@@ -156,18 +156,19 @@ export class RemindersService {
 
     const recipientActorType = input.recipientActorType ?? 'STAFF';
     const recipientActorId = input.recipientActorId ?? user.id;
-    let recipientName = input.recipientName?.trim() || null;
+    // The name always comes from this studio's own records, so a recipient of another studio is refused.
+    let recipientName: string | null;
 
     if (recipientActorId === user.id && recipientActorType === 'STAFF') {
       recipientName = user.fullName || user.email || null;
-    } else if (recipientActorType === 'STAFF' && !recipientName) {
+    } else if (recipientActorType === 'STAFF') {
       const m = await prisma.organizationMember.findFirst({
         where: { tenantId, userId: recipientActorId, status: 'ACTIVE' },
         include: { user: { select: { fullName: true, email: true } } },
       });
       if (!m) throw new NotFoundException('Recipient staff member not found in this studio.');
       recipientName = m.user.fullName || m.user.email;
-    } else if (recipientActorType === 'STUDENT' && !recipientName) {
+    } else {
       const s = await prisma.student.findFirst({
         where: { tenantId, id: recipientActorId, deletedAt: null },
         select: { fullName: true },

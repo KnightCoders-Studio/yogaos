@@ -1,10 +1,13 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { PushDeviceSchema } from '@yogaos/contracts';
+import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 import { ChatsService } from '../chats/chats.service.js';
 import { NotificationsService } from './notifications.service.js';
 
 /** The signed-in person's own alerts. Works with a student login and with a staff login. */
 @Controller('notifications')
+@UseGuards(RateLimitGuard)
+@RateLimit(300, 60)
 export class NotificationsController {
   constructor(private readonly people: ChatsService, private readonly notifications: NotificationsService) {}
 
