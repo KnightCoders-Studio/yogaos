@@ -10,7 +10,7 @@ import { PushService } from './push.service.js';
 /** What an alert is about, by the first part of its key. Everything else is about a class. */
 const KINDS: Record<string, NotificationKind> = {
   paid: 'money', confirm: 'money', salary: 'money', fee: 'money', fees: 'money', order: 'shop', refund: 'shop', stock: 'shop',
-  joined: 'person', request: 'person', refused: 'person', lead: 'person', application: 'person', certificate: 'certificate', task: 'task',
+  joined: 'person', request: 'person', refused: 'person', lead: 'person', absent: 'person', application: 'person', certificate: 'certificate', task: 'task',
 };
 
 type Person = { tenantId: string; actorType: 'STAFF' | 'STUDENT'; actorId: string };

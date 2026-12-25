@@ -2,6 +2,7 @@ import { prisma, type Prisma } from '@yogaos/database';
 import { studioLocalDate, studioLocalTime } from '@yogaos/contracts';
 import { addDays, type BatchFeesService } from '../classes/batch-fees.service.js';
 import type { CourseSyllabusService } from '../institute/course-syllabus.service.js';
+import { absentStudents } from '../follow-ups/absent-students.js';
 import { stockFigures } from '../institute/shop-stock.js';
 
 /** One alert for one person. The same key is never told twice to the same person. */
@@ -247,13 +248,13 @@ export async function taskNotes(now: Date): Promise<Note[]> {
   });
 }
 
-/** Once a day, from 9 in the morning studio time: fees that run out, and products that run low. */
+/** Once a day, from 9 in the morning studio time: fees that run out, products that run low, and students who stopped coming. */
 export async function dailyNotes(now: Date, owners: Owners, fees: Pick<BatchFeesService, 'feesDue'>): Promise<Note[]> {
   const studios = await prisma.organization.findMany({ where: { id: { in: [...owners.keys()] } }, select: { id: true, timezone: true } }), notes: Note[] = [];
   for (const { id: tenantId, timezone } of studios) {
     const hour = Number(studioLocalTime(now, timezone).slice(0, 2)), today = studioLocalDate(now, timezone);
     if (hour < 9 || hour >= 21) continue;
-    const [{ rows }, products, stock] = await Promise.all([fees.feesDue(tenantId), prisma.instituteProduct.findMany({ where: { tenantId, status: 'ACTIVE', reorderLevel: { gt: 0 } }, select: { id: true, name: true, reorderLevel: true } }), stockFigures(prisma, tenantId)]);
+    const [absent, { rows }, products, stock] = await Promise.all([absentStudents(tenantId, timezone, now), fees.feesDue(tenantId), prisma.instituteProduct.findMany({ where: { tenantId, status: 'ACTIVE', reorderLevel: { gt: 0 } }, select: { id: true, name: true, reorderLevel: true } }), stockFigures(prisma, tenantId)]);
     const overdue = rows.filter((r) => r.feeStatus === 'OVERDUE'), low = products.filter((p) => (stock.get(p.id)?.onHand ?? 0) <= p.reorderLevel);
     for (const r of rows) {
       if (!r.paidUntil || (r.feeStatus !== 'OVERDUE' && !(r.feeStatus === 'DUE_SOON' && r.daysLeft! <= 3))) continue;
@@ -263,6 +264,11 @@ export async function dailyNotes(now: Date, owners: Owners, fees: Pick<BatchFees
     const names = (list: string[]) => list.slice(0, 3).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
     if (overdue.length) notes.push(...toStaff(tenantId, owners.get(tenantId)!, { key: `fees:${today}`, title: `${plural(overdue.length, 'fee')} overdue`, body: `${names(overdue.map((r) => r.studentName))}.`, href: '/billing/invoices?status=due' }));
     if (low.length) notes.push(...toStaff(tenantId, owners.get(tenantId)!, { key: `stock:${today}`, title: `${plural(low.length, 'product')} low in stock`, body: `${names(low.map((p) => p.name))}.`, href: '/inventory?tab=stock' }));
+    const toCall = absent.students.filter((s) => s.state === 'CALL');
+    for (const id of new Set([...owners.get(tenantId)!, ...toCall.flatMap((s) => s.teacherIds)])) {
+      const list = owners.get(tenantId)!.includes(id) ? toCall : toCall.filter((s) => s.teacherIds.includes(id));
+      if (list.length) notes.push(...toStaff(tenantId, [id], { key: `absent:${today}`, title: `${plural(list.length, 'student')} to call`, body: `Not coming to class: ${names(list.map((s) => `${s.name} (${s.missed} missed)`))}.`, href: '/follow-ups' }));
+    }
   }
   return notes;
 }

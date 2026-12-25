@@ -990,6 +990,13 @@ export class ApiClient {
   async getStudentAttendance(studentToken: string): Promise<import('@yogaos/contracts').StudentAttendanceView> {
     return this.request('/public/student-portal/attendance', { headers: { Authorization: `Bearer ${studentToken}` } });
   }
+  /** Students who missed several class days in a row (a teacher gets only their own). */
+  async getAbsenceFollowUps(): Promise<import('@yogaos/contracts').AbsenceFollowUps> {
+    return this.request('/follow-ups/absent');
+  }
+  async logAbsenceCall(studentId: string, input: import('@yogaos/contracts').LogAbsenceCallRequest): Promise<import('@yogaos/contracts').AbsenceFollowUps> {
+    return this.request(`/follow-ups/absent/${studentId}`, { method: 'POST', body: JSON.stringify(input) });
+  }
   /** Leaderboard of a batch for staff. */
   async getBatchLeaderboard(batchId: string, month?: string): Promise<import('@yogaos/contracts').BatchLeaderboard & { thisMonth: string }> {
     return this.request(`/classes/batches/${batchId}/leaderboard${month ? `?month=${month}` : ''}`);

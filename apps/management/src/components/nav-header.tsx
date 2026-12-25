@@ -29,6 +29,7 @@ import {
   Bell,
   ShoppingBag,
   ScanFace,
+  PhoneCall,
 } from 'lucide-react';
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1').replace(/\/$/, '');
 const operations = [
@@ -43,6 +44,7 @@ const operations = [
   ['Classes & batches', '/classes', BookOpen],
   ['Attendance', '/instructor/attendance', ClipboardCheck],
   ['Face attendance', '/face-attendance', ScanFace],
+  ['Absent follow-up', '/follow-ups', PhoneCall],
   ['Join requests & payments', '/website/registrations', ClipboardCheck],
   ['Inventory & Shop', '/inventory', ShoppingBag],
   ['Institute Management', '/institute', Building2],
@@ -63,13 +65,14 @@ const teaching = [
   ['Dashboard', '/instructor', LayoutDashboard],
   ['Attendance', '/instructor/attendance', ClipboardCheck],
   ['Face attendance', '/face-attendance', ScanFace],
+  ['Absent follow-up', '/follow-ups', PhoneCall],
   ['Schedule', '/instructor#schedule', Calendar],
   ['My Batches', '/instructor#batches', GraduationCap],
   ['Resources', '/instructor/resources', BookOpen],
   ['Earnings', '/instructor#earnings', Wallet],
 ] as const;
 const operationSections = [
-  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes', '/instructor/attendance', '/face-attendance', '/website/registrations'] },
+  { id: 'classes', label: 'Students & classes', Icon: Users, hrefs: ['/chats', '/reminders', '/students', '/classes/schedule', '/classes', '/instructor/attendance', '/face-attendance', '/follow-ups', '/website/registrations'] },
   { id: 'programs', label: 'Programs & people', Icon: GraduationCap, hrefs: ['/yttc', '/admissions', '/teachers', '/leads'] },
   { id: 'finance', label: 'Payments & payroll', Icon: Wallet, hrefs: ['/finance', '/billing/invoices', '/billing', '/payroll', '/payroll/attendance'] },
   { id: 'studio', label: 'Studio & Resources', Icon: Building2, hrefs: ['/inventory', '/institute', '/asana-library', '/sequences-v2', '/media-library', '/website', '/reports', '/settings'] },
@@ -183,6 +186,7 @@ export function NavHeader() {
           return '/instructor';
         }
         if (path === '/instructor/attendance' || path.startsWith('/classes/sessions/')) return '/instructor/attendance';
+        if (path === '/follow-ups') return path;
         if (path === '/classes/schedule' || path.startsWith('/classes/schedule/')) return '/instructor#schedule';
         if (path === '/teaching' || path.startsWith('/teaching/')) return '/instructor#batches';
         if (
@@ -392,7 +396,7 @@ export function NavHeader() {
           aria-label="Quick navigation"
           className="flex gap-1.5 overflow-x-auto border-t border-stone-200/75 px-3 py-2 text-xs md:gap-2 md:px-5 md:text-sm dark:border-stone-800/80"
         >
-          {links.slice(0, instructor ? 5 : 6).map(([label, href]) => (
+          {links.slice(0, 6).map(([label, href]) => (
             <Link
               key={href}
               href={resolveHref(href)}

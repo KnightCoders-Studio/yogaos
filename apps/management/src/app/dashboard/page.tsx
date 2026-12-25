@@ -6,6 +6,7 @@ import { staffAccess } from '../../lib/staff-access';
 import { studioInstant, studioLocalDate } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
 import { DashboardAnalyticsView, RANGES, type AnalyticsRange } from '../../components/dashboard-analytics';
+import { AbsentStudentsCard } from '../../components/absent-students-card';
 import { FeesDueCard } from '../../components/fees-due-card';
 import { JoinRequestsCard } from '../../components/join-requests-card';
 import { ShopOrdersCard } from '../../components/shop-orders-card';
@@ -204,6 +205,7 @@ export default function DashboardPage() {
           {userRole === 'OWNER' && <JoinRequestsCard />}
           {userRole === 'OWNER' && <CoursePurchasesCard hideWhenEmpty />}
           <ShopOrdersCard />
+          {['OWNER', 'MANAGER', 'RECEPTIONIST'].includes(userRole) && <AbsentStudentsCard />}
 
           {/* One filter row for every figure and chart below */}
           <div className="flex flex-wrap items-center gap-3">

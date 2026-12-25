@@ -5,6 +5,7 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { MembershipsModule } from './modules/memberships/memberships.module.js';
 import { BranchesModule } from './modules/branches/branches.module.js';
 import { StudentsModule } from './modules/students/students.module.js';
+import { FollowUpsModule } from './modules/follow-ups/follow-ups.module.js';
 import { LeadsModule } from './modules/leads/leads.module.js';
 import { AssistantModule } from './modules/assistant/assistant.module.js';
 import { ClassesModule } from './modules/classes/classes.module.js';
@@ -40,6 +41,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     BranchesModule,
     StudentsModule,
     LeadsModule,
+    FollowUpsModule,
     AssistantModule,
     ClassesModule,
     BookingsModule,

@@ -29,3 +29,4 @@ export * from './chat.js';
 export * from './reminder.js';
 export * from './notification.js';
 export * from './leaderboard.js';
+export * from './absence-follow-up.js';

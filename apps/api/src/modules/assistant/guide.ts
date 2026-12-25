@@ -111,6 +111,11 @@ export const GUIDES: Record<string, Guide> = {
     about: 'products, stock and the YTTC kit',
     steps: ['Inventory & Shop, Products: Add product with category, SKU (Generate SKU), price, photo and opening stock. Bulk upload takes a CSV.', 'Update stock to receive, count or write off items. Every change is in Stock ledger.', 'Low stock lists what to reorder.', 'YTTC kit: Give items to a trainee, or mark them Returned.'],
   },
+  absent_follow_up: {
+    page: 'follow-ups',
+    about: 'calling students who stopped coming',
+    steps: ['A student who misses 3 class days in a row comes on the Absent follow-up list by themselves. The owner and the teacher of those classes get one alert a day.', 'Call or WhatsApp from the list, then Save call: why they are not coming, a note, and a day to call again if needed.', 'The student leaves the list as soon as they attend a class, and shows under Came back.'],
+  },
   reminders: {
     page: 'reminders',
     about: 'reminders and phone alerts',

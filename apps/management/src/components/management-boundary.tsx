@@ -28,6 +28,7 @@ const teachingRoutes = [
   '/media-library',
   '/chats',
   '/reminders',
+  '/follow-ups',
 ];
 export function ManagementBoundary({ children }: { children: React.ReactNode }) {
   const { user, activeTenantId, activeRole, isLoading, memberships, switchTenant } = useAuth();

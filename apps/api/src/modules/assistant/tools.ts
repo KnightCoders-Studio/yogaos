@@ -9,6 +9,8 @@ import type { NeutralTool } from './providers/types.js';
 import { yttcTraineeIds } from '../institute/yttc-trainee.js';
 import { yttcProgress } from '../institute/yttc-progress.js';
 import type { LeoServices } from './services.js';
+import { ABSENCE_REASONS } from '@yogaos/contracts';
+import { absenceFollowUps } from '../follow-ups/absent-students.js';
 import { WEBSITE_TOOLS } from './website-tools.js';
 import { STUDIO_TOOLS, financeExtras, waitingForStudio, yttcClassId, yttcClasses, yttcSheet } from './studio-tools.js';
 
@@ -546,6 +548,23 @@ export const TOOLS: ToolDef<any>[] = [
         status: sheet.session.status,
         summary: sheet.summary,
         students: sheet.students.map((s) => ({ studentId: s.studentId, name: s.name, phone: s.phone, attendance: s.status ?? 'not marked', healthAlert: s.healthAlert || undefined })),
+      };
+    },
+  },
+  {
+    name: 'absent_students',
+    label: 'Checking who stopped coming',
+    description: "Students and trainees who missed 3 or more class days in a row, with phone, the reason they gave on earlier calls, and whether somebody should call now. Use for 'kaun nahi aa raha', absent follow-up, who to call.",
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    schema: z.object({}),
+    allowed: (ctx) => ctx.isRole(...SCHEDULE_ROLES),
+    denied: "This role can't see student attendance.",
+    run: async (ctx) => {
+      const { students, cameBack } = await absenceFollowUps(ctx.tenantId, ctx.branchScope);
+      return {
+        toCall: students.filter((s) => s.state === 'CALL').length,
+        students: students.slice(0, 30).map((s) => ({ studentId: s.studentId, name: s.name, phone: s.phone, batches: s.batches, classDaysMissed: s.missed, lastCame: s.lastCame ?? undefined, callNow: s.state === 'CALL', lastCall: s.calls[0] && { reason: ABSENCE_REASONS[s.calls[0].reason], note: s.calls[0].note ?? undefined, by: s.calls[0].by ?? undefined, on: s.calls[0].at.slice(0, 10), callAgainOn: s.calls[0].callAgainOn ?? undefined } })),
+        cameBackAfterCall: cameBack.slice(0, 10).map((s) => ({ name: s.name, cameOn: s.cameOn })),
       };
     },
   },
