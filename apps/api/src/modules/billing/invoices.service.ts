@@ -14,7 +14,7 @@ import { TaxCalculator } from "./tax-calculator.js";
 import { NumberingService } from "./numbering.service.js";
 import { TaxSettingsService } from "./tax-settings.service.js";
 import { AuditService } from "../../common/services/audit.service.js";
-import { createInvoicePdf } from './invoice-pdf.js';
+import { invoiceBill } from './bill-documents.js';
 import {
   BranchScopeContext,
   assertBranchAllowed,
@@ -280,12 +280,7 @@ export class InvoicesService {
 
   async getInvoicePdf(tenantId: string, id: string, branchScope?: BranchScopeContext) {
     const invoice = await this.getInvoice(tenantId, id, branchScope);
-    const payments = await prisma.paymentTransaction.findMany({
-      where: { tenantId, invoiceId: id, status: 'COMPLETED' },
-      select: { receiptNumber: true, paidAt: true, amount: true, paymentMode: true, utrReference: true },
-      orderBy: { paidAt: 'asc' },
-    });
-    return { invoice, pdf: await createInvoicePdf(invoice, payments) };
+    return { invoice, pdf: (await invoiceBill(invoice)).pdf };
   }
 
   async voidInvoice(

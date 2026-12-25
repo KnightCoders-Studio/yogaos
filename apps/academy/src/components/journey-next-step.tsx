@@ -45,7 +45,7 @@ export function JourneyNextStep({ mode, signedIn, hasLearning, applications, loa
       ? 'Open your course work, upcoming classes and verified training progress.'
       : 'Check your weekly schedule, learning progress and payments here.';
     primary = { label: 'Open learning', href: '#learning' };
-    secondary = { label: isTraining ? 'My classes' : 'Payments & receipts', href: isTraining ? '#booked-week' : '#payment-history' };
+    secondary = { label: isTraining ? 'My classes' : 'Payments & invoices', href: isTraining ? '#booked-week' : '#payment-history' };
     Icon = isTraining ? GraduationCap : CheckCircle2;
   }
   if (signedIn && loading && !hasLearning) {

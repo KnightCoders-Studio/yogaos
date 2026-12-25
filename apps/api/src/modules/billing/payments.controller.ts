@@ -7,7 +7,9 @@ import {
   Body,
   UseGuards,
   BadRequestException,
+  Res,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import {
   RecordPaymentRequest,
   RecordPaymentSchema,
@@ -15,6 +17,8 @@ import {
 } from '@yogaos/contracts';
 import { Permissions } from '@yogaos/permissions';
 import { PaymentsService } from './payments.service.js';
+import { feeBill } from './bill-documents.js';
+import { sendBill } from './send-bill.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RolesGuard } from '../../common/guards/roles.guard.js';
 import { BranchScopeGuard } from '../../common/guards/branch-scope.guard.js';
@@ -71,6 +75,14 @@ export class PaymentsController {
       data: payment,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  /** Invoice of a fee that was collected without a separate invoice. */
+  @Get(':id/pdf')
+  @RequireAnyPermission(Permissions.BILLING_VIEW_FINANCIALS, Permissions.BILLING_RECORD_PAYMENT)
+  async downloadPdf(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Res() reply: FastifyReply) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    return sendBill(reply, await feeBill(user.activeTenantId, id, { branchScope: extractUserBranchScope(user) }));
   }
 
   @Get('student/:studentId')

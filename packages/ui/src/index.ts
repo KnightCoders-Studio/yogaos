@@ -3,6 +3,7 @@ export * from './button.js';
 export * from './loader.js';
 export * from './login-status.js';
 export * from './card.js';
+export * from './detail-list.js';
 export * from './badge.js';
 export * from './form.js';
 export * from './table.js';

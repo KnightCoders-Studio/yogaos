@@ -31,6 +31,7 @@ import { SessionAttendanceService } from "../classes/session-attendance.service.
 import { ConductorV2Service } from "../conductor/conductor-v2.service.js";
 import { OnlineClassroomService } from '../bookings/online-classroom.service.js';
 import { InvoicesService } from '../billing/invoices.service.js';
+import { feeBill, shopBill, studentBills, type BillFile } from '../billing/bill-documents.js';
 import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import { classLengthMs, presenceView, STAFF_PREFIX, studentIdentity, type Presence } from '../classes/online-presence.js';
 import { computeStudentTracking } from './student-tracking.util.js';
@@ -321,38 +322,20 @@ export class StudentPortalService {
     return session;
   }
 
-  async getInvoicePdfForStudent(rawToken: string | undefined, invoiceId: string) {
-    const session = await this.authenticatePortalToken(rawToken);
-    const owned = await prisma.taxInvoice.findFirst({
-      where: { id: invoiceId, tenantId: session.tenantId, studentId: session.studentId },
-      select: { id: true },
-    });
+  /** The PDF of one of the student's own bills: an invoice, a fee or a shop order. */
+  async getBillPdf(rawToken: string | undefined, kind: string, id: string): Promise<BillFile> {
+    const { tenantId, studentId } = await this.authenticatePortalToken(rawToken);
+    if (kind === 'fee') return feeBill(tenantId, id, { studentId });
+    if (kind === 'shop') return shopBill(tenantId, id, studentId);
+    const owned = kind === 'invoice' && await prisma.taxInvoice.findFirst({ where: { id, tenantId, studentId }, select: { invoiceNumber: true } });
     if (!owned) throw new NotFoundException('Invoice not found');
-    return this.invoicesService.getInvoicePdf(session.tenantId, invoiceId);
+    return { number: owned.invoiceNumber, pdf: (await this.invoicesService.getInvoicePdf(tenantId, id)).pdf };
   }
 
   async getBillingHistory(rawToken: string | undefined, pageInput: number) {
-    const session = await this.authenticatePortalToken(rawToken);
-    const page = Number.isInteger(pageInput) && pageInput > 0 ? Math.min(pageInput, 1000) : 1;
-    const take = 20;
-    const [invoices, payments] = await Promise.all([
-      prisma.taxInvoice.findMany({
-        where: { tenantId: session.tenantId, studentId: session.studentId },
-        select: { id: true, invoiceNumber: true, issueDate: true, dueDate: true, totalAmount: true, amountPaid: true, balanceDue: true, status: true },
-        orderBy: [{ issueDate: 'desc' }, { id: 'desc' }], skip: (page - 1) * take, take: take + 1,
-      }),
-      prisma.paymentTransaction.findMany({
-        where: { tenantId: session.tenantId, studentId: session.studentId, status: 'COMPLETED' },
-        select: { id: true, invoiceId: true, invoice: { select: { invoiceNumber: true } }, receiptNumber: true, amount: true, refundedAmount: true, paymentMode: true, paidAt: true, utrReference: true },
-        orderBy: [{ paidAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * take, take: take + 1,
-      }),
-    ]);
-    return {
-      invoices: invoices.slice(0, take).map(i => ({ ...i, issueDate: i.issueDate.toISOString(), dueDate: i.dueDate?.toISOString() ?? null, totalAmount: Number(i.totalAmount), amountPaid: Number(i.amountPaid), balanceDue: Number(i.balanceDue) })),
-      payments: payments.slice(0, take).map(p => ({ id: p.id, invoiceId: p.invoiceId, invoiceNumber: p.invoice?.invoiceNumber ?? null, receiptNumber: p.receiptNumber ?? p.id.slice(0, 8).toUpperCase(), amount: Number(p.amount), refundedAmount: Number(p.refundedAmount), paymentMode: p.paymentMode, paidAt: p.paidAt.toISOString(), utrReference: p.utrReference })),
-      hasMoreInvoices: invoices.length > take,
-      hasMorePayments: payments.length > take,
-    };
+    const { tenantId, studentId } = await this.authenticatePortalToken(rawToken);
+    const page = Number.isInteger(pageInput) && pageInput > 0 ? Math.min(pageInput, 100) : 1;
+    return studentBills(tenantId, studentId, page, 20);
   }
 
   async getDashboard(rawToken?: string): Promise<StudentPortalDashboard> {

@@ -46,7 +46,7 @@ describe('Owner view of a student dashboard', () => {
     const { view } = await portal.openOwnerView(tenantId, studentId, sessionId);
     expect(view.academyJourney).toBe('student');
     expect((await portal.getDashboard(view.token)).student.id).toBe(studentId);
-    expect((await portal.getBillingHistory(view.token, 1)).invoices).toEqual([]);
+    expect((await portal.getBillingHistory(view.token, 1)).bills).toEqual([]);
     const trainee = (await portal.openOwnerView(tenantId, traineeId, sessionId)).view;
     expect(trainee.academyJourney).toBe('training');
     expect((await portal.getDashboard(trainee.token)).student.id).toBe(traineeId);

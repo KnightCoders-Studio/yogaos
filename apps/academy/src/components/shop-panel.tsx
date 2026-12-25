@@ -1,16 +1,17 @@
 'use client';
+import { downloadInvoicePdf } from '@yogaos/api-client';
 import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Minus, Plus, Search, ShoppingBag, ShoppingCart, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { Check, Download, Minus, Plus, Search, ShoppingBag, ShoppingCart, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../lib/institute-api';
 import { RefundForm, RefundNote, refundText, type Refund } from './shop-refund';
 
 type Product = { id: string; name: string; description: string | null; imageUrl: string | null; priceMinor: number; category: string; available: number };
 type Order = {
   id: string; number: string; createdAt: string; totalMinor: number; status: 'PENDING' | 'CONFIRMED' | 'HANDED_OVER' | 'CANCELLED';
-  paymentChoice: 'ONLINE' | 'OFFLINE' | null; onlineTestPaid: boolean; cancelReason: string | null; handedOverAt: string | null;
+  paymentChoice: 'ONLINE' | 'OFFLINE' | null; onlineTestPaid: boolean; cancelReason: string | null; paidAt: string | null; handedOverAt: string | null;
   pickupCode: string | null; refunds: Refund[]; canAskRefund: boolean;
   lines: { id: string; productName: string; imageUrl: string | null; quantity: number; totalMinor: number; returned: boolean }[];
 };
@@ -207,6 +208,7 @@ export function ShopPanel({ token }: { token: string }) {
       <ul className="divide-y divide-stone-200 dark:divide-stone-800">{data.orders.map((o) => { const [label, style] = orderState(o); return <li key={o.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
         <div className="min-w-0 flex-1 basis-52"><p className="font-medium">{o.lines.map((l) => <span key={l.id} className={`block ${l.returned ? 'text-stone-400 line-through' : ''}`}>{l.quantity} × {l.productName}</span>)}</p><p className="mt-0.5 text-xs text-stone-500"><strong className="text-stone-700 dark:text-stone-300">{inr(o.totalMinor)}</strong> · {o.number} · {day(o.createdAt)}{o.status === 'CANCELLED' && o.cancelReason ? ` · ${o.cancelReason}` : ''}</p>{o.status === 'HANDED_OVER' && o.handedOverAt && <p className="mt-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">Received on {moment(o.handedOverAt)}</p>}{o.status !== 'CANCELLED' && <OrderSteps order={o} />}{o.pickupCode && !o.refunds.some((r) => r.status === 'PENDING') && <PickupCode code={o.pickupCode} />}{o.refunds.map((r) => <RefundNote key={r.id} refund={r} />)}</div>
         <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${style}`}>{label}</span>
+        {o.paidAt && o.status !== 'PENDING' && token && <button type="button" disabled={busy} aria-label={`Download invoice ${o.number}`} className={secondaryStyle} onClick={() => { setError(''); downloadInvoicePdf(`/public/student-portal/bills/shop/${o.id}/pdf`, token, o.number).catch((e) => setError(e instanceof Error ? e.message : 'The invoice could not be downloaded. Try again.')); }}><Download size={15} aria-hidden /> Invoice</button>}
         {o.canAskRefund && <button type="button" disabled={busy} className={secondaryStyle} onClick={() => { setError(''); setNotice(''); setRefunding(o); }}>Request refund</button>}
         {o.status === 'PENDING' && !o.onlineTestPaid && <span className="flex gap-2">
           {o.paymentChoice === 'ONLINE' && <button type="button" disabled={busy} className={buttonStyle} onClick={() => void run(`orders/${o.id}/pay-test`)}>Pay {inr(o.totalMinor)} (test)</button>}

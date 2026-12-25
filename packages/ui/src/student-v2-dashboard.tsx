@@ -2,6 +2,7 @@
 import { Loader } from './loader.js';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { DetailList } from './detail-list.js';
 import { Toast } from './toast.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './card.js';
 import { Badge } from './badge.js';
@@ -1449,9 +1450,6 @@ export function StudentV2DashboardView({
                         ? ` · Joined ${formatDate(dashboard.student.joinedAt, tz)}`
                         : ''}
                     </p>
-                    <p className="text-[10px] font-mono text-stone-400">
-                      ID: {dashboard.student.id}
-                    </p>
                   </div>
                 </div>
 
@@ -1468,7 +1466,7 @@ export function StudentV2DashboardView({
                           minLength={2}
                           value={formFullName}
                           onChange={(e) => setFormFullName(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                       </div>
                       <div>
@@ -1480,7 +1478,7 @@ export function StudentV2DashboardView({
                           required
                           value={formPhone}
                           onChange={(e) => setFormPhone(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                       </div>
                       <div>
@@ -1492,7 +1490,7 @@ export function StudentV2DashboardView({
                           value={formEmail}
                           onChange={(e) => setFormEmail(e.target.value)}
                           placeholder="Not provided"
-                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                       </div>
                       <div>
@@ -1503,7 +1501,7 @@ export function StudentV2DashboardView({
                           type="date"
                           value={formDob}
                           onChange={(e) => setFormDob(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                       </div>
                       <div>
@@ -1515,7 +1513,7 @@ export function StudentV2DashboardView({
                           value={formGender}
                           onChange={(e) => setFormGender(e.target.value)}
                           placeholder="Optional"
-                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                       </div>
                       <div>
@@ -1527,7 +1525,7 @@ export function StudentV2DashboardView({
                           value={formAddress}
                           onChange={(e) => setFormAddress(e.target.value)}
                           placeholder="Street, city, state"
-                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                       </div>
                     </div>
@@ -1542,21 +1540,21 @@ export function StudentV2DashboardView({
                           value={formEmergencyName}
                           onChange={(e) => setFormEmergencyName(e.target.value)}
                           placeholder="Contact name"
-                          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                         <input
                           type="text"
                           value={formEmergencyRelation}
                           onChange={(e) => setFormEmergencyRelation(e.target.value)}
                           placeholder="Relation"
-                          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                         <input
                           type="tel"
                           value={formEmergencyPhone}
                           onChange={(e) => setFormEmergencyPhone(e.target.value)}
                           placeholder="Phone number"
-                          className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+                          className="rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base sm:text-sm dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
                         />
                       </div>
                     </div>
@@ -1580,46 +1578,16 @@ export function StudentV2DashboardView({
                     </div>
                   </form>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div>
-                      <p className="text-[11px] font-medium text-stone-500">Email</p>
-                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
-                        {dashboard.student.email || 'Not provided'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium text-stone-500">Mobile</p>
-                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
-                        {dashboard.student.mobilePhone || 'Not provided'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium text-stone-500">Date of Birth</p>
-                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
-                        {dashboard.student.dateOfBirth || 'Not provided'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium text-stone-500">Gender</p>
-                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
-                        {dashboard.student.gender || 'Not provided'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium text-stone-500">Address</p>
-                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
-                        {formattedAddress || 'Not provided'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium text-stone-500">Emergency Contact</p>
-                      <p className="mt-0.5 text-stone-900 dark:text-stone-100">
-                        {dashboard.student.emergencyContactName
-                          ? `${dashboard.student.emergencyContactName} (${dashboard.student.emergencyContactRelation || 'Contact'}) · ${dashboard.student.emergencyContactPhone || '—'}`
-                          : 'Not provided'}
-                      </p>
-                    </div>
-                    <div className="sm:col-span-2 lg:col-span-3 pt-2 border-t border-stone-100 dark:border-stone-800 flex flex-wrap gap-4 text-[11px] text-stone-600 dark:text-stone-400">
+                  <div className="space-y-4">
+                    <DetailList items={[
+                      { icon: 'phone', label: 'Mobile', value: dashboard.student.mobilePhone },
+                      { icon: 'mail', label: 'Email', value: dashboard.student.email },
+                      { icon: 'date', label: 'Date of birth', value: dashboard.student.dateOfBirth },
+                      { icon: 'person', label: 'Gender', value: dashboard.student.gender },
+                      { icon: 'place', label: 'Address', value: formattedAddress },
+                      { icon: 'heart', label: 'Emergency contact', value: dashboard.student.emergencyContactName, note: [dashboard.student.emergencyContactRelation, dashboard.student.emergencyContactPhone].filter(Boolean).join(' · ') },
+                    ]} />
+                    <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex flex-wrap gap-4 text-xs text-stone-600 dark:text-stone-400">
                       <span>
                         <strong>{activeBatchesCount}</strong> active batch
                         {activeBatchesCount === 1 ? '' : 'es'}

@@ -6,6 +6,7 @@ import { assertStudentSessionOrigin } from '../../common/security/student-sessio
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { assertAllBranchesAccess, extractUserBranchScope } from '../../common/utils/branch-scope.util.js';
 import { serializableTransaction } from '../../common/utils/serializable-transaction.js';
+import { shopBill, shopOrderNumber } from '../billing/bill-documents.js';
 import { checkPickupCode, issuePickupCode } from './shop-pickup.js';
 import { deleteRefundPhotos, parseRefundPhotos, readRefundPhoto, saveRefundPhotos } from './shop-refund-photos.js';
 import { sellableUnits, shopProducts, stockFigures } from './shop-stock.js';
@@ -20,7 +21,7 @@ const textOf = (v: unknown, max: number): string | null => (typeof v === 'string
 const PAYMENT_MODES = ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER'];
 const paymentModeOf = (v: unknown): string => (typeof v === 'string' && PAYMENT_MODES.includes(v) ? v : bad('Choose how the customer paid'));
 /** Short number people can read out at the counter. */
-const orderNumber = (id: string) => `SO-${id.slice(0, 8).toUpperCase()}`;
+const orderNumber = shopOrderNumber;
 type Line = { productId: string; quantity: number };
 /** The products of a cart: every product once, each with its own quantity. */
 function linesOf(raw: unknown, maxUnits: number): Line[] {
@@ -248,6 +249,9 @@ export class ShopService {
       }),
     };
   }
+
+  /** Invoice of a paid order or counter sale. */
+  async invoice(u: AuthenticatedUser, id: string) { return shopBill(this.staff(u, 'billing:record_payment'), id); }
 
   /** The student proves the hand-over with the code from the dashboard. A wrong try is saved before the error is shown. */
   private async requireCode(tenantId: string, id: string, status: 'PENDING' | 'CONFIRMED', code: unknown) {

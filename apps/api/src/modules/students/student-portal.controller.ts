@@ -33,6 +33,7 @@ import {
   UpdateStudentSelfProfileSchema,
 } from '@yogaos/contracts';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
+import { sendBill } from '../billing/send-bill.js';
 import { StudentPortalService } from './student-portal.service.js';
 import { BatchFeesService } from '../classes/batch-fees.service.js';
 import { LeaderboardService } from '../classes/leaderboard.service.js';
@@ -261,14 +262,10 @@ export class StudentPortalController {
     return { success: true, data, timestamp: new Date().toISOString() };
   }
 
-  @Get('invoices/:id/pdf')
-  async invoicePdf(@Headers('authorization') authHeader: string | undefined, @Param('id') id: string, @Res() reply: FastifyReply) {
-    const { invoice, pdf } = await this.studentPortalService.getInvoicePdfForStudent(extractBearer(authHeader), id);
-    const filename = `invoice-${invoice.invoiceNumber.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
-    return reply.header('Content-Type', 'application/pdf')
-      .header('Content-Disposition', `attachment; filename="${filename}"`)
-      .header('Cache-Control', 'private, no-store')
-      .send(Buffer.from(pdf));
+  /** `kind` is invoice, fee (collected without an invoice) or shop. */
+  @Get('bills/:kind/:id/pdf')
+  async billPdf(@Headers('authorization') authHeader: string | undefined, @Param('kind') kind: string, @Param('id') id: string, @Res() reply: FastifyReply) {
+    return sendBill(reply, await this.studentPortalService.getBillPdf(extractBearer(authHeader), kind, id));
   }
 
   @Post('book')

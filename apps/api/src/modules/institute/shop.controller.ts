@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Headers, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Res, UseGuards } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { AuthenticatedUser, CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { AuthGuard } from '../../common/guards/auth.guard.js';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
+import { sendBill } from '../billing/send-bill.js';
 import { ShopService } from './shop.service.js';
 
 const ok = (data: unknown) => ({ success: true, data, timestamp: new Date().toISOString() });
@@ -12,6 +14,7 @@ const ok = (data: unknown) => ({ success: true, data, timestamp: new Date().toIS
 export class ShopController {
   constructor(private readonly shop: ShopService) {}
   @Get('orders') async orders(@CurrentUser() u: AuthenticatedUser) { return ok(await this.shop.orders(u)); }
+  @Get('orders/:id/invoice') async invoice(@CurrentUser() u: AuthenticatedUser, @Param('id') id: string, @Res() reply: FastifyReply) { return sendBill(reply, await this.shop.invoice(u, id)); }
   @Post('orders/:id/confirm') async confirm(@CurrentUser() u: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) { return ok(await this.shop.confirm(u, id, body)); }
   @Post('orders/:id/hand-over') async handOver(@CurrentUser() u: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) { return ok(await this.shop.handOver(u, id, body)); }
   @Post('orders/:id/reopen') async reopen(@CurrentUser() u: AuthenticatedUser, @Param('id') id: string) { return ok(await this.shop.reopen(u, id)); }

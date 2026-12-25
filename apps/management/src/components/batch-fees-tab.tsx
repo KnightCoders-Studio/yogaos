@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CalendarClock, CheckCircle2, Gift, History, IndianRupee, MessageCircle, RefreshCw, Search, Wallet } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { BatchDetails, BatchFeesSummary, EnrollmentFeeRow, EnrollmentFeeStatus, EnrollmentPaymentRow } from '@yogaos/contracts';
+import { DownloadInvoice } from './download-invoice';
 import { FormModal } from './form-modal';
 
 /**
@@ -253,7 +254,7 @@ export function PaymentHistoryModal({ row, onClose }: { row: EnrollmentFeeRow; o
           <p className="font-semibold">{money(p.amount, p.currency)} <span className="text-xs font-normal text-stone-500">· {p.paymentMode.replace('_', ' ')}</span></p>
           <p className="text-xs text-stone-500">{p.periodStart ? `${dayLabel(p.periodStart)} – ${dayLabel(p.periodEnd)}` : 'No period'}{p.utrReference ? ` · Ref ${p.utrReference}` : ''}</p>
         </div>
-        <div className="text-right text-xs text-stone-500">{new Date(p.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}<br />{p.receiptNumber}</div>
+        <div className="text-right text-xs text-stone-500">{new Date(p.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}<br />{p.receiptNumber}<div className="mt-2"><DownloadInvoice path={`/billing/payments/${p.id}/pdf`} number={p.receiptNumber ?? p.id.slice(0, 8)} /></div></div>
       </li>)}
     </ul>}
   </FormModal>;

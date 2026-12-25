@@ -4,6 +4,7 @@ import { Loader, Toast } from '@yogaos/ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, Check, Plus, Search, X } from 'lucide-react';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../lib/institute-api';
+import { DownloadInvoice } from './download-invoice';
 import { FormModal } from './form-modal';
 import { RefundRequest, type Refund } from './shop-refund';
 
@@ -119,10 +120,13 @@ export function ShopOrders({ token, tenant, onChange }: { token: string; tenant:
           <p className="mt-0.5 text-xs text-stone-500">{o.source === 'COUNTER' ? 'Counter sale' : 'Student order'} · {when(o.createdAt)} · {o.status === 'CANCELLED' ? o.cancelReason : payment(o)}{o.status === 'HANDED_OVER' && o.source === 'STUDENT' && o.handedOverAt ? ` · Given on ${when(o.handedOverAt)}` : ''}</p>
           {o.refunds.map((r) => <RefundRequest key={r.id} refund={r} items={o.lines.filter((l) => r.lineIds.includes(l.id)).map((l) => `${l.quantity} × ${l.name}`).join(', ')} customer={o.customer.name} token={token} tenant={tenant} busy={busy} error={error} run={run} />)}
         </div>
-        {!asksRefund(o) && <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
+          {o.paymentMode && <DownloadInvoice path={`/institute/shop/orders/${o.id}/invoice`} number={o.number} />}
+          {!asksRefund(o) && <>
           {(o.status === 'PENDING' || o.status === 'CONFIRMED') && <button disabled={busy} className={buttonStyle} onClick={() => changeStatus(o, 'HANDED_OVER')}><Check size={15} aria-hidden /> Complete order</button>}
           {o.status !== 'CANCELLED' && <select aria-label={`Change status of ${o.number}`} disabled={busy} className={`${inputStyle} !w-auto`} value="" onChange={(e) => changeStatus(o, e.target.value as Status)}><option value="">Change status…</option>{nextStatuses(o).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>}
-        </div>}
+          </>}
+        </div>
       </li>)}</ul>}
 
     {confirming && <FormModal eyebrow={confirming.number} title={draft.handOver ? 'Complete order' : 'Confirm payment'} subtitle={`${confirming.customer.name} · ${itemsText(confirming)} · ${money(confirming.totalMinor)}`} error={error} onClose={() => setConfirming(null)}>

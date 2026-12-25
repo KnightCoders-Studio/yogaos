@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { StudentAttendanceView } from '@yogaos/contracts';
 import { Award, Camera, Check, ChevronRight, Flame, Pencil, Trophy } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
-import { Loader, Toast, type StudentV2DashboardData } from '@yogaos/ui';
+import { DetailList, Loader, Toast, type StudentV2DashboardData } from '@yogaos/ui';
 import { useAuth } from '../context/auth-context';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../lib/institute-api';
 import { readOwnerView } from '../lib/owner-view';
@@ -160,8 +160,8 @@ export function StudentProfile() {
 
     {(profile || user) && <section aria-labelledby="profile-contact" className={cardStyle}>
       <h2 id="profile-contact" className="text-lg font-semibold">Contact details</h2>
-      <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">{([['Mobile', profile?.mobilePhone], ['Email', profile?.email ?? user?.email], ['Branch', profile?.branchName]] as const).filter(([, v]) => v).map(([label, v]) => <div key={label} className="min-w-0"><dt className="text-xs text-stone-500 dark:text-stone-400">{label}</dt><dd className="break-words">{v}</dd></div>)}</dl>
-      {token && !trainee && <Link href="/student#v2-account" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-emerald-800 hover:underline dark:text-emerald-300">{canEdit ? 'See or change all details' : 'See all details'}<ChevronRight size={16} aria-hidden="true" /></Link>}
+      <div className="mt-4"><DetailList items={[{ icon: 'phone' as const, label: 'Mobile', value: profile?.mobilePhone }, { icon: 'mail' as const, label: 'Email', value: profile?.email ?? user?.email }, { icon: 'place' as const, label: 'Branch', value: profile?.branchName }].filter((d) => d.value)} /></div>
+      {token && !trainee && <Link href="/student#v2-account" className={`${secondaryStyle} mt-4 w-full sm:w-auto`}>{canEdit ? 'See or change all details' : 'See all details'}<ChevronRight size={16} aria-hidden="true" /></Link>}
     </section>}
   </div>;
 }

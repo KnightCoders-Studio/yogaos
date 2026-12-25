@@ -44,7 +44,7 @@ export function AcademyPaymentHistory({ token }: { token: string }) {
 
   return <section id="payment-history" className="space-y-4 scroll-mt-28">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><h2 className="font-serif text-2xl">Payments & receipts</h2><p className="text-sm text-stone-500">Your latest 100 linked invoices and recorded payments, including payments awaiting enrollment confirmation.</p></div>
+      <div><h2 className="font-serif text-2xl">Payments & invoices</h2><p className="text-sm text-stone-500">Your latest 100 linked invoices and recorded payments, including payments awaiting enrollment confirmation.</p></div>
       <button className={secondaryStyle} onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh payments'}</button>
     </div>
     {error && <p role="alert" className="text-red-600">{error}</p>}
