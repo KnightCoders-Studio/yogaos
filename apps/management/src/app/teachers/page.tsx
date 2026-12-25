@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import type { BatchDetails, InstructorSummary } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
-import {
+import { Loader,
   Toast, Badge,
   Button,
   Card,
@@ -13,7 +13,6 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  SkeletonCard,
 } from '@yogaos/ui';
 import {
   Award,
@@ -337,9 +336,7 @@ export default function TeachersDirectoryPage() {
 
       {/* Teachers Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {[1, 2, 3].map((k) => <SkeletonCard key={k} lines={3} />)}
-        </div>
+        <Loader page />
       ) : teachers.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-3">

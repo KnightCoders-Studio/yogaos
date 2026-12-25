@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -30,7 +31,7 @@ export function FeesDueCard() {
         <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">{money(data?.collectedThisMonth ?? 0, currency)} collected this month</span>
       </div>
     </div>
-    {!data ? <div className="mt-4 h-12 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-800" />
+    {!data ? <Loader />
       : !due.length ? <p className="mt-4 rounded-xl bg-stone-50 p-4 text-sm text-stone-500 dark:bg-stone-800/50">All class fees are up to date.{data.counts.NOT_SET ? ` ${data.counts.NOT_SET} student${data.counts.NOT_SET === 1 ? ' has' : 's have'} no fee recorded yet.` : ''}</p>
         : <ul className="mt-4 divide-y divide-stone-100 dark:divide-stone-800">
           {due.slice(0, 6).map((r) => <li key={r.enrollmentId} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">

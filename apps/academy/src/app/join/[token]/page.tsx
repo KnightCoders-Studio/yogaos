@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import type { OnlineClassAccess, PublicJoinInfo } from '@yogaos/contracts';
-import { Toast, Badge, Button, Card, CardContent, LiveClassroom } from '@yogaos/ui';
+import { Loader, Toast, Badge, Button, Card, CardContent, LiveClassroom } from '@yogaos/ui';
 import { CalendarDays, MapPin, Video } from 'lucide-react';
 
 export default function ClassPassPage() {
@@ -72,7 +72,7 @@ export default function ClassPassPage() {
     void loadPass();
   }
 
-  if (!info) return <p className="py-12 text-center text-sm" role={error ? 'alert' : 'status'}>{error || 'Loading class pass…'}</p>;
+  if (!info) return error ? <p className="py-12 text-center text-sm" role="alert">{error}</p> : <Loader page />;
 
   const { session, studio } = info;
   const online = info.attendanceMode === 'ONLINE';

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ChatsWorkspace } from '@yogaos/ui';
+import { Loader, ChatsWorkspace } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 
 export default function ManagementChatsPage() {
@@ -9,7 +9,7 @@ export default function ManagementChatsPage() {
   const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1';
 
   if (isLoading) {
-    return <p className="p-6 text-sm text-stone-500">Loading chats…</p>;
+    return <Loader label="Loading chats…" page />;
   }
   if (!token || !activeTenantId) {
     return (

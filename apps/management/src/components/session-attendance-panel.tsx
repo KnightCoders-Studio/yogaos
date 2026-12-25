@@ -5,7 +5,7 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import { classTimeText } from '@yogaos/contracts';
-import { Toast, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Button, Badge } from '@yogaos/ui';
 import {
   Ban,
   Calendar,
@@ -154,9 +154,7 @@ export function SessionAttendancePanel({
 
   if (loading) {
     return (
-      <div className="py-10 text-center text-sm text-stone-500">
-        Loading eligible students and attendance…
-      </div>
+      <Loader label="Loading eligible students and attendance…" />
     );
   }
 

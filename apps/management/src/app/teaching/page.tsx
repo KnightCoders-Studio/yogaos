@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState, FormEvent } from 'react';
 import Link from 'next/link';
@@ -18,7 +18,7 @@ const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function TeachingPage() {
   const { token, activeTenantId, isLoading } = useAuth();
-  if (isLoading) return <p>Loading session…</p>;
+  if (isLoading) return <Loader label="Loading session…" page />;
   if (!token || !activeTenantId) {
     return (
       <p>
@@ -103,7 +103,7 @@ function TeacherWorkspace({ token, tenant }: { token: string; tenant: string }) 
       )}
 
       {!data ? (
-        !error ? <p>Loading assigned courses…</p> : null
+        !error ? <Loader label="Loading assigned courses…" /> : null
       ) : (
         <>
           {/* Assigned Studio Batches (Batch V2) */}

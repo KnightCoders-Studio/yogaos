@@ -5,7 +5,7 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import {
   AlertTriangle,
   Building2,
@@ -306,56 +306,7 @@ export default function StudentsListPage() {
 
       {/* Student Listing Views */}
       {loading ? (
-        viewMode === 'list' ? (
-          <Card className="overflow-hidden">
-            <div className="divide-y divide-stone-100 dark:divide-stone-800">
-              {Array.from({ length: 6 }).map((_, idx) => (
-                <div key={idx} className="flex animate-pulse items-center gap-4 px-4 py-3.5">
-                  <div className="h-9 w-9 shrink-0 rounded-full bg-stone-200 dark:bg-stone-800" />
-                  <div className="h-4 w-40 rounded bg-stone-200 dark:bg-stone-800" />
-                  <div className="hidden h-3 w-32 rounded bg-stone-100 sm:block dark:bg-stone-800" />
-                  <div className="ml-auto h-7 w-24 rounded bg-stone-100 dark:bg-stone-800" />
-                </div>
-              ))}
-            </div>
-          </Card>
-        ) : viewMode === 'horizontal' ? (
-          <div className="space-y-3">
-            {Array.from({ length: 5 }).map((_, idx) => (
-              <Card key={idx} className="animate-pulse">
-                <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
-                  <div className="flex items-center gap-3 lg:w-64">
-                    <div className="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-stone-800" />
-                    <div className="flex-1 space-y-1.5">
-                      <div className="h-4 w-32 rounded bg-stone-200 dark:bg-stone-800" />
-                      <div className="h-3 w-20 rounded bg-stone-100 dark:bg-stone-800" />
-                    </div>
-                  </div>
-                  <div className="h-3 flex-1 rounded bg-stone-100 dark:bg-stone-800" />
-                  <div className="h-8 w-44 rounded bg-stone-100 dark:bg-stone-800" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <Card key={idx} className="animate-pulse">
-                <CardContent className="p-5 space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="h-11 w-11 rounded-full bg-stone-200 dark:bg-stone-800" />
-                    <div className="space-y-2 flex-1">
-                      <div className="h-4 w-32 rounded bg-stone-200 dark:bg-stone-800" />
-                      <div className="h-3 w-20 rounded bg-stone-100 dark:bg-stone-800" />
-                    </div>
-                  </div>
-                  <div className="h-3 w-full rounded bg-stone-100 dark:bg-stone-800" />
-                  <div className="h-12 w-full rounded bg-stone-100 dark:bg-stone-800" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )
+        <Loader page />
       ) : error && students.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-3">

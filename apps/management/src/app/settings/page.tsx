@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { FormModal } from '../../components/form-modal';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   BranchDetails,
   OrganizationMemberDetails,
@@ -482,9 +482,7 @@ export default function StudioSettingsPage() {
             Manage studio profile, physical branches, and teachers/staff in one place.
           </p>
           {loading && (
-            <p role="status" className="mt-1 text-xs font-medium text-stone-400 animate-pulse">
-              Loading settings…
-            </p>
+            <Loader label="Loading settings…" over />
           )}
         </div>
 

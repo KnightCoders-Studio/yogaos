@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import { useEffect, useState } from 'react';
 import { UploadCloud } from 'lucide-react';
@@ -52,7 +53,7 @@ export function PhotoPicker({ token, tenant, purpose, onPick, onClose }: { token
       <input aria-label="Search photos" placeholder="Search photos by name" value={search} onChange={(e) => setSearch(e.target.value)} className={`${inputStyle} min-w-[12rem] flex-1`} />
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="h-4 w-4 accent-emerald-700" />Show all photos</label>
     </div>
-    {photos === null ? <p className="py-10 text-center text-xs text-stone-500">Loading media library…</p>
+    {photos === null ? <Loader label="Loading media library…" />
       : !photos.length ? <p className="py-10 text-center text-xs text-stone-500">{search.trim() ? 'No photo with this name.' : 'Photos you upload will also appear here for next time.'}</p>
         : <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">{photos.map((p) => <button key={p.id} type="button" disabled={uploading} onClick={() => onPick(p.url)} className="overflow-hidden rounded-xl border border-stone-200 text-left hover:border-emerald-600 dark:border-stone-700"><img src={p.url} alt={p.title} className="h-28 w-full object-cover" /><p className="truncate p-2 text-[11px] font-medium">{p.title}</p></button>)}</div>}
   </FormModal>;

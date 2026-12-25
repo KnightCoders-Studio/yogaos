@@ -37,7 +37,7 @@ import {
   type WebsiteSection,
   type WebsiteSectionType,
 } from '@yogaos/contracts';
-import { Toast, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StudioWebsiteRenderer } from '@yogaos/ui';
+import { Loader, Toast, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, StudioWebsiteRenderer } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 import { LivePreview, WebsiteHomeEditor } from '../../components/website-home-editor';
 import { PhotoPicker } from '../../components/photo-picker';
@@ -250,9 +250,7 @@ export default function WebsiteManagerPage() {
 
   if (isLoading || loading) {
     return (
-      <div className="py-16 text-center text-sm text-stone-500">
-        Loading Website Builder…
-      </div>
+      <Loader label="Loading Website Builder…" page />
     );
   }
 

@@ -35,6 +35,7 @@ import {
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard.js';
 import { StudentPortalService } from './student-portal.service.js';
 import { BatchFeesService } from '../classes/batch-fees.service.js';
+import { LeaderboardService } from '../classes/leaderboard.service.js';
 
 function extractBearer(authHeader?: string): string | undefined {
   if (!authHeader) return undefined;
@@ -118,6 +119,7 @@ export class StudentPortalController {
   constructor(
     private readonly studentPortalService: StudentPortalService,
     private readonly batchFees: BatchFeesService,
+    private readonly leaderboards: LeaderboardService,
   ) {}
 
   @Get('dashboard')
@@ -137,6 +139,26 @@ export class StudentPortalController {
     const session = await this.studentPortalService.resolvePortalSession(extractBearer(authHeader));
     const data = await this.batchFees.studentClasses(session.tenantId, session.studentId);
     return { success: true, data, timestamp: new Date().toISOString() };
+  }
+
+  /** Hours attended by everyone in the student's own batches. */
+  @Get('leaderboard')
+  async getLeaderboard(@Headers('authorization') authHeader?: string, @Query('month') month?: string) {
+    const session = await this.studentPortalService.resolvePortalSession(extractBearer(authHeader));
+    return { success: true, data: await this.leaderboards.forStudent(session, month), timestamp: new Date().toISOString() };
+  }
+
+  /** Read-only profile of a student in one of the student's own batches. */
+  @Get('classmates/:id')
+  async getClassmate(@Headers('authorization') authHeader: string | undefined, @Param('id') id: string) {
+    const session = await this.studentPortalService.resolvePortalSession(extractBearer(authHeader));
+    return { success: true, data: await this.leaderboards.classmate(session, id), timestamp: new Date().toISOString() };
+  }
+
+  @Get('attendance')
+  async getAttendance(@Headers('authorization') authHeader?: string) {
+    const session = await this.studentPortalService.resolvePortalSession(extractBearer(authHeader));
+    return { success: true, data: await this.leaderboards.attendance(session), timestamp: new Date().toISOString() };
   }
 
   @Get('v2-dashboard')

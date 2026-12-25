@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Camera, CheckCircle2, ScanFace, Trash2, UserPlus } from 'lucide-react';
@@ -90,7 +90,7 @@ export default function FaceAttendancePage() {
       <p className="text-sm text-stone-500">Teachers and offline students look at the camera when they come for class and are marked present. Online students are marked when they join the online class.</p>
     </div>
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" className="font-semibold underline" onClick={() => void load()}>Try again</button></p>}
-    {!data && !error && <div className="h-64 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-800" />}
+    {!data && !error && <Loader />}
     {data && !data.ready && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Face recognition is not set up on this server yet. Teachers can still mark attendance by hand.</p>}
     {data?.ready && token && activeTenantId && <>
       {data.canRegister && <div role="group" aria-label="View" className="flex gap-2">

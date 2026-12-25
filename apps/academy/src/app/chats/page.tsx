@@ -3,7 +3,7 @@
 import { signInStorage } from '../../lib/owner-view';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChatsWorkspace } from '@yogaos/ui';
+import { Loader, ChatsWorkspace } from '@yogaos/ui';
 
 export default function AcademyChatsPage() {
   const apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/v1';
@@ -20,7 +20,7 @@ export default function AcademyChatsPage() {
   }, []);
 
   if (!checked) {
-    return <p className="p-6 text-sm text-stone-500">Loading chats…</p>;
+    return <Loader label="Loading chats…" page />;
   }
 
   const activeToken = studentToken || (staffToken && tenantId ? staffToken : null);

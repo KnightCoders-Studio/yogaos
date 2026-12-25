@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import { StudentLoginAccessModal } from '../../../components/student-login-access-modal';
 import type {
   StudentDetails,
@@ -230,9 +230,7 @@ export default function StudentDetailPage() {
 
   if (loading) {
     return (
-      <div className="container mx-auto max-w-5xl px-4 py-12 text-center text-sm text-stone-500">
-        Loading student record...
-      </div>
+      <Loader label="Loading student record…" page />
     );
   }
 

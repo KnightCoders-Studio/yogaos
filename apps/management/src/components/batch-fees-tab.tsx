@@ -1,8 +1,8 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarClock, CheckCircle2, History, IndianRupee, MessageCircle, RefreshCw, Search, Wallet } from 'lucide-react';
+import { AlertTriangle, CalendarClock, CheckCircle2, Gift, History, IndianRupee, MessageCircle, RefreshCw, Search, Wallet } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { BatchDetails, BatchFeesSummary, EnrollmentFeeRow, EnrollmentFeeStatus, EnrollmentPaymentRow } from '@yogaos/contracts';
 import { FormModal } from './form-modal';
@@ -112,7 +112,7 @@ export function BatchFeesTab({ batch, canRecord }: { batch: BatchDetails; canRec
     </div>
 
     {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{error}</p>
-      : loading && !data ? <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-800" />)}</div>
+      : loading && !data ? <Loader />
         : !data?.rows.length ? <div className="rounded-2xl border border-dashed border-stone-300 p-10 text-center text-sm text-stone-500 dark:border-stone-700">No active students in this batch yet. Add students from the Students tab, then record their fees here.</div>
           : !rows.length ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-stone-500 dark:border-stone-700">No students match this filter.</p>
             : <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
@@ -123,6 +123,7 @@ export function BatchFeesTab({ batch, canRecord }: { batch: BatchDetails; canRec
                       <p className="font-semibold text-stone-900 dark:text-stone-100">{r.studentName}</p>
                       <StatusPill status={r.feeStatus} />
                       {r.enrollmentStatus === 'PAUSED' && <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-semibold text-stone-500 dark:bg-stone-800">Paused</span>}
+                      {r.prize && <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200"><Gift className="h-3 w-3" aria-hidden />{r.prize.percent}% leaderboard discount</span>}
                     </div>
                     <p className="mt-0.5 text-xs text-stone-500">{r.studentPhone} · {r.packageName ? `${r.packageName} · ${money(r.packagePrice ?? 0, r.currency)}` : 'No plan chosen'}</p>
                   </div>
@@ -156,7 +157,9 @@ export function RecordFeeModal({ row, packages, today, batchEnd, onClose, onSave
   const initialPkg = packages.find((p) => p.id === row.pricingPackageId) ?? packages[0] ?? null;
   const [pkgId, setPkgId] = useState(initialPkg?.id ?? '');
   const pkg = packages.find((p) => p.id === pkgId) ?? null;
-  const [amount, setAmount] = useState(String(initialPkg?.effectivePrice ?? row.packagePrice ?? ''));
+  const [usePrize, setUsePrize] = useState(!!row.prize);
+  const toPay = (price: number, discounted = usePrize) => String(discounted && row.prize ? Math.round(price * (100 - row.prize.percent)) / 100 : price);
+  const [amount, setAmount] = useState(() => { const price = initialPkg?.effectivePrice ?? row.packagePrice; return price == null ? '' : toPay(price); });
   const [mode, setMode] = useState<(typeof MODES)[number][0]>('CASH');
   const continueFrom = row.paidUntil ? addDays(row.paidUntil, 1) : today;
   const longOverdue = row.daysLeft != null && row.daysLeft < -15;
@@ -183,6 +186,7 @@ export function RecordFeeModal({ row, packages, today, batchEnd, onClose, onSave
         utrReference: utr.trim() || null,
         periodStart: start !== continueFrom || !row.paidUntil ? start : null,
         notes: notes.trim() || null,
+        prizeId: usePrize ? row.prize?.id : null,
         idempotencyKey: key,
       });
       onSaved(`${money(amt, row.currency)} recorded for ${row.studentName}. Paid until ${dayLabel(res.fee.paidUntil)}. Receipt ${res.payment.receiptNumber ?? ''}`.trim());
@@ -196,10 +200,14 @@ export function RecordFeeModal({ row, packages, today, batchEnd, onClose, onSave
     <div className="space-y-4">
       <div>
         <label htmlFor="fee-plan" className="mb-1 block text-sm font-medium">Fee plan</label>
-        {packages.length ? <select id="fee-plan" className={input} value={pkgId} onChange={(e) => { setPkgId(e.target.value); const p = packages.find((x) => x.id === e.target.value); if (p) setAmount(String(p.effectivePrice)); }}>
+        {packages.length ? <select id="fee-plan" className={input} value={pkgId} onChange={(e) => { setPkgId(e.target.value); const p = packages.find((x) => x.id === e.target.value); if (p) setAmount(toPay(p.effectivePrice)); }}>
           {packages.map((p) => <option key={p.id} value={p.id}>{(p.label || p.intervalType.replace('_', ' ').toLowerCase())} · {p.durationDays} days · {money(p.effectivePrice, p.currency)}</option>)}
         </select> : <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">This batch has no active fee plans. Add one in the Pricing tab (e.g. Monthly · 30 days).</p>}
       </div>
+      {row.prize && <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+        <input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-700" checked={usePrize} onChange={(e) => { setUsePrize(e.target.checked); if (pkg) setAmount(toPay(pkg.effectivePrice, e.target.checked)); }} />
+        <span><b>Take {row.prize.percent}% off</b> · won on the leaderboard (place {row.prize.rank}, {new Date(`${row.prize.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })})</span>
+      </label>}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="fee-amount" className="mb-1 block text-sm font-medium">Amount received</label>
@@ -239,7 +247,7 @@ export function PaymentHistoryModal({ row, onClose }: { row: EnrollmentFeeRow; o
   const [error, setError] = useState('');
   useEffect(() => { getApiClient().listEnrollmentPayments(row.enrollmentId).then(setItems).catch((e) => setError(e instanceof Error ? e.message : 'Could not load payments.')); }, [row.enrollmentId]);
   return <FormModal title="Fee history" subtitle={`${row.studentName} · ${row.batchName}`} onClose={onClose} error={error} size="sm">
-    {!items ? <p className="text-sm text-stone-500">Loading…</p> : !items.length ? <p className="text-sm text-stone-500">No fees recorded yet.</p> : <ul className="divide-y divide-stone-100 dark:divide-stone-800">
+    {!items ? <Loader label="Loading…" /> : !items.length ? <p className="text-sm text-stone-500">No fees recorded yet.</p> : <ul className="divide-y divide-stone-100 dark:divide-stone-800">
       {items.map((p) => <li key={p.id} className="flex items-start justify-between gap-3 py-3 text-sm">
         <div>
           <p className="font-semibold">{money(p.amount, p.currency)} <span className="text-xs font-normal text-stone-500">· {p.paymentMode.replace('_', ' ')}</span></p>

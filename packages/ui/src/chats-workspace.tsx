@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from './loader.js';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toast } from './toast.js';
@@ -935,7 +936,7 @@ export function ChatsWorkspace({
 
         <div className="flex-1 overflow-y-auto">
           {loading ? (
-            <p className="p-6 text-center text-xs text-stone-500">Loading chats…</p>
+            <Loader label="Loading chats…" />
           ) : filteredRooms.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
               <MessageSquare className="h-8 w-8 text-stone-300 dark:text-stone-700" />

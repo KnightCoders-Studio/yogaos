@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -78,7 +78,7 @@ export default function TeacherAttendancePage() {
     <label className="block max-w-[12rem] text-sm font-medium">Month<input type="month" value={month} max={thisMonth()} onChange={(e) => { if (e.target.value) setMonth(e.target.value); }} className={`${inputStyle} mt-1`} /></label>
     <p className="rounded-xl bg-stone-100 p-3 text-sm text-stone-600 dark:bg-stone-800 dark:text-stone-300">An online class is marked by the time in the video room: less than a quarter of the class is absent. Absent classes are not paid. Late and paid leave are paid in full. For a monthly salary, one absent day cuts one day of that month. A payslip that is already made does not change, so check this page first.</p>
     {error && <Toast variant="error">{error}</Toast>}
-    {!teachers && !error && <div className="h-40 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-800" />}
+    {!teachers && !error && <Loader />}
     {teachers?.length === 0 && <p className="text-sm text-stone-500">No teacher had a class in this month.</p>}
     {teachers?.map((t) => {
       const open = openId === t.teacherId, own = t.teacherId === user?.id && activeRole !== 'OWNER';

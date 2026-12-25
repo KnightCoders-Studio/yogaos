@@ -635,6 +635,8 @@ export const RecordEnrollmentPaymentSchema = z.object({
   /** First day this payment covers (YYYY-MM-DD). Defaults to the day after "paid until". */
   periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   notes: z.string().trim().max(500).optional().nullable(),
+  /** Leaderboard discount used for this fee. `amount` already has it taken off; without an amount it is taken off the plan's price. */
+  prizeId: z.string().uuid().optional().nullable(),
   idempotencyKey: z.string().min(8).max(100),
 });
 export type RecordEnrollmentPaymentRequest = z.input<typeof RecordEnrollmentPaymentSchema>;
@@ -663,6 +665,8 @@ export interface EnrollmentFeeRow {
   feeStatus: EnrollmentFeeStatus;
   lastPayment: { amount: number; paidAt: string; paymentMode: string; receiptNumber: string | null } | null;
   totalPaid: number;
+  /** Best leaderboard discount this student has not used yet. */
+  prize: import('./leaderboard.js').LeaderboardPrizeView | null;
 }
 
 export interface EnrollmentPaymentRow {

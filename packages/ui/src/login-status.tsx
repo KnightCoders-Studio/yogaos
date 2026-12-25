@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import { createPortal } from 'react-dom';
+import { Butterfly } from './loader.js';
 
 const butterfly = '/animations/butterfly.svg';
 const stillButterfly = '/animations/butterfly-static.svg';
@@ -44,12 +45,7 @@ export function LoginStatus({ pending, opening }: { pending: boolean; opening: b
           className="fixed inset-0 z-50 grid place-items-center bg-stone-50/75 dark:bg-stone-950/75 motion-safe:animate-[sectionEnter_160ms_ease-out_both]"
           data-login-transition=""
         >
-          <picture>
-            <source media={reducedMotion} srcSet={stillButterfly} />
-            {/* eslint-disable-next-line @next/next/no-img-element -- Keep the source SVG animation intact. */}
-            <img src={butterfly} alt="" width={328} height={408}
-              style={{ display: 'block', width: 'min(56vw, 40svh, 250px)', height: 'auto' }} />
-          </picture>
+          <Butterfly width="min(56vw, 40svh, 250px)" />
         </div>,
         document.body
       )}

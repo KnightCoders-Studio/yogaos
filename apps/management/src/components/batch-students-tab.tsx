@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
-import {
+import { Loader,
   Toast, Card,
   CardHeader,
   CardTitle,
@@ -269,7 +269,7 @@ export function BatchStudentsTab({
 
           {/* List */}
           {loading ? (
-            <div className="py-8 text-center text-sm text-stone-500">Loading enrolled students…</div>
+            <Loader label="Loading enrolled students…" />
           ) : enrollments.length === 0 ? (
             <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50/70 p-8 text-center dark:border-stone-700 dark:bg-stone-900/40">
               <Users className="mx-auto mb-2 h-6 w-6 text-stone-400" />

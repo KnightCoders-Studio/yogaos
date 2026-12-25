@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 import { leaveOwnerView, readOwnerView, signInStorage } from '../lib/owner-view';
 import {useEffect,useState} from 'react';
 import {usePathname,useRouter} from 'next/navigation';
@@ -23,7 +24,7 @@ export function AcademyAccess({ children }: { children: React.ReactNode }) {
 
   // Keep the public login mounted while its session and redirect are being resolved.
   if (path !== '/login' && (!ready || target)) {
-    return <p role="status" className="w-full py-8 text-sm text-stone-500">Loading your workspace…</p>;
+    return <Loader label="Loading your workspace…" page />;
   }
   return <>{children}</>;
 }

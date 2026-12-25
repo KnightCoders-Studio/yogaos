@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
@@ -94,7 +94,7 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
     if (saved) setEditing(null);
   }
 
-  if (!courses) return <section className={cardStyle}><p className="text-sm text-stone-500">Loading syllabus…</p></section>;
+  if (!courses) return <section className={cardStyle}><Loader label="Loading syllabus…" /></section>;
   if (!courses.length && error) return <section className={cardStyle}><p role="alert" className="text-sm text-red-700">{error}</p></section>;
   if (!courses.length) return <section className={cardStyle}><p className="text-sm text-stone-600">Create a YTTC course first, then plan its syllabus here. <Link className="font-semibold underline" href="/institute">Open Institute Management</Link></p></section>;
 
@@ -129,7 +129,7 @@ export function YttcSyllabusPanel({ token, tenantId }: { token: string; tenantId
     </div>
     {error && <Toast variant="error">{error}</Toast>}
     {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
-    {!data && !error && <p className="text-sm text-stone-500">Loading syllabus…</p>}
+    {!data && !error && <Loader label="Loading syllabus…" />}
 
     {data && tab === 'plan' && <>
       <div className="rounded-xl bg-stone-50 p-4 dark:bg-stone-800/60">

@@ -11,7 +11,7 @@ import type {
   UnifiedWorkspaceChoice,
 } from '@yogaos/contracts';
 import { saveJourney, safeApplication } from '../../lib/journey';
-import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button, LoginStatus, useLoginNavigation } from '@yogaos/ui';
+import { Loader, Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button, LoginStatus, useLoginNavigation } from '@yogaos/ui';
 
 function isSafePath(path: string | undefined): string {
   if (path && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\')) {
@@ -593,9 +593,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-md py-16 text-center text-sm text-stone-500">
-          Loading sign in…
-        </div>
+        <Loader label="Loading sign in…" page />
       }
     >
       <AcademyUnifiedLoginContent />

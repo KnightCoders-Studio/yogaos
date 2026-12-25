@@ -1,8 +1,9 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CalendarCheck, CheckCircle2, Clock, MapPin, Receipt, RefreshCw, Repeat, Star, Timer } from 'lucide-react';
+import { AlertTriangle, CalendarCheck, CheckCircle2, Clock, Gift, MapPin, Receipt, RefreshCw, Repeat, Star, Timer } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { EnrollmentFeeRow, StudentClassesView } from '@yogaos/contracts';
 
@@ -57,7 +58,7 @@ export function StudentClassesPanel({ studentToken }: { studentToken: string }) 
   const fixedCount = (data?.batches ?? []).length - regularCount;
 
   if (error) return <div className={card}><p role="alert" className="text-sm text-red-600">{error}</p><button onClick={() => void load()} className="mt-3 text-sm font-semibold text-emerald-700 underline">Try again</button></div>;
-  if (!data) return <div className="space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-800" />)}</div>;
+  if (!data) return <Loader />;
 
   return <div className="space-y-8">
     {/* My fees */}
@@ -77,6 +78,7 @@ export function StudentClassesPanel({ studentToken }: { studentToken: string }) 
             </div>
             <p className="mt-1 text-sm text-stone-500">{f.branchName}{f.packageName ? ` · ${f.packageName} · ${money(f.packagePrice ?? 0, f.currency)}` : ''}</p>
             <p className={`mt-3 flex items-start gap-2 rounded-xl border px-3 py-2 text-sm ${TONE[line.tone]}`}>{line.tone === 'red' || line.tone === 'amber' ? <AlertTriangle size={15} className="mt-0.5 shrink-0" /> : <CheckCircle2 size={15} className="mt-0.5 shrink-0" />}{line.text}</p>
+            {f.prize && <p className="mt-2 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"><Gift size={15} className="mt-0.5 shrink-0" aria-hidden="true" />{f.prize.percent}% off your next fee, won on the leaderboard.</p>}
             {f.lastPayment && <p className="mt-2 text-xs text-stone-500">Last paid {money(f.lastPayment.amount, f.currency)} on {new Date(f.lastPayment.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · {f.lastPayment.paymentMode.replace('_', ' ')}</p>}
           </article>;
         })}</div>}

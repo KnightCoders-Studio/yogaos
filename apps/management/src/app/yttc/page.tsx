@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -174,7 +174,7 @@ export default function YttcManagement() {
 
     {error && <Toast variant="error">{error}</Toast>}
     {message && <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>}
-    {!data ? <p>{error ? 'YTTC data unavailable. Refresh to retry.' : 'Loading YTTC records…'}</p> : <>
+    {!data ? error ? <p>YTTC data unavailable. Refresh to retry.</p> : <Loader page /> : <>
       {view === 'setup' && <section key="yttc-setup" className={`${cardStyle} space-y-5 animate-tab-enter`}>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">YTTC batches</h2><p className="mt-1 text-sm text-stone-500">Assign a YTTC batch to its course. No dates needed.</p></div><button type="button" onClick={() => setShowPublish(value => !value)} className={buttonStyle}>{showPublish ? 'Close form' : '+ Assign batch to course'}</button></div>
         {(showPublish || !offerings.length) && (!hasCourse || !hasBatch) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Before assigning: {!hasCourse && <><Link className="font-semibold underline" href={institute('courses')}>open a YTTC course for admissions</Link> (create one, or edit a draft course and set its Admission status to OPEN)</>}{!hasCourse && !hasBatch ? ' and ' : ''}{!hasBatch && <Link className="font-semibold underline" href="/classes/new?category=YTTC">{busyBatches ? 'create a new YTTC batch (the current ones are already assigned)' : 'create a YTTC batch'}</Link>}.</div>}

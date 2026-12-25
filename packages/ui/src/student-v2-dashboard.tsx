@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from './loader.js';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Toast } from './toast.js';
@@ -172,6 +173,8 @@ export interface StudentV2DashboardViewProps {
   practiceSlot?: React.ReactNode;
   paymentsSlot?: React.ReactNode;
   /** Phones: shown on the overview instead of the row of tabs, for apps that have their own bottom bar. */
+  /** Extra links after the sections, such as a page of its own. */
+  navEndSlot?: React.ReactNode;
   phoneMenuSlot?: React.ReactNode;
   admissionsSlot?: React.ReactNode;
   /** Studio classes (regular & fixed-duration) with fee plans and the student's own fees. */
@@ -272,6 +275,7 @@ export function StudentV2DashboardView({
   practiceSlot,
   paymentsSlot,
   phoneMenuSlot,
+  navEndSlot,
   admissionsSlot,
   classesSlot,
   shopSlot,
@@ -713,6 +717,7 @@ export function StudentV2DashboardView({
             </button>
           );
         })}
+        {navEndSlot}
       </nav>
 
       {/* Errors */}
@@ -735,16 +740,7 @@ export function StudentV2DashboardView({
       )}
 
       {loading && !dashboard ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Card key={i} className="animate-pulse">
-              <CardContent className="p-5 space-y-2">
-                <div className="h-3 w-24 rounded bg-stone-200 dark:bg-stone-800" />
-                <div className="h-7 w-12 rounded bg-stone-200 dark:bg-stone-800" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <Loader page />
       ) : dashboard ? (
         <>
           {activeSection === 'v2-dashboard' && (

@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 import { AdmissionDecision } from '../../components/admission-decision';
 import { staffAccess } from '../../lib/staff-access';
 import { useSearchParams } from 'next/navigation';
@@ -20,7 +20,7 @@ const Status = ({ value }: { value: string }) => (
 );
 export default function Admissions() {
   return (
-    <Suspense fallback={<p>Loading admissions…</p>}>
+    <Suspense fallback={<Loader label="Loading admissions…" page />}>
       <AdmissionsView />
     </Suspense>
   );
@@ -153,7 +153,7 @@ function AdmissionsView() {
         <Toast variant="success" onClose={() => setMessage('')}>{message}</Toast>
       )}
       {!data || data.tab !== tab ? (
-        <p>{error ? 'Unable to load this section.' : 'Loading…'}</p>
+        error ? <p>Unable to load this section.</p> : <Loader />
       ) : tab === 'courses' ? (
         <>
           <section className="grid gap-4 sm:grid-cols-3">

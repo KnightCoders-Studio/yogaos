@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   DailyCollectionSummary,
   PaymentTransactionDetails,
@@ -270,9 +270,7 @@ export default function BillingDashboardPage() {
             Refunds, fee reminders, online payment gateway, daily cash check and GST settings.
           </p>
           {loading && (
-            <p role="status" className="mt-1 text-xs font-medium text-stone-400 animate-pulse">
-              Loading billing data…
-            </p>
+            <Loader label="Loading billing data…" over />
           )}
         </div>
         <div className="flex items-center gap-3">

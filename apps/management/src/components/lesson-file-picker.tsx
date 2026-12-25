@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import { useEffect, useState } from 'react';
 import { FileText, Film, Music, UploadCloud, X } from 'lucide-react';
@@ -69,7 +70,7 @@ function Chooser({ token, tenantId, onPick, onClose }: { token: string; tenantId
     <div className="space-y-4">
       <div role="group" aria-label="Type of file" className="flex flex-wrap gap-2">{(Object.keys(KINDS) as Kind[]).map((k) => <button key={k} type="button" aria-pressed={kind === k} disabled={busy} onClick={() => { if (k === kind) return; setKind(k); setPage(1); setResult(null); setError(''); }} className={kind === k ? buttonStyle : secondaryStyle}>{KINDS[k].label}</button>)}</div>
       <input aria-label="Search files" placeholder="Search by name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className={inputStyle} />
-      {!result ? <p className="py-6 text-center text-sm text-stone-500">Loading files…</p>
+      {!result ? <Loader label="Loading files…" />
         : !result.rows.length ? <p className="py-6 text-center text-sm text-stone-500">{search.trim() ? 'No file with this name.' : `No ${label === 'PDF' ? 'PDF' : label.toLowerCase()} yet. Upload the first one below.`}</p>
           : <ul className="divide-y divide-stone-200 dark:divide-stone-800">{result.rows.map((f) => <li key={f.id}><button type="button" disabled={busy} onClick={() => onPick({ id: f.id, title: f.title })} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-stone-100 dark:hover:bg-stone-800"><Icon size={18} className="shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden /><span className="min-w-0 flex-1 truncate font-medium">{f.title}</span><span className="shrink-0 text-xs text-stone-500">{size(f.fileSize)}</span></button></li>)}</ul>}
       {result && result.pages > 1 && <div className="flex items-center justify-between text-sm"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={secondaryStyle}>Previous</button><span>{page} of {result.pages}</span><button type="button" disabled={page >= result.pages} onClick={() => setPage(page + 1)} className={secondaryStyle}>Next</button></div>}

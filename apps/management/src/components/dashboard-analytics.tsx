@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -47,7 +48,7 @@ export function DashboardAnalyticsView({ range, branchId, refresh, showMoneyLink
   }, [range, branchId, refresh]);
 
   if (error) return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</p>;
-  if (!data) return <div role="status" aria-label="Loading charts" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-900" />)}<div className="h-72 animate-pulse rounded-2xl bg-stone-100 sm:col-span-2 xl:col-span-4 dark:bg-stone-900" /></div>;
+  if (!data) return <Loader page />;
 
   const { totals, previous, buckets, sources, classes } = data, before = RANGES.find(([key]) => key === data.range)![2];
   const money = (n: number) => n.toLocaleString('en-IN', { style: 'currency', currency: data.currency, maximumFractionDigits: Number.isInteger(n) ? 0 : 2 });

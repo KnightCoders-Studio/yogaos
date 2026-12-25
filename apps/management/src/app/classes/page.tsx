@@ -5,7 +5,7 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import {
+import { Loader,
   Toast, Card,
   CardContent,
   Button,
@@ -322,19 +322,7 @@ export default function ClassesAndBatchesPage() {
 
       {/* Loading State */}
       {loading ? (
-        <Card>
-          <CardContent className="p-0 divide-y divide-stone-100 dark:divide-stone-800">
-            {[1, 2, 3, 4].map((row) => (
-              <div key={row} className="flex items-center justify-between gap-4 px-5 py-4">
-                <div className="space-y-2 flex-1">
-                  <div className="h-4 w-48 animate-pulse rounded bg-stone-200 dark:bg-stone-800" />
-                  <div className="h-3 w-72 animate-pulse rounded bg-stone-100 dark:bg-stone-900" />
-                </div>
-                <div className="h-8 w-28 animate-pulse rounded bg-stone-100 dark:bg-stone-900" />
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        <Loader page />
       ) : batches.length === 0 ? (
         /* Empty State */
         <Card>

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PaymentMode, PaymentStatus, ReconciliationStatus, prisma } from '@yogaos/database';
+import { PaymentMode, PaymentStatus, ReconciliationStatus, prisma, type Prisma } from '@yogaos/database';
 import type {
   BatchFeesSummary,
   EnrollmentFeeRow,
@@ -37,7 +37,8 @@ const FEE_INCLUDE = {
     orderBy: { paidAt: 'desc' as const },
     select: { amount: true, paidAt: true, paymentMode: true, receiptNumber: true, periodEnd: true },
   },
-} as const;
+  leaderboardPrizes: { where: { usedAt: null }, orderBy: [{ percent: 'desc' as const }, { month: 'asc' as const }], take: 1, select: { id: true, month: true, rank: true, percent: true } },
+} satisfies Prisma.BatchEnrollmentInclude;
 
 /** Latest day covered by completed fee payments. */
 export function paidUntilFrom(payments: Array<{ periodEnd: Date | null }> | undefined): string | null {
@@ -137,6 +138,7 @@ export class BatchFeesService {
         ? { amount: Number(last.amount), paidAt: last.paidAt.toISOString(), paymentMode: last.paymentMode, receiptNumber: last.receiptNumber ?? null }
         : null,
       totalPaid: (e.payments ?? []).reduce((sum: number, p: any) => sum + Number(p.amount), 0),
+      prize: e.leaderboardPrizes?.[0] ?? null,
     };
   }
 
@@ -278,7 +280,9 @@ export class BatchFeesService {
       batchEndDate,
       periodStart: dto.periodStart,
     });
-    const amount = Math.round((dto.amount ?? Number(pkg.effectivePrice)) * 100) / 100;
+    const prize = dto.prizeId ? await prisma.leaderboardPrize.findFirst({ where: { id: dto.prizeId, tenantId, batchEnrollmentId: enrollment.id, usedAt: null } }) : null;
+    if (dto.prizeId && !prize) throw new BadRequestException('This leaderboard discount was already used. Refresh and try again.');
+    const amount = Math.round((dto.amount ?? Number(pkg.effectivePrice) * (1 - (prize?.percent ?? 0) / 100)) * 100) / 100;
     if (!(amount > 0)) throw new BadRequestException('Enter the amount received.');
 
     const created = await prisma.$transaction(async (tx) => {
@@ -298,10 +302,14 @@ export class BatchFeesService {
           idempotencyKey: dto.idempotencyKey,
           status: PaymentStatus.COMPLETED,
           recordedByUserId: actorUserId,
-          notes: dto.notes?.trim() || `Class fee · ${enrollment.batch.name} · ${pkg.name} (${periodStart} to ${periodEnd})`,
+          notes: dto.notes?.trim() || `Class fee · ${enrollment.batch.name} · ${pkg.name} (${periodStart} to ${periodEnd})${prize ? ` · ${prize.percent}% leaderboard discount` : ''}`,
           reconciliationStatus: ReconciliationStatus.MANUALLY_RECONCILED,
         },
       });
+      if (prize) {
+        const { count } = await tx.leaderboardPrize.updateMany({ where: { id: prize.id, usedAt: null }, data: { usedAt: payment.paidAt, paymentId: payment.id } });
+        if (!count) throw new BadRequestException('This leaderboard discount was already used. Refresh and try again.');
+      }
       await tx.batchEnrollment.update({
         where: { id: enrollment.id },
         data: {
@@ -322,7 +330,7 @@ export class BatchFeesService {
       action: 'BATCH_FEE_RECORDED',
       resourceType: 'PaymentTransaction',
       resourceId: created.id,
-      details: { enrollmentId, batchId: enrollment.batchId, studentId: enrollment.studentId, amount, periodStart, periodEnd, paymentMode: dto.paymentMode },
+      details: { enrollmentId, batchId: enrollment.batchId, studentId: enrollment.studentId, amount, periodStart, periodEnd, paymentMode: dto.paymentMode, ...(prize ? { leaderboardDiscount: prize.percent } : {}) },
     });
 
     const fresh = await prisma.batchEnrollment.findFirstOrThrow({ where: { id: enrollmentId, tenantId }, include: FEE_INCLUDE });

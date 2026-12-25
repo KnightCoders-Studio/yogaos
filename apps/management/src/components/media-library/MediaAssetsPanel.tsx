@@ -4,7 +4,7 @@ import {loadRecentLibraryItems} from '../../lib/recent-library-items';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Button, Badge } from '@yogaos/ui';
 import {MediaItemFolderMenu} from './MediaItemFolderMenu';
 import type { MediaPurpose, MediaSourceKind, MediaType } from '@yogaos/contracts';
 
@@ -473,7 +473,7 @@ export function MediaAssetsPanel({
       )}
 
       {loading ? (
-        <div className="py-16 text-center text-sm text-stone-500">Loading media assets...</div>
+        <Loader label="Loading media assets…" />
       ) : mediaList.length === 0 ? (
         <div className="rounded-lg border border-dashed border-stone-300 py-16 text-center">
           <h3 className="text-base font-semibold text-stone-800">{recentIds!==undefined?'No recently opened assets':'No media assets found'}</h3>

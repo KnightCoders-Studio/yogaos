@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -60,7 +61,7 @@ export default function PublicBatchDetailPage() {
   }, [slug, batchId]);
 
   if (loading) {
-    return <main className="mx-auto max-w-4xl px-4 py-20 text-center text-sm text-stone-500">Loading class details…</main>;
+    return <Loader page />;
   }
 
   if (error || !batch || !studio) {

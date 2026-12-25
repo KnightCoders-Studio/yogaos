@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Award, Flame, Plus, RefreshCw } from 'lucide-react';
@@ -70,13 +70,7 @@ export function StudentEngagementPanel({
 
   if (loading && !bundle) {
     return (
-      <section className="rounded-2xl border border-stone-200/90 bg-white p-5 space-y-3 dark:border-stone-800 dark:bg-stone-900">
-        <div className="yoga-skeleton h-5 w-52 rounded-lg" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="yoga-skeleton h-36 rounded-2xl" />
-          <div className="yoga-skeleton h-36 rounded-2xl" />
-        </div>
-      </section>
+      <Loader />
     );
   }
 

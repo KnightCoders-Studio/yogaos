@@ -1,4 +1,5 @@
 "use client";
+import { Loader } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -49,9 +50,7 @@ export default function InstructorSequencesPage() {
 
   if (isLoading)
     return (
-      <p className="p-6 text-sm text-stone-500">
-        Loading instructor workspace…
-      </p>
+      <Loader label="Loading instructor workspace…" page />
     );
   if (activeRole !== "INSTRUCTOR" && activeRole !== "THERAPIST") {
     return (
@@ -117,9 +116,7 @@ export default function InstructorSequencesPage() {
         </p>
       )}
       {loading ? (
-        <p className="rounded-2xl border bg-white p-8 text-center text-sm text-stone-500">
-          Loading assigned batches…
-        </p>
+        <Loader label="Loading assigned batches…" />
       ) : batches.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center">
           <h3 className="font-semibold text-stone-900">

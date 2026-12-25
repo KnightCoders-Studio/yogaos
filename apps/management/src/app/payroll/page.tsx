@@ -10,7 +10,7 @@ import type {
   PayrollOverviewResponse,
   TeacherPayoutDetails,
 } from '@yogaos/contracts';
-import {
+import { Loader,
   Toast, Badge,
   Button,
   Card,
@@ -382,7 +382,7 @@ export default function PayrollPage() {
                   {loading ? (
                     <tr>
                       <td colSpan={6} className="px-4 py-8 text-center text-stone-500">
-                        Loading teacher payroll...
+                        <Loader />
                       </td>
                     </tr>
                   ) : !overview || overview.teachers.length === 0 ? (

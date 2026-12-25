@@ -989,6 +989,24 @@ export class ApiClient {
     });
   }
 
+  /** Leaderboards of the signed-in student's own batches. `month` is YYYY-MM, this month by default. */
+  async getStudentLeaderboards(studentToken: string, month?: string): Promise<import('@yogaos/contracts').StudentLeaderboards> {
+    return this.request(`/public/student-portal/leaderboard${month ? `?month=${month}` : ''}`, { headers: { Authorization: `Bearer ${studentToken}` } });
+  }
+  async getClassmate(studentToken: string, studentId: string): Promise<import('@yogaos/contracts').ClassmateProfile> {
+    return this.request(`/public/student-portal/classmates/${studentId}`, { headers: { Authorization: `Bearer ${studentToken}` } });
+  }
+  async getStudentAttendance(studentToken: string): Promise<import('@yogaos/contracts').StudentAttendanceView> {
+    return this.request('/public/student-portal/attendance', { headers: { Authorization: `Bearer ${studentToken}` } });
+  }
+  /** Leaderboard of a batch for staff. */
+  async getBatchLeaderboard(batchId: string, month?: string): Promise<import('@yogaos/contracts').BatchLeaderboard & { thisMonth: string }> {
+    return this.request(`/classes/batches/${batchId}/leaderboard${month ? `?month=${month}` : ''}`);
+  }
+  async setLeaderboardPrizes(batchId: string, percents: number[]): Promise<{ percents: number[] }> {
+    return this.request(`/classes/batches/${batchId}/leaderboard/prizes`, { method: 'PUT', body: JSON.stringify({ percents }) });
+  }
+
   /** Fees of every active/paused student in a batch (regular monthly or fixed-duration). */
   async getBatchFees(batchId: string, dueSoonDays?: number): Promise<BatchFeesSummary> {
     const q = dueSoonDays != null ? `?dueSoonDays=${dueSoonDays}` : '';

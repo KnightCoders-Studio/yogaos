@@ -1,4 +1,5 @@
 "use client";
+import { Loader } from '@yogaos/ui';
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -65,7 +66,7 @@ export function AssignedLiveFlowControls({
         Automatic class flow
       </p>
       {loading ? (
-        <p className="mt-2 text-sm">Loading your assigned sequence…</p>
+        <Loader label="Loading your assigned sequence…" />
       ) : error ? (
         <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-300">
           {error}

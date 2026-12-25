@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import { saveJourney } from '../../lib/journey';
-import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
+import { Loader, Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
 
 function ActivateForm() {
   const router = useRouter();
@@ -149,7 +149,7 @@ export default function StudentActivatePage() {
   return (
     <Suspense
       fallback={
-        <div className="py-12 text-center text-sm text-stone-500">Loading activation form…</div>
+        <Loader label="Loading activation form…" page />
       }
     >
       <ActivateForm />

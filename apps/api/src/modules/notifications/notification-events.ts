@@ -116,7 +116,7 @@ export async function updateNotes(now: Date, owners: Owners): Promise<Note[]> {
   const since = { gte: new Date(now.getTime() - LOOK_BACK) }, live = { organization: { deletedAt: null } };
   const name = { select: { fullName: true } } as const, zone = { select: { timezone: true } } as const;
   const own = (tenantId: string) => owners.get(tenantId) ?? [];
-  const [cancelled, audits, enrollments, trainees, batches, absent, absentYttc, certificates] = await Promise.all([
+  const [cancelled, audits, enrollments, trainees, batches, absent, absentYttc, certificates, prizes] = await Promise.all([
     prisma.classSessionInstance.findMany({
       // Classes removed by a new timetable are covered by the timetable alert.
       where: { ...live, status: 'CANCELLED', updatedAt: since, startTimestamp: { gt: now, lt: new Date(now.getTime() + 7 * DAY) }, NOT: { cancellationReason: { startsWith: 'Weekly schedule' } } },
@@ -129,6 +129,7 @@ export async function updateNotes(now: Date, owners: Owners): Promise<Note[]> {
     prisma.sessionAttendance.findMany({ where: { ...live, status: 'ABSENT', updatedAt: since, session: { startTimestamp: { gte: new Date(now.getTime() - 2 * DAY) } }, student: usableStudent }, select: { tenantId: true, studentId: true, session: { select: { id: true, title: true, startTimestamp: true, batch: { select: { name: true } } } }, organization: zone } }),
     prisma.courseLessonProgress.findMany({ where: { ...live, attendance: 'ABSENT', updatedAt: since, enrollment: { rel_studentId: usableStudent } }, select: { id: true, tenantId: true, attendedOn: true, lesson: { select: { title: true } }, enrollment: { select: { studentId: true } } } }),
     prisma.instituteCertificate.findMany({ where: { ...live, createdAt: since }, select: { id: true, tenantId: true, courseName: true, rel_enrollmentId: { select: { studentId: true } } } }),
+    prisma.leaderboardPrize.findMany({ where: { ...live, createdAt: since, enrollment: { student: usableStudent } }, select: { id: true, tenantId: true, rank: true, percent: true, enrollment: { select: { studentId: true, batch: { select: { name: true } } } } } }),
   ]);
   const [payments, unconfirmed, requests, payouts, orders, refunds, leads, applications, jobs] = await Promise.all([
     prisma.paymentTransaction.findMany({ where: { ...live, status: 'COMPLETED', updatedAt: since, createdAt: { gte: new Date(now.getTime() - 30 * DAY) } }, select: { id: true, tenantId: true, studentId: true, amount: true, currency: true, recordedByUserId: true, student: name } }),
@@ -182,6 +183,8 @@ export async function updateNotes(now: Date, owners: Owners): Promise<Note[]> {
   for (const a of absent) notes.push(toStudent(a.tenantId, a.studentId, { key: `absent:${a.session.id}`, title: 'You were marked absent', body: `${a.session.title || a.session.batch?.name || 'Yoga class'}, ${dayAndTime(a.session.startTimestamp, a.organization.timezone)}. Tell your teacher if this is wrong.`, href: '/student' }));
   for (const a of absentYttc) notes.push(toStudent(a.tenantId, a.enrollment.studentId, { key: `absent:${a.id}:${a.attendedOn}`, title: 'You were marked absent', body: `${a.lesson.title}${a.attendedOn ? `, ${dayText(a.attendedOn)}` : ''}. Tell your teacher if this is wrong.`, href: '/training' }));
   for (const c of certificates) notes.push(toStudent(c.tenantId, c.rel_enrollmentId.studentId, { key: `certificate:${c.id}`, title: 'Your certificate is ready', body: `Congratulations on completing ${c.courseName}.`, href: '/training' }));
+
+  for (const p of prizes) notes.push(toStudent(p.tenantId, p.enrollment.studentId, { key: `prize:${p.id}`, title: `You finished ${['1st', '2nd', '3rd'][p.rank - 1]} in your batch`, body: `${p.percent}% off your next fee for ${p.enrollment.batch.name}. Well done!`, href: '/leaderboard' }));
 
   for (const p of payments) {
     const sum = amount(Number(p.amount), p.currency);

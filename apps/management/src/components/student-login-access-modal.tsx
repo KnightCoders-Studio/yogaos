@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getApiClient } from '@yogaos/api-client';
 import type { StudentLoginAccessSummary } from '@yogaos/contracts';
-import { Toast, Badge, Button } from '@yogaos/ui';
+import { Loader, Toast, Badge, Button } from '@yogaos/ui';
 import { Copy, KeyRound, X } from 'lucide-react';
 
 interface StudentLoginAccessModalProps {
@@ -80,7 +80,7 @@ export function StudentLoginAccessModal({
           <button type="button" disabled={busy} onClick={onClose} aria-label="Close" className="rounded p-1"><X size={18}/></button>
         </header>
         {error && <Toast variant="error">{error}</Toast>}
-        {!summary && !error && <p role="status" className="text-sm text-stone-500">Loading login access?</p>}
+        {!summary && !error && <Loader />}
         {summary && <>
           <dl className="space-y-2 rounded-lg border border-stone-200 p-3 text-sm dark:border-stone-700">
             <div><dt className="text-xs text-stone-500">Login ID</dt><dd className="break-all font-medium">{summary.loginId || summary.email || summary.mobilePhone}</dd></div>

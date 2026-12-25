@@ -21,7 +21,8 @@ import {
   AlertTriangle, ArrowUp, ArrowUpRight, AudioLines, CalendarDays, Check, Copy, Database, FolderKanban, GitBranch,
   Info, ListTodo, Loader2, MessageSquarePlus, Mic, RefreshCw, Settings, Square, Target, X,
 } from "lucide-react";
-import { Avatar, Button, Select, Skeleton } from "@/components/ui";
+import { Loader } from "@yogaos/ui";
+import { Avatar, Button, Select } from "@/components/ui";
 import { useMe } from "@/components/providers";
 import { Markdown } from "@/components/assistant/markdown";
 import { useLeoStatus } from "@/lib/leo/useLeoStatus";
@@ -129,9 +130,7 @@ export function LeoChat({ variant = "page", className, onNavigate }: LeoChatProp
   if (statusQuery.isLoading) {
     return (
       <div className={cn(frame, "gap-3 p-5")}>
-        <Skeleton className="h-10 w-1/2" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-24 w-full" />
+        <Loader />
       </div>
     );
   }

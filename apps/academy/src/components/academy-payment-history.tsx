@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { downloadInvoicePdf } from '@yogaos/api-client';
@@ -47,7 +48,7 @@ export function AcademyPaymentHistory({ token }: { token: string }) {
       <button className={secondaryStyle} onClick={refresh} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh payments'}</button>
     </div>
     {error && <p role="alert" className="text-red-600">{error}</p>}
-    {loading ? <p role="status">Loading payment history…</p> : rows?.length ? rows.map(invoice => <article key={invoice.id} className={cardStyle}>
+    {loading ? <Loader label="Loading payment history…" /> : rows?.length ? rows.map(invoice => <article key={invoice.id} className={cardStyle}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="font-semibold">{invoice.title}</h3><p className="text-sm text-stone-500">{invoice.institute} · {invoice.invoiceNumber} · {date(invoice.issueDate)}</p></div>
         <span className="rounded-full bg-stone-100 px-3 py-1 text-xs text-stone-900">{invoice.status.replaceAll('_', ' ')}</span>

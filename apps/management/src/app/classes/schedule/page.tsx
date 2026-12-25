@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Button } from '@yogaos/ui';
+import { Loader, Toast, Button } from '@yogaos/ui';
 import { Plus } from 'lucide-react';
 import type {
   SessionDetails,
@@ -155,9 +155,7 @@ export default function ScheduleCalendarPage() {
 
   if (!mounted) {
     return (
-      <div className="w-full py-8 text-center text-sm text-stone-500">
-        Loading schedule calendar...
-      </div>
+      <Loader label="Loading schedule calendar…" page />
     );
   }
 
@@ -301,9 +299,7 @@ export default function ScheduleCalendarPage() {
           onSelectSession={(s) => (isYttcEntry(s) ? setSelectedYttc(s.id) : setSelectedSession(s))}
         />
       ) : (
-        <div className="rounded-xl border border-stone-200 bg-white py-10 text-center text-sm text-stone-500 dark:border-stone-800 dark:bg-stone-900">
-          Loading studio calendar…
-        </div>
+        <Loader label="Loading studio calendar…" />
       )}
 
       {yttcEntry && <YttcClassModal entry={yttcEntry} onClose={() => setSelectedYttc('')} />}

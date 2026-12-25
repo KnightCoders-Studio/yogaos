@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link';
 import { AlarmClock, Bell, CalendarClock, Check, CheckCircle2, Clock, ExternalLink, Loader2, MessageCircle, MoreVertical, Pencil, Phone, Plus, RefreshCw, Repeat, Send, Trash2, Users, XCircle, type LucideIcon } from 'lucide-react';
 import type { CreateReminderInput, ReminderCategory, ReminderItem, ReminderTemplateItem } from '@yogaos/contracts';
-import { Toast, Button, Card, CardDescription, CardHeader, CardTitle, SkeletonCard } from '@yogaos/ui';
+import { Loader, Toast, Button, Card, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 import { canOpenStaffPath, staffAccess } from '../../lib/staff-access';
 import type { ChartColor } from '../../components/dashboard-charts';
@@ -149,7 +149,7 @@ export default function RemindersPage() {
     await load();
   };
 
-  if (isLoading) return <div className="space-y-3 py-4">{[1, 2, 3].map((k) => <SkeletonCard key={k} lines={2} />)}</div>;
+  if (isLoading) return <Loader page />;
   if (!ready) return <Card className="mx-auto mt-10 max-w-lg"><CardHeader><CardTitle>Sign in required</CardTitle><CardDescription>Sign in to see your reminders.</CardDescription></CardHeader></Card>;
 
   const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
@@ -228,7 +228,7 @@ export default function RemindersPage() {
       {kinds.map((k) => <button key={k} type="button" aria-pressed={chosen === k} onClick={() => setKind(k)} className={chip(chosen === k)}>{(REMINDER_KINDS[k] ?? REMINDER_KINDS.GENERAL).label} ({list.filter((r) => r.category === k).length})</button>)}
     </div>}
 
-    {loading ? <div className="space-y-3">{[1, 2, 3].map((k) => <SkeletonCard key={k} lines={2} />)}</div>
+    {loading ? <Loader />
       : shown.length ? sections.map((s) => <section key={s.id} aria-label={VIEWS.find((v) => v.id === s.id)!.label}>
         <h2 className={`mb-2 text-sm font-bold ${s.id === 'late' ? 'text-rose-700 dark:text-rose-400' : 'text-stone-700 dark:text-stone-300'}`}>{VIEWS.find((v) => v.id === s.id)!.label}</h2>
         <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">{s.items.map(row)}</ul>

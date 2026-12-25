@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock, GraduationCap } from 'lucide-react';
@@ -67,7 +67,7 @@ export function YttcCoursesPanel({ token, onEnrolled }: { token: string; onEnrol
 
       {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
       {notice && <Toast variant="success" onClose={() => setNotice('')}>{notice}</Toast>}
-      {courses === null && <p className="mt-4 text-sm text-stone-500">Loading courses…</p>}
+      {courses === null && <Loader label="Loading courses…" />}
       {courses && courses.length === 0 && !error && <p className="mt-4 rounded-xl bg-stone-50 p-4 text-sm text-stone-600 dark:bg-stone-800 dark:text-stone-300">No YTTC course is open right now. Check back soon or ask the studio.</p>}
 
       {enrolled.length > 0 && (

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Boxes, CalendarCheck, CalendarDays, ChevronRight, Download, GraduationCap, HandCoins, Loader2, MessageCircleQuestion, Receipt, RefreshCw, ShieldAlert, ShoppingBag, UserCheck, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { ReportCard, ReportKey, ReportsOverviewResponse } from '@yogaos/contracts';
-import { Button, Card, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
+import { Loader, Button, Card, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 import { CHART, type ChartColor } from '../../components/dashboard-charts';
 
@@ -133,7 +133,7 @@ export default function ReportsPage() {
       </Link>)}
     </section>}
 
-    {!data ? !error && <div role="status" aria-label="Loading reports" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">{Array.from({ length: 12 }, (_, i) => <div key={i} className="h-60 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-900" />)}</div>
+    {!data ? !error && <Loader page />
       : <div aria-busy={busy} className={`grid grid-cols-2 gap-3 transition-opacity sm:gap-4 lg:grid-cols-3 xl:grid-cols-4 ${busy ? 'opacity-60' : ''}`}>
         {data.cards.map((card) => {
           const { title, about, href, Icon, color } = REPORTS[card.key], [main, ...rest] = card.stats;

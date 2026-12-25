@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -91,7 +91,7 @@ export default function TeacherAttendancePage() {
       )}
       {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
       {!rows ? (
-        <div className="h-32 animate-pulse rounded-2xl bg-stone-100 dark:bg-stone-800" />
+        <Loader />
       ) : rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-stone-300 p-8 text-center text-sm text-stone-500 dark:border-stone-700">
           No classes in your batches in the last 7 days.
@@ -188,7 +188,7 @@ function ClassAttendanceCard({ row, tz, open, onToggle, client, onSaved }: {
           {err && <Toast variant="error" onClose={() => setErr('')}>{err}</Toast>}
           {msg && <Toast variant="success" onClose={() => setMsg('')}>{msg}</Toast>}
           {!roster ? (
-            <div className="h-20 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-800" />
+            <Loader />
           ) : students.length === 0 ? (
             <p className="text-sm text-stone-500">No students are enrolled in this batch for this date.</p>
           ) : (

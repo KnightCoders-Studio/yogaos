@@ -311,6 +311,7 @@ model Organization {
 
   studentFaces      StudentFace[]
   studentPhotos     StudentPhoto[]
+  leaderboardPrizes LeaderboardPrize[]
   cameraRuns        CameraRun[]
   staffFaces        StaffFace[]
   teacherAttendance TeacherAttendance[]
@@ -935,6 +936,10 @@ model ClassBatch {
   updatedAt                DateTime          @updatedAt
   deletedAt                DateTime?
   defaultSequenceVersionId String?
+  /// Percent off the next fee for places 1, 2 and 3 of the monthly leaderboard; empty = no prizes
+  leaderboardPercents      Int[]             @default([])
+  /// Last month (YYYY-MM) whose prizes were given; null while prizes are off
+  leaderboardClosedMonth   String?
 
   organization           Organization           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   classType              ClassType?             @relation(fields: [classTypeId], references: [id], onDelete: SetNull)
@@ -1241,12 +1246,35 @@ model BatchEnrollment {
   payments          PaymentTransaction[]
   createdByUser     User?                @relation("BatchEnrollmentCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
   attendanceRecords SessionAttendance[]
+  leaderboardPrizes LeaderboardPrize[]
 
   @@index([tenantId, batchId, status])
   @@index([tenantId, studentId, status])
   @@index([tenantId, branchId])
   @@index([pricingPackageId])
   @@index([legacySourceType, legacySourceId])
+}
+
+/// Discount a student won with a top place on their batch's leaderboard of one month.
+model LeaderboardPrize {
+  id                String    @id @default(uuid())
+  tenantId          String
+  batchEnrollmentId String
+  /// YYYY-MM
+  month             String
+  rank              Int
+  percent           Int
+  minutes           Int
+  usedAt            DateTime?
+  /// PaymentTransaction the discount was used on
+  paymentId         String?
+  createdAt         DateTime  @default(now())
+
+  organization Organization    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  enrollment   BatchEnrollment @relation(fields: [batchEnrollmentId], references: [id], onDelete: Cascade)
+
+  @@unique([batchEnrollmentId, month])
+  @@index([tenantId, createdAt])
 }
 
 /// Time a person was connected to the video room of an online class, added up over every join.

@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
@@ -76,7 +76,7 @@ export function StockLedger({ token, tenant, products, onRecord }: { token: stri
       <select aria-label="Type" className={inputStyle} value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}><option value="">All types</option>{Object.entries(MOVEMENT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
     </div>
     {error && <Toast variant="error">{error}</Toast>}
-    {!rows ? <p className="py-8 text-center text-stone-500">{error ? '' : 'Loading movements…'}</p> : !rows.length ? <p className="py-8 text-center text-stone-500">No stock movements here.</p>
+    {!rows ? !error && <Loader /> : !rows.length ? <p className="py-8 text-center text-stone-500">No stock movements here.</p>
       : <ul className="mt-4 divide-y divide-stone-200 text-sm dark:divide-stone-800">{rows.map((m) => <li key={m.id} className="flex items-center justify-between gap-3 py-3">
         <div className="min-w-0"><p><strong>{m.productName}</strong> <span className="font-mono text-xs text-stone-500">{m.sku}</span></p><p className="text-xs text-stone-500">{new Date(m.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} · {m.reason}{m.unitCostMinor !== null ? ` · ${money(m.unitCostMinor)} each` : ''}{m.by ? ` · ${m.by}` : ''}</p></div>
         <div className="shrink-0 text-right"><strong className={m.kind === 'IN' ? 'text-emerald-700' : 'text-amber-700'}>{m.kind === 'IN' ? '+' : '−'}{m.quantity} {m.unit}</strong><span className="block text-xs text-stone-500">{MOVEMENT_LABELS[m.type] ?? m.type}</span></div>

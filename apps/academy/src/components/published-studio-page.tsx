@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { getApiClient } from '@yogaos/api-client';
 import type { PublicStudioWebsitePayload } from '@yogaos/contracts';
-import { StudioWebsiteRenderer } from '@yogaos/ui';
+import { Loader, StudioWebsiteRenderer } from '@yogaos/ui';
 
 export function PublishedStudioPage({
   slug,
@@ -56,14 +56,7 @@ export function PublishedStudioPage({
 
   if (loading) {
     return (
-      <main className="mx-auto max-w-6xl px-4 py-12 space-y-6">
-        <div className="yoga-skeleton h-56 w-full rounded-3xl" />
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-          <div className="yoga-skeleton h-40 rounded-2xl" />
-          <div className="yoga-skeleton h-40 rounded-2xl" />
-          <div className="yoga-skeleton h-40 rounded-2xl" />
-        </div>
-      </main>
+      <Loader page />
     );
   }
 

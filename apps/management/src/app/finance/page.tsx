@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
 import type { FinanceDashboardResponse } from '@yogaos/contracts';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, SkeletonCard, SkeletonTable } from '@yogaos/ui';
+import { Loader, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@yogaos/ui';
 import { useAuth } from '../../context/auth-context';
 
 function money(amount: number, currency = 'INR') {
@@ -109,12 +109,7 @@ export default function UnifiedFinancePage() {
 
   if (isLoading || loading) {
     return (
-      <div className="space-y-6 py-2">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((k) => <SkeletonCard key={k} lines={2} />)}
-        </div>
-        <SkeletonTable rows={5} cols={6} />
-      </div>
+      <Loader page />
     );
   }
 

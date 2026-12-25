@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Card, CardContent, Button } from '@yogaos/ui';
+import { Loader, Card, CardContent, Button } from '@yogaos/ui';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import type { BatchDetails, BranchDetails, InstructorSummary } from '@yogaos/contracts';
 import { BatchForm } from '../../../../../components/batch-form';
@@ -86,16 +86,7 @@ export default function EditBatchPage({ params }: { params: Promise<{ id: string
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {loading ? (
-        <div className="space-y-4">
-          <div className="h-8 w-64 animate-pulse rounded-lg bg-stone-200 dark:bg-stone-800" />
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="h-56 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-900" />
-              <div className="h-48 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-900" />
-            </div>
-            <div className="lg:col-span-4 h-72 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-900" />
-          </div>
-        </div>
+        <Loader page />
       ) : error || !batch ? (
         <Card>
           <CardContent className="p-6 space-y-4">

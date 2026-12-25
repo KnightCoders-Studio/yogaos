@@ -5,7 +5,7 @@ import { useLeoRefresh } from '@/lib/leo/use-leo-refresh';
 import Link from 'next/link';
 import { useAuth } from '../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardContent, Button, Badge, SkeletonTable } from '@yogaos/ui';
+import { Loader, Toast, Card, CardContent, Button, Badge } from '@yogaos/ui';
 import type { LeadDetails, BranchDetails, LeadActivity, LeadStatusType } from '@yogaos/contracts';
 import { instituteRequest } from '../../lib/institute-api';
 
@@ -382,7 +382,7 @@ export default function LeadsPipelinePage() {
       <Card>
         <CardContent className="pt-6">
           {loading ? (
-            <SkeletonTable rows={5} cols={6} />
+            <Loader />
           ) : leads.length === 0 ? (
             <div className="py-12 text-center text-sm text-stone-500">
               No enquiries found. Click "+ New Enquiry" to log a lead.

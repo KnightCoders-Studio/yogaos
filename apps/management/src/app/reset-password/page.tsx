@@ -4,7 +4,7 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
+import { Loader, Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button } from '@yogaos/ui';
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -113,7 +113,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="py-12 text-center text-sm text-stone-500">Loading...</div>}>
+    <Suspense fallback={<Loader label="Loading…" page />}>
       <ResetPasswordForm />
     </Suspense>
   );

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Button, Badge } from '@yogaos/ui';
+import { Loader, Button, Badge } from '@yogaos/ui';
 import {
   Calendar as CalendarIcon,
   Plus,
@@ -226,9 +226,7 @@ export function StudioCalendarGrid({
 
       {/* Loading Indicator */}
       {loading && (
-        <div className="rounded-xl border border-stone-200 bg-white px-4 py-8 text-center text-sm text-stone-500 dark:border-stone-800 dark:bg-stone-900 dark:text-stone-400">
-          Loading classes…
-        </div>
+        <Loader label="Loading classes…" over />
       )}
 
       {/* Empty Hint (still renders grid below if desired, or shows helpful banner when 0 sessions) */}

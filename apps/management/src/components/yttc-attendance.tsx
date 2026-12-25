@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState } from 'react';
 import { Check, ChevronDown, GraduationCap, X } from 'lucide-react';
@@ -77,7 +77,7 @@ function AttendanceSheet({ courseId, token, tenantId, onSaved }: { courseId: str
     return () => { alive = false; };
   }, [load]);
 
-  if (!sheet) return error ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" className="font-semibold underline" onClick={() => void load()}>Try again</button></p> : <p className="text-sm text-stone-500">Loading classes…</p>;
+  if (!sheet) return error ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error} <button type="button" className="font-semibold underline" onClick={() => void load()}>Try again</button></p> : <Loader label="Loading classes…" />;
   if (!sheet.lessons.length) return <p className="text-sm text-stone-500">Add lessons to the course plan first. Each lesson becomes a class here.</p>;
   if (!sheet.trainees.length) return <p className="text-sm text-stone-500">No trainee needs attendance in this course.</p>;
   const days = [...new Set(sheet.lessons.map((l) => l.dayNumber))];

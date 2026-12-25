@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -79,7 +80,7 @@ function EnquiryPopup({ onClose }: { onClose: () => void }) {
           <div className="mt-2 flex flex-wrap gap-2">{TOPICS.map(row => <button key={row.key} type="button" aria-pressed={topic === row.key} onClick={() => setTopic(row.key)} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition ${topic === row.key ? 'border-emerald-700 bg-emerald-700 text-white' : 'border-stone-300 hover:border-emerald-500 dark:border-stone-700'}`}><row.icon size={14} aria-hidden="true" />{row.label}</button>)}</div>
         </fieldset>
         {loadError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{loadError}</p>}
-        {!studios && !loadError && <p role="status" className="text-sm text-stone-500">Loading…</p>}
+        {!studios && !loadError && <Loader label="Loading…" />}
         {studios && studios.length === 0 && <p className="rounded-lg bg-stone-50 p-3 text-sm text-stone-600 dark:bg-stone-800">No studio is taking enquiries yet. Please check back soon.</p>}
         {studios && studios.length > 1 && <label className="block text-sm font-semibold">Studio<select className={`${inputStyle} mt-1`} value={slug} onChange={event => setSlug(event.target.value)}><option value="">Choose a studio…</option>{studios.map(row => <option key={row.slug} value={row.slug}>{row.name}</option>)}</select></label>}
         {studio && studio.branches.length > 1 && <label className="block text-sm font-semibold">Nearest branch <span className="font-normal text-stone-400">(optional)</span><select className={`${inputStyle} mt-1`} value={branchId} onChange={event => setBranchId(event.target.value)}><option value="">Any branch</option>{studio.branches.map(row => <option key={row.id} value={row.id}>{row.name}{row.city ? ` · ${row.city}` : ''}</option>)}</select></label>}

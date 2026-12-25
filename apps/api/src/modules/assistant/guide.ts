@@ -71,6 +71,11 @@ export const GUIDES: Record<string, Guide> = {
     about: 'recording a class fee (monthly or package)',
     steps: ['Open the batch, Fees tab.', 'On the student use Record fee or Renew / Mark paid, choose how they paid and Save payment.', 'The paid until date moves ahead by one package period.'],
   },
+  batch_leaderboard: {
+    page: 'classes',
+    about: 'batch leaderboard by hours attended, and the discount for places 1 to 3',
+    steps: ['Open the batch, Leaderboard tab: students by hours attended this month or last month.', 'Set the prizes there: percent off the next fee for places 1, 2 and 3. YTTC batches have a leaderboard but no discount.', 'The prizes are given on the 2nd of the next month. In the Fees tab, Record fee offers to take the discount off.', 'Students see it under Leaderboard in their dashboard and can open the profiles of their own batch.'],
+  },
   invoices: {
     page: 'invoices',
     about: 'invoices and pending fees',

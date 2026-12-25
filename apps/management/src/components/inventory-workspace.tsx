@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, Download, ImagePlus, IndianRupee, Package, PackageX, Plus, Search, Upload, Wand2 } from 'lucide-react';
@@ -211,7 +211,7 @@ export function InventoryWorkspace({ token, tenant, canManage, canSell }: { toke
         <select aria-label="Sort by" className={inputStyle} value={sort} onChange={event => pick(setSort)(event.target.value as Sort)}><option value="NEW">Newest first</option><option value="NAME">Name A–Z</option><option value="STOCK">Lowest stock</option><option value="SOLD">Best selling</option><option value="VALUE">Highest value</option></select>
       </div>
       {filtering && <button type="button" className="mt-2 text-sm font-semibold text-emerald-700 underline dark:text-emerald-300" onClick={clearFilters}>Clear filters</button>}
-      {loading && !items.length ? <p className="py-8 text-center text-stone-500">Loading inventory…</p> : !rows.length ? <p className="py-8 text-center text-stone-500">{items.length ? 'No matching products.' : 'No products yet. Add one or upload a CSV.'}</p> : <>
+      {loading && !items.length ? <Loader label="Loading inventory…" /> : !rows.length ? <p className="py-8 text-center text-stone-500">{items.length ? 'No matching products.' : 'No products yet. Add one or upload a CSV.'}</p> : <>
         <div className="mt-4 hidden overflow-x-auto lg:block"><table className="w-full text-left text-sm">
           <thead className="border-b border-stone-200 text-xs uppercase text-stone-500 dark:border-stone-700"><tr><th className="py-2 pr-3 font-medium">Product</th><th className="p-2 font-medium">Category</th><th className="p-2 text-right font-medium">Price / cost</th><th className="p-2 text-right font-medium">On hand</th><th className="p-2 text-right font-medium">Can sell</th><th className="p-2 text-right font-medium">Sold 30d</th><th className="p-2 font-medium">Status</th><th className="p-2"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>{rows.map(item => <tr key={item.id} className="border-b border-stone-100 align-middle dark:border-stone-800">

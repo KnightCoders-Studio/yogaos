@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -52,7 +53,7 @@ export default function Site() {
   }, [slug]);
 
   if (!publishedChecked) {
-    return <p className="py-16 text-center text-sm text-stone-500">Loading studio website…</p>;
+    return <Loader label="Loading studio website…" page />;
   }
 
   // Render published Website Builder homepage when available
@@ -62,7 +63,7 @@ export default function Site() {
 
   // Graceful fallback to existing institute admissions/catalog view if no StudioWebsite is published yet
   if (error) return <p role="alert">{error}</p>;
-  if (!catalog) return <p>Loading institute…</p>;
+  if (!catalog) return <Loader label="Loading institute…" page />;
   const money = (v: number) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: catalog.currency }).format(v / 100);
   const home = site?.pages.find((p: any) => p.slug === 'home');

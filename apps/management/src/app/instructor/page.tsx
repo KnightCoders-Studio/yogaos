@@ -13,7 +13,7 @@ import type {
 } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
 import { AttendanceDueBanner } from '../../components/attendance-due-banner';
-import {
+import { Loader,
   Toast, Card,
   CardContent,
   CardDescription,
@@ -699,9 +699,7 @@ export default function InstructorHubPage() {
             </CardHeader>
             <CardContent>
               {loading ? (
-                <div className="py-6 text-center text-xs text-stone-500">
-                  Loading today&apos;s schedule...
-                </div>
+                <Loader label="Loading today&apos;s schedule…" />
               ) : todaySessions.length === 0 ? (
                 <div className="py-6 text-center text-xs text-stone-500 dark:text-stone-400">
                   No classes scheduled for you today.
@@ -732,7 +730,7 @@ export default function InstructorHubPage() {
             </CardHeader>
             <CardContent>
               {loading ? (
-                <p className="text-xs text-stone-500 py-4 text-center">Loading batches...</p>
+                <Loader label="Loading batches…" />
               ) : myBatches.length === 0 ? (
                 <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
                   No batches assigned to you yet.
@@ -801,9 +799,7 @@ export default function InstructorHubPage() {
             </CardHeader>
             <CardContent>
               {loading ? (
-                <div className="py-6 text-center text-xs text-stone-500">
-                  Loading today&apos;s schedule...
-                </div>
+                <Loader label="Loading today&apos;s schedule…" />
               ) : todaySessions.length === 0 ? (
                 <div className="py-6 text-center text-xs text-stone-500 dark:text-stone-400">
                   No classes scheduled for you today.
@@ -829,7 +825,7 @@ export default function InstructorHubPage() {
             </CardHeader>
             <CardContent>
               {loading ? (
-                <p className="text-xs text-stone-500 py-6 text-center">Loading schedule...</p>
+                <Loader label="Loading schedule…" />
               ) : laterUpcomingSessions.length === 0 ? (
                 <div className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
                   {todaySessions.length > 0
@@ -885,7 +881,7 @@ export default function InstructorHubPage() {
               </CardHeader>
               <CardContent>
                 {loading ? (
-                  <p className="text-xs text-stone-500 py-6 text-center">Loading batches...</p>
+                  <Loader label="Loading batches…" />
                 ) : myBatches.length === 0 ? (
                   <div className="py-8 text-center text-xs text-stone-500 dark:text-stone-400">
                     No batches assigned to you yet.
@@ -981,7 +977,7 @@ export default function InstructorHubPage() {
             </CardHeader>
             <CardContent>
               {loading ? (
-                <p className="text-xs text-stone-500 py-4 text-center">Loading history...</p>
+                <Loader label="Loading history…" />
               ) : recentCompleted.length === 0 ? (
                 <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
                   No completed classes recorded yet.
@@ -1034,10 +1030,7 @@ export default function InstructorHubPage() {
             </CardHeader>
             <CardContent>
               {payrollLoading ? (
-                <div className="space-y-2 py-4">
-                  <div className="h-10 rounded-lg bg-stone-200/70 animate-pulse dark:bg-stone-800" />
-                  <div className="h-10 rounded-lg bg-stone-200/70 animate-pulse dark:bg-stone-800" />
-                </div>
+                <Loader />
               ) : !payroll || payroll.payouts.length === 0 ? (
                 <p className="text-xs text-stone-500 dark:text-stone-400 py-4 text-center">
                   No payslips generated yet. Your studio manager creates monthly payslips from

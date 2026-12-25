@@ -1,5 +1,6 @@
 export * from './utils.js';
 export * from './button.js';
+export * from './loader.js';
 export * from './login-status.js';
 export * from './card.js';
 export * from './badge.js';

@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 
 import { useEffect, useState } from 'react';
 import { getApiClient } from '@yogaos/api-client';
@@ -40,7 +41,7 @@ export function PortalPaymentHistory({ token }: { token: string }) {
   return <section id="payment-history" className="scroll-mt-28 space-y-4">
     <h2 className="font-serif text-2xl">Payments &amp; receipts</h2>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-    {!data ? !error && <p role="status" className="text-sm text-stone-500">Loading payments…</p> : <>
+    {!data ? !error && <Loader label="Loading payments…" /> : <>
       {!data.invoices.length && !data.payments.length && <p className={cardStyle}>No invoices or payments yet.</p>}
       {data.invoices.length > 0 && <div className="grid gap-3 lg:grid-cols-2">{data.invoices.map((i) => <article key={i.id} className={cardStyle}>
         <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">{i.invoiceNumber}</h3><p className="text-sm text-stone-500">{date(i.issueDate)}</p></div><span className="rounded-full bg-stone-100 px-3 py-1 text-xs dark:bg-stone-800">{words(i.status)}</span></div>

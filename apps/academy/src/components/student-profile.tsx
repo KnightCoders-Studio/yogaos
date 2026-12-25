@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import type { StudentAttendanceView } from '@yogaos/contracts';
 import { Award, Camera, Check, ChevronRight, Flame, Pencil, Trophy } from 'lucide-react';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, type StudentV2DashboardData } from '@yogaos/ui';
+import { Loader, Toast, type StudentV2DashboardData } from '@yogaos/ui';
 import { useAuth } from '../context/auth-context';
 import { buttonStyle, cardStyle, inputStyle, instituteRequest, secondaryStyle } from '../lib/institute-api';
 import { readOwnerView } from '../lib/owner-view';
@@ -12,6 +13,7 @@ import { dateShift, studioDate } from '../lib/practice-analytics';
 import { smallCopy } from '../lib/small-photo';
 import { profileChanged, useStudentProfile } from '../lib/student-profile';
 import { useAcademyAccess } from './academy-access';
+import { AttendanceCard } from './attendance-card';
 import { StudentAvatar } from './student-avatar';
 
 type Course = { id: string; name: string; detail: string; status: string; percent?: number };
@@ -49,6 +51,7 @@ export function StudentProfile() {
   const { role } = useAcademyAccess();
   const { token, profile } = useStudentProfile();
   const [progress, setProgress] = useState<Progress | null>(null);
+  const [attendance, setAttendance] = useState<StudentAttendanceView | null>(null);
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -61,14 +64,14 @@ export function StudentProfile() {
 
   useEffect(() => { setCanEdit(!readOwnerView()); }, []);
   useEffect(() => {
-    setProgress(null); setLoadError('');
+    setProgress(null); setAttendance(null); setLoadError('');
     if (!token || !role) return;
     let alive = true;
-    loadProgress(token, trainee).then((p) => { if (alive) setProgress(p); }).catch((e) => { if (alive) setLoadError(e instanceof Error ? e.message : 'Your progress could not be loaded.'); });
+    Promise.all([loadProgress(token, trainee), getApiClient().getStudentAttendance(token)]).then(([p, a]) => { if (alive) { setProgress(p); setAttendance(a); } }).catch((e) => { if (alive) setLoadError(e instanceof Error ? e.message : 'Your progress could not be loaded.'); });
     return () => { alive = false; };
   }, [token, role, trainee, attempt]);
 
-  if (token === undefined || (token && !profile && !user)) return <p role="status" className="py-8 text-sm text-stone-500">Loading your profile…</p>;
+  if (token === undefined || (token && !profile && !user)) return <Loader label="Loading your profile…" page />;
 
   const fullName = profile?.fullName || user?.fullName || 'Student';
   const save = async (work: () => Promise<unknown>, done: string) => {
@@ -120,7 +123,7 @@ export function StudentProfile() {
     </section>
 
     {loadError && <p role="alert" className={`${cardStyle} text-sm`}>{loadError} <button type="button" className="cursor-pointer font-semibold text-emerald-800 underline dark:text-emerald-300" onClick={() => setAttempt((n) => n + 1)}>Try again</button></p>}
-    {token && !progress && !loadError && <p role="status" className="text-sm text-stone-500">Loading your progress…</p>}
+    {token && !progress && !loadError && <Loader label="Loading your progress…" />}
     {!token && <p className={`${cardStyle} text-sm text-stone-600 dark:text-stone-300`}>Your photo, streak and courses show here once your studio has confirmed your admission.</p>}
 
     {progress && <>
@@ -140,6 +143,10 @@ export function StudentProfile() {
         </dl>
         {progress.badges.length > 0 && <ul aria-label="Badges" className="mt-4 flex flex-wrap gap-2">{progress.badges.map((b) => <li key={b} className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200"><Award size={13} aria-hidden="true" />{b}</li>)}</ul>}
       </section>
+
+      {attendance && <AttendanceCard stats={attendance} recent={attendance.recent} />}
+
+      <Link href="/leaderboard" className="flex items-center gap-4 rounded-2xl bg-gradient-to-r from-emerald-700 to-emerald-900 p-5 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50"><Trophy size={24} aria-hidden="true" className="shrink-0" /><span className="min-w-0 flex-1"><span className="block font-semibold">Batch leaderboard</span><span className="block text-sm text-emerald-100">See your place by hours attended</span></span><ChevronRight size={18} aria-hidden="true" className="shrink-0" /></Link>
 
       <section aria-labelledby="profile-courses" className={cardStyle}>
         <h2 id="profile-courses" className="text-lg font-semibold">My courses</h2>

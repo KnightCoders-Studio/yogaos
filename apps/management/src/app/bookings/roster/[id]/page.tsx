@@ -4,7 +4,7 @@ import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   SessionRoster,
   BookingDetails,
@@ -250,9 +250,7 @@ export default function SessionRosterPage({ params }: { params: Promise<{ id: st
 
   if (loading) {
     return (
-      <div className="container mx-auto max-w-7xl px-4 py-12 text-center text-stone-500">
-        Loading session roster...
-      </div>
+      <Loader label="Loading session roster…" page />
     );
   }
 

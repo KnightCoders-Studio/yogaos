@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
 import { downloadInvoicePdf, getApiClient } from '@yogaos/api-client';
-import { Toast, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   TaxInvoiceDetails,
   PaymentTransactionDetails,
@@ -160,9 +160,7 @@ export default function InvoiceDetailPage() {
 
   if (loading) {
     return (
-      <div className="container mx-auto max-w-4xl px-4 py-16 text-center text-stone-500">
-        Loading tax invoice details...
-      </div>
+      <Loader label="Loading tax invoice details…" page />
     );
   }
 

@@ -3,6 +3,7 @@ import { prisma } from '@yogaos/database';
 import { ATTENDANCE_GRACE_MS } from '../../common/security/class-pass-policy.js';
 import { BatchesService } from './batches.service.js';
 import { SessionAttendanceService } from './session-attendance.service.js';
+import { LeaderboardService } from './leaderboard.service.js';
 import { studioCalendarDate } from './timezone.util.js';
 
 @Injectable()
@@ -10,11 +11,12 @@ export class ClassScheduleMaintenance implements OnApplicationBootstrap, OnAppli
   private readonly logger = new Logger(ClassScheduleMaintenance.name);
   private timers: NodeJS.Timeout[] = [];
 
-  constructor(private readonly batches: BatchesService, private readonly attendance?: SessionAttendanceService) {}
+  constructor(private readonly batches: BatchesService, private readonly attendance?: SessionAttendanceService, private readonly leaderboard?: LeaderboardService) {}
 
   onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test') return;
     this.schedule(() => this.publishUpcomingSessions(), 60 * 60 * 1000);
+    this.schedule(async () => this.leaderboard?.awardPrizes(), 60 * 60 * 1000);
     this.schedule(() => this.finalizeNoShows(), 5 * 60 * 1000);
     this.schedule(async () => this.attendance?.settleOnlineClasses(new Date()), 15 * 1000);
   }

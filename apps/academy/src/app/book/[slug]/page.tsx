@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
 import type { PublicStudioInfo, PublicTrialInquiryResponse } from '@yogaos/contracts';
-import { Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Card, CardContent, CardDescription, CardHeader, CardTitle, Button, Badge } from '@yogaos/ui';
 import { Calendar, MapPin, CheckCircle2, Clock, User } from 'lucide-react';
 
 const PHONE_PATTERN = '\\+?[0-9 \\(\\)\\.\\-]{8,32}';
@@ -106,7 +106,7 @@ export default function PublicStudioBookingPage() {
   };
 
   if (loading && !studio) {
-    return <div className="py-16 text-center text-sm text-stone-500" role="status">Loading studio schedule…</div>;
+    return <Loader label="Loading studio schedule…" page />;
   }
 
   if (error && !studio) {

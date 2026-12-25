@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -51,7 +51,7 @@ export default function Apply() {
     return () => { active = false; };
   }, [slug, kind, id]);
 
-  if (!loaded) return <p role="status">Loading…</p>;
+  if (!loaded) return <Loader label="Loading…" page />;
   if (!item) return <p>{error || 'This opportunity is no longer open.'} <Link className="underline" href={`/site/${slug}`}>Back to institute</Link></p>;
 
   const isTeacher = kind === 'teacher';

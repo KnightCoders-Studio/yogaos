@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useRef, useState, FormEvent } from 'react';
-import { Toast, LoginStatus, useLoginNavigation } from '@yogaos/ui';
+import { Loader, Toast, LoginStatus, useLoginNavigation } from '@yogaos/ui';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getApiClient } from '@yogaos/api-client';
@@ -254,9 +254,7 @@ export default function Login() {
   return (
     <Suspense
       fallback={
-        <div className={`${cardStyle} mx-auto mt-12 max-w-md text-center text-sm text-stone-500`}>
-          Loading sign in…
-        </div>
+        <Loader label="Loading sign in…" page />
       }
     >
       <ManagementUnifiedLoginForm />

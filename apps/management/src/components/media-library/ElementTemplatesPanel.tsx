@@ -7,7 +7,7 @@ import {SpokenFunctionalInspector} from '../spoken-functional-inspector';
 import {functionalTemplateConfig} from '../../lib/functional-template-config';
 import type {TtsVoiceOption} from '@yogaos/contracts';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Button, Badge } from '@yogaos/ui';
 import {
   calculateRepetitionLoopTotalMs,instantiateElementTemplate,
   RepetitionLoopElementConfigSchema,
@@ -555,7 +555,7 @@ export function ElementTemplatesPanel({
 
       {/* Template Cards */}
       {loading ? (
-        <div className="py-16 text-center text-sm text-stone-500">Loading element templates...</div>
+        <Loader label="Loading element templates…" />
       ) : templates.length === 0 ? (
         <div className="rounded-lg border border-dashed border-stone-300 py-16 text-center">
           <h3 className="text-base font-semibold text-stone-800">{recentIds!==undefined?'No recently opened tools':'No element templates yet'}</h3>

@@ -28,3 +28,4 @@ export * from './assistant.js';
 export * from './chat.js';
 export * from './reminder.js';
 export * from './notification.js';
+export * from './leaderboard.js';

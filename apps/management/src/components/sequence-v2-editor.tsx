@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import Link from 'next/link';
@@ -126,7 +126,7 @@ export function SequenceV2Editor({id,initialFolderId}:{id:string;initialFolderId
  };
  const showSaveAs=(kind:SaveAsKind)=>{setDocMenu(false);setError('');setSaveAs(kind);setSaveTitle(`${title}${kind==='SEQUENCE'?' (Copy)':''}`);setSaveDescription(description);setSaveFolder(kind==='SEQUENCE'?(folderId||folders[0]?.id||''):(asanaFolders[0]?.id??''));setSaveEmoji(emojiLogo)};
  const saveAsNow=async(e:React.FormEvent)=>{e.preventDefault();if(!saveFolder){setError(`Choose a ${saveAs==='ASANA'?'Asana':'Sequence'} folder.`);return}if(saveTitle.trim().length<2){setError('Name must be at least two characters.');return}const savedTimeline=normalizeTimeline(timeline);if(saveAs==='ASANA'&&savedTimeline.totalDurationMs<=0){setError('Add a timed item before saving an Asana.');return}setSaving(true);setError('');try{if(saveAs==='SEQUENCE'){const r=await client().createSequenceV2({title:saveTitle.trim(),description:saveDescription||null,folderId:saveFolder,timeline:savedTimeline});persistEmoji(r.data.id,saveEmoji);setSaveAs(null);router.push(`/sequences-v2/${r.data.id}`)}else{await client().createPracticeActivity({title:saveTitle.trim(),description:saveDescription||null,category:'CUSTOM',tags:[],folderId:saveFolder,timeline:savedTimeline});setSaveAs(null);setStatus('Asana saved')} }catch(e:any){setError(e.message)}finally{setSaving(false)}};
- if(loading)return <p className="p-5 text-sm text-stone-500">Loading sequence…</p>;
+ if(loading)return <Loader label="Loading sequence…" page />;
  return <div className="min-h-[calc(100vh-58px)] w-full bg-stone-100 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
   <header aria-label="Sequence editor toolbar" className="sticky top-[57px] z-30 flex min-h-12 w-full min-w-0 flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-white px-3 py-1.5 shadow-2xs dark:border-stone-800 dark:bg-stone-900 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:flex-nowrap">
    {/* Left Side: Back Arrow + Inline-Editable Sequence Title */}

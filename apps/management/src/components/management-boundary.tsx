@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@yogaos/ui';
 import { canOpenStaffPath, staffAccess, staffHome } from '../lib/staff-access';
 import { useAuth } from '../context/auth-context';
 import { usePathname, useRouter } from 'next/navigation';
@@ -46,7 +47,7 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
     if (!isLoading && redirect) router.replace(staffHome(activeRole));
   }, [isLoading, redirect, activeRole, router]);
   if (publicRoutes.includes(path)) return <main className={mainClass}>{children}</main>;
-  if (isLoading) return <p className="p-6">Loading secure workspace…</p>;
+  if (isLoading) return <Loader label="Loading secure workspace…" page />;
   if (!user)
     return (
       <main className={mainClass}>

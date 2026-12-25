@@ -16,7 +16,7 @@ import {
   DashboardOperationsData,
   BranchDetails,
 } from '@yogaos/contracts';
-import {
+import { Loader,
   Card,
   CardContent,
   CardDescription,
@@ -24,7 +24,6 @@ import {
   CardTitle,
   Badge,
   Button,
-  SkeletonTable,
 } from '@yogaos/ui';
 import {
   Calendar,
@@ -118,10 +117,7 @@ export default function DashboardPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3">
-        <div className="h-7 w-7 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
-        <p className="text-sm font-medium text-stone-500">Verifying studio session...</p>
-      </div>
+      <Loader page />
     );
   }
 
@@ -281,7 +277,7 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="pt-0 px-0 sm:px-6 pb-4">
-              {loadingMetrics ? <div className="px-4 sm:px-0 py-2"><SkeletonTable rows={4} cols={5} /></div> : data && data.todaySessions.length > 0 ? (
+              {loadingMetrics ? <Loader /> : data && data.todaySessions.length > 0 ? (
                 <>
                 <div className="divide-y px-4 md:hidden">
                   {data.todaySessions.map(session => <div key={session.id} className="space-y-2 py-4 text-sm">

@@ -8,7 +8,7 @@ import { useAuth } from '../../../context/auth-context';
 import { JoinRequestsCard } from '../../../components/join-requests-card';
 import { CoursePurchasesCard } from '../../../components/course-purchases-card';
 import { getApiClient } from '@yogaos/api-client';
-import { Toast, Card, CardContent, Button, Badge } from '@yogaos/ui';
+import { Loader, Toast, Card, CardContent, Button, Badge } from '@yogaos/ui';
 import type {
   TaxInvoiceDetails,
   StudentSummary,
@@ -17,7 +17,7 @@ import type {
 } from '@yogaos/contracts';
 
 export default function InvoicesDirectoryPage() {
-  return <React.Suspense fallback={<p>Loading invoices…</p>}><InvoiceList /></React.Suspense>;
+  return <React.Suspense fallback={<Loader label="Loading invoices…" page />}><InvoiceList /></React.Suspense>;
 }
 
 function InvoiceList() {
@@ -226,7 +226,7 @@ function InvoiceList() {
         </CardContent>
       </Card>
 
-      {loading ? <p role="status">Loading invoices…</p> : !error && <Card>
+      {loading ? <Loader label="Loading invoices…" /> : !error && <Card>
         <div className="divide-y md:hidden">
           {!invoices.length && <p className="p-5 text-sm">No invoices match these filters.</p>}
           {invoices.map(inv => <Link key={inv.id} href={`/billing/invoices/${inv.id}`}

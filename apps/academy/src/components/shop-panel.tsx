@@ -1,5 +1,5 @@
 'use client';
-import { Toast } from '@yogaos/ui';
+import { Loader, Toast } from '@yogaos/ui';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -215,7 +215,7 @@ export function ShopPanel({ token }: { token: string }) {
       </li>; })}</ul>
     </section>}
 
-    {view === 'SHOP' && (!data ? error ? <button type="button" className={buttonStyle} onClick={() => { setError(''); void load(); }}>Try again</button> : <p className="text-sm text-stone-500">Loading products…</p> : !products.length ? <p className={`${cardStyle} text-sm text-stone-600 dark:text-stone-300`}>No products yet. Check back soon or ask the studio.</p>
+    {view === 'SHOP' && (!data ? error ? <button type="button" className={buttonStyle} onClick={() => { setError(''); void load(); }}>Try again</button> : <Loader label="Loading products…" /> : !products.length ? <p className={`${cardStyle} text-sm text-stone-600 dark:text-stone-300`}>No products yet. Check back soon or ask the studio.</p>
       : <section aria-label="Shop" className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
         <aside className="space-y-4 lg:sticky lg:top-36 lg:space-y-8" aria-label="Filters">
           <div className="flex items-end gap-2">

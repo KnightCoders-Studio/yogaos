@@ -4,7 +4,7 @@ import React, { useEffect, useState, use } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../../../context/auth-context';
 import { getApiClient } from '@yogaos/api-client';
-import {
+import { Loader,
   Toast, Card,
   CardHeader,
   CardTitle,
@@ -52,7 +52,8 @@ import { ClassSessionDetailDrawer } from '../../../../components/class-session-d
 import { YttcBatchCalendar } from '../../../../components/yttc-schedule';
 import { BatchStudentsTab } from '../../../../components/batch-students-tab';
 import { BatchFeesTab } from '../../../../components/batch-fees-tab';
-import { Users, Wallet } from 'lucide-react';
+import { BatchLeaderboardTab } from '../../../../components/batch-leaderboard-tab';
+import { Users, Trophy, Wallet } from 'lucide-react';
 import {
   CATEGORY_BADGE_CLASSES,
   DEFAULT_PRICING_DURATIONS,
@@ -67,7 +68,7 @@ import {
   formatBatchDates,
 } from '../../../../lib/batch-display';
 
-type WorkspaceTab = 'overview' | 'calendar' | 'students' | 'fees' | 'pricing' | 'settings';
+type WorkspaceTab = 'overview' | 'calendar' | 'students' | 'fees' | 'leaderboard' | 'pricing' | 'settings';
 
 const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -404,14 +405,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
 
   if (loading && !batch) {
     return (
-      <div className="mx-auto max-w-6xl space-y-6">
-        <div className="h-8 w-64 animate-pulse rounded-lg bg-stone-200 dark:bg-stone-800" />
-        <div className="h-12 w-full animate-pulse rounded-lg bg-stone-100 dark:bg-stone-900" />
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 h-64 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-900" />
-          <div className="h-64 animate-pulse rounded-xl bg-stone-100 dark:bg-stone-900" />
-        </div>
-      </div>
+      <Loader page />
     );
   }
 
@@ -437,6 +431,7 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
     { id: 'calendar', label: 'Calendar', count: batch.category === 'YTTC' ? undefined : sessions.length, Icon: CalendarClock },
     { id: 'students', label: 'Students', Icon: Users },
     { id: 'fees', label: 'Fees', Icon: Wallet },
+    { id: 'leaderboard', label: 'Leaderboard', Icon: Trophy },
     { id: 'pricing', label: 'Pricing', count: batch.pricingPackages?.length ?? 0, Icon: Tag },
     { id: 'settings', label: 'Settings / Status', Icon: Settings },
   ];
@@ -994,6 +989,9 @@ export default function BatchDetailPage({ params }: { params: Promise<{ id: stri
           canRecord={activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'RECEPTIONIST' || activeRole === 'ACCOUNTANT'}
         />
       )}
+
+      {/* TAB: LEADERBOARD */}
+      {activeTab === 'leaderboard' && <BatchLeaderboardTab batchId={batch.id} canManage={isEditable} canOpenStudents={activeRole === 'OWNER' || activeRole === 'MANAGER' || activeRole === 'RECEPTIONIST'} />}
 
       {/* TAB: PRICING */}
       {activeTab === 'pricing' && (
