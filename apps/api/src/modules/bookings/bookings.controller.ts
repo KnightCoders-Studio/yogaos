@@ -13,6 +13,7 @@ import {
 import {
   CreateBookingRequest,
   CreateBookingSchema,
+  ModerateOnlineClassSchema,
   CancelBookingRequest,
   CancelBookingSchema,
   BookingListQuerySchema,
@@ -134,6 +135,25 @@ export class BookingsController {
       user.activeTenantId, sessionId, user.id, extractUserBranchScope(user),
     );
     return { success: true, data, timestamp: new Date().toISOString() };
+  }
+
+  /** Students who were taken out of a running online class. */
+  @Get('roster/:sessionId/video-people')
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  async removedFromClass(@CurrentUser() user: AuthenticatedUser, @Param('sessionId') sessionId: string) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    return { success: true, data: await this.onlineClassroom.removedStudents(user.activeTenantId, sessionId, extractUserBranchScope(user)) };
+  }
+
+  /** Mute, ask to unmute, take out or let back in. */
+  @Post('roster/:sessionId/video-people')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('OWNER', 'MANAGER', 'INSTRUCTOR')
+  async moderateClass(@CurrentUser() user: AuthenticatedUser, @Param('sessionId') sessionId: string, @Body() body: unknown) {
+    if (!user.activeTenantId) throw new BadRequestException('No active organization context selected');
+    const parsed = ModerateOnlineClassSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Choose a student and what to do');
+    return { success: true, data: await this.onlineClassroom.moderate(user.activeTenantId, sessionId, user.id, extractUserBranchScope(user), parsed.data) };
   }
 
   @Post()

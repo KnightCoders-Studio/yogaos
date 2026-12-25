@@ -1291,6 +1291,8 @@ model OnlinePresence {
   lastSeenAt        DateTime
   activeMs          Int      @default(0)
   joins             Int      @default(1)
+  /// Set when the teacher took the student out; they cannot join again until it is cleared
+  removedAt         DateTime?
 
   organization Organization         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   session      ClassSessionInstance @relation(fields: [sessionInstanceId], references: [id], onDelete: Cascade)

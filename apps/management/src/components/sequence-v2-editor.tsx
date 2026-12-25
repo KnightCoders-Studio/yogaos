@@ -145,16 +145,18 @@ export function SequenceV2Editor({id,initialFolderId}:{id:string;initialFolderId
     />
     <button type="button" onClick={openEditMeta} title="Edit logo, name & description" aria-label="Edit sequence details" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-500 transition-colors hover:bg-stone-100 hover:text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100 cursor-pointer"><Pencil size={14}/></button>
    </div>
-   {/* Center: Undo, Redo, Reset */}
+   {/* Center: Undo, Redo */}
    <div className="flex shrink-0 items-center justify-center gap-1">
     <button type="button" aria-label="Undo" title="Undo" disabled={!historyState.canUndo} className={toolbarButton} onClick={()=>window.dispatchEvent(new Event('yoga-editor-undo'))}><Undo2 size={16}/></button>
     <button type="button" aria-label="Redo" title="Redo" disabled={!historyState.canRedo} className={toolbarButton} onClick={()=>window.dispatchEvent(new Event('yoga-editor-redo'))}><Redo2 size={16}/></button>
-    <button type="button" aria-label="Reset Workspace" title="Reset Workspace" className={toolbarButton} onClick={()=>{(window as any).__yogaWorkspace?.reset();setPanelState({libraryOpen:true,previewOpen:true,inspectorOpen:true})}}><RotateCcw size={14}/><span className="hidden sm:inline">Reset</span></button>
    </div>
-   {/* Right Side: Window Dropdown, More Options (...), Primary Green Save Button */}
+   {/* Right Side: save state, panels, more options, publish, save */}
    <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5 sm:ml-0">
-    <ToolbarMenu align="right" label={<>Window<ChevronDown size={12}/></>} open={windowMenu} onOpenChange={open=>{setWindowMenu(open);if(open)setDocMenu(false)}}>
-     {([['libraryOpen','Library'],['previewOpen','Preview'],['inspectorOpen','Tools / Inspector']] as const).map(([key,label])=><button key={key} role="menuitemcheckbox" aria-checked={panelState[key]} className={menuItem} onClick={()=>{(window as any).__yogaWorkspace?.toggle(key);setTimeout(()=>setPanelState((window as any).__yogaWorkspace?.getLayout()??panelState),10)}}><Check size={15} className={panelState[key]?'text-emerald-700':'invisible'}/>{label}</button>)}
+    <span role="status" className={`hidden items-center gap-1.5 whitespace-nowrap pr-1 text-[11px] lg:inline-flex ${dirty?'text-amber-700 dark:text-amber-400':'text-stone-500 dark:text-stone-400'}`}><span className={`h-1.5 w-1.5 rounded-full ${dirty?'bg-amber-500':'bg-emerald-500'}`}/>{status}</span>
+    <ToolbarMenu align="right" label={<>Panels<ChevronDown size={12}/></>} open={windowMenu} onOpenChange={open=>{setWindowMenu(open);if(open)setDocMenu(false)}}>
+     {([['libraryOpen','Library'],['previewOpen','Preview'],['inspectorOpen','Edit panel']] as const).map(([key,label])=><button key={key} role="menuitemcheckbox" aria-checked={panelState[key]} className={menuItem} onClick={()=>{(window as any).__yogaWorkspace?.toggle(key);setTimeout(()=>setPanelState((window as any).__yogaWorkspace?.getLayout()??panelState),10)}}><Check size={15} className={panelState[key]?'text-emerald-700':'invisible'}/>{label}</button>)}
+     <div role="separator" className="my-1 border-t border-stone-100 dark:border-stone-800"/>
+     <button role="menuitem" className={menuItem} onClick={()=>{(window as any).__yogaWorkspace?.reset();setPanelState({libraryOpen:true,previewOpen:true,inspectorOpen:true})}}><RotateCcw size={15}/>Reset panel sizes</button>
     </ToolbarMenu>
     <ToolbarMenu align="right" label={<><MoreHorizontal size={18}/><span className="sr-only">Sequence menu</span></>} open={docMenu} onOpenChange={open=>{setDocMenu(open);if(open)setWindowMenu(false)}}>
      <button role="menuitem" className={menuItem} disabled={saving} onClick={()=>{setDocMenu(false);void save()}}><Save size={15}/>Save</button>
@@ -166,6 +168,7 @@ export function SequenceV2Editor({id,initialFolderId}:{id:string;initialFolderId
      <button role="menuitem" className={menuItem} onClick={openPublishModal}><Upload size={15}/>Publish</button>
      <button role="menuitem" className={menuItem} onClick={openUniversalSettings}><SlidersHorizontal size={15}/>Sequence Settings</button>
     </ToolbarMenu>
+    <button type="button" disabled={saving} onClick={openPublishModal} title="Make it ready to use in batches" className="hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-700 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-600 dark:text-emerald-300 dark:hover:bg-emerald-950 sm:inline-flex cursor-pointer"><Upload size={14}/>Publish</button>
     <button type="button" disabled={saving} onClick={()=>void save()} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"><Save size={14}/>{saving?'Saving…':'Save'}</button>
    </div>
   </header>

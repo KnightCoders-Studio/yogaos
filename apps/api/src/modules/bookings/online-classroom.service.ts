@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { AccessToken, ParticipantInfo_State, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
+import { AccessToken, DataPacket_Kind, ParticipantInfo_State, RoomServiceClient, TrackSource, type ParticipantInfo } from 'livekit-server-sdk';
 import { prisma } from '@yogaos/database';
-import { ONLINE_CLASS_ACCESS, effectiveStudentAccessConfig, type OnlineClassAccess } from '@yogaos/contracts';
+import { CLASS_MESSAGE_TOPIC, ONLINE_CLASS_ACCESS, effectiveStudentAccessConfig, type ClassMessage, type ModerateOnlineClassRequest, type OnlineClassAccess, type RemovedFromClass } from '@yogaos/contracts';
 import { onlineClassIsOpen } from '../../common/security/class-pass-policy.js';
 import { recordPresence, STAFF_PREFIX, staffIdentity, studentIdentity } from '../classes/online-presence.js';
 import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
@@ -85,7 +85,12 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
 
   /** Everyone really connected right now gets the time since the last look added to their class time. */
   private async countTime(session: { id: string; tenantId: string; endTimestamp: Date }, now: Date) {
-    const people = await this.rooms!.listParticipants(ROOM_PREFIX + session.id).catch(() => []);
+    const connected = await this.rooms!.listParticipants(ROOM_PREFIX + session.id).catch(() => []);
+    if (!connected.length) return;
+    const out = new Set((await prisma.onlinePresence.findMany({ where: { sessionInstanceId: session.id, removedAt: { not: null } }, select: { identity: true } })).map(row => row.identity));
+    // Somebody who came back on an old pass goes out again.
+    await Promise.allSettled(connected.filter(p => out.has(p.identity)).map(p => this.rooms!.removeParticipant(ROOM_PREFIX + session.id, p.identity)));
+    const people = connected.filter(p => !out.has(p.identity));
     await recordPresence(session, people
       .filter(p => p.state === ParticipantInfo_State.ACTIVE && (p.identity.startsWith(STAFF_PREFIX) || p.identity.startsWith(studentIdentity(''))))
       .map(p => ({ identity: p.identity, joinedAt: new Date(Number(p.joinedAtMs || p.joinedAt * 1000n)) })), now);
@@ -213,14 +218,70 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
   }
 
   async issueStaffAccess(tenantId: string, sessionId: string, userId: string, branchScope: BranchScopeContext) {
+    const session = await this.staffSession(tenantId, sessionId, branchScope);
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
+    return this.issueAccess(session, staffIdentity(userId), user?.fullName || 'Instructor', true);
+  }
+
+  private async staffSession(tenantId: string, sessionId: string, branchScope: BranchScopeContext) {
     const session = await prisma.classSessionInstance.findFirst({
       where: { id: sessionId, tenantId, organization: { deletedAt: null } },
     });
     if (!session) throw new NotFoundException('Class session not found');
     assertSessionAccess(session, branchScope);
     if (session.deliveryMode === 'OFFLINE') throw new BadRequestException('This is a studio class');
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { fullName: true } });
-    return this.issueAccess(session, staffIdentity(userId), user?.fullName || 'Instructor', true);
+    return session;
+  }
+
+  async removedStudents(tenantId: string, sessionId: string, branchScope: BranchScopeContext): Promise<RemovedFromClass> {
+    await this.staffSession(tenantId, sessionId, branchScope);
+    const rows = await prisma.onlinePresence.findMany({ where: { tenantId, sessionInstanceId: sessionId, removedAt: { not: null } }, orderBy: { removedAt: 'asc' }, select: { identity: true } });
+    const ids = rows.map(r => r.identity.replace(/^(enrolled-)?student-/, ''));
+    if (!ids.length) return [];
+    // An enrolled student is named by their own id, a single booking by the booking's.
+    const [students, bookings] = await Promise.all([
+      prisma.student.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, fullName: true } }),
+      prisma.booking.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, student: { select: { fullName: true } } } }),
+    ]);
+    const names = new Map([...students.map(s => [s.id, s.fullName] as const), ...bookings.map(b => [b.id, b.student.fullName] as const)]);
+    return rows.map((r, i) => ({ identity: r.identity, name: names.get(ids[i]!) ?? 'Student' }));
+  }
+
+  /**
+   * The teacher looks after the room. Muting works at once; a mic is only ever turned on by the student, who is
+   * asked on their screen. Who is taken out stays out of this class until the teacher lets them back in.
+   */
+  async moderate(tenantId: string, sessionId: string, userId: string, branchScope: BranchScopeContext, input: ModerateOnlineClassRequest): Promise<RemovedFromClass> {
+    const session = await this.staffSession(tenantId, sessionId, branchScope), room = ROOM_PREFIX + session.id, rooms = this.rooms;
+    if (!rooms) throw new ServiceUnavailableException('Online classroom service is unavailable');
+    const tell = (identity: string, message: ClassMessage) => rooms.sendData(room, new TextEncoder().encode(message), DataPacket_Kind.RELIABLE, { destinationIdentities: [identity], topic: CLASS_MESSAGE_TOPIC });
+    const mute = async (p: ParticipantInfo) => {
+      const mics = p.tracks.filter(t => t.source === TrackSource.MICROPHONE && !t.muted);
+      for (const t of mics) await rooms.mutePublishedTrack(room, p.identity, t.sid, true);
+      if (mics.length) await tell(p.identity, 'MUTED').catch(() => undefined);
+    };
+    if (input.action === 'MUTE_ALL') {
+      const people = await rooms.listParticipants(room).catch(() => { throw new ServiceUnavailableException('The class could not be reached. Try again.'); });
+      // Somebody may leave in the same moment; the others are still muted.
+      await Promise.allSettled(people.filter(p => !p.identity.startsWith(STAFF_PREFIX)).map(mute));
+      return this.removedStudents(tenantId, sessionId, branchScope);
+    }
+    const { action, identity } = input, where = { sessionInstanceId: session.id, identity };
+    if (action === 'ALLOW') {
+      await prisma.onlinePresence.updateMany({ where, data: { removedAt: null } });
+      return this.removedStudents(tenantId, sessionId, branchScope);
+    }
+    const participant = await rooms.getParticipant(room, identity).catch(() => null);
+    if (!participant) throw new NotFoundException('This student is not in the class any more');
+    if (action === 'MUTE') await mute(participant);
+    else if (action === 'ASK_UNMUTE') await tell(identity, 'ASK_UNMUTE');
+    else {
+      const now = new Date(), joinedAt = new Date(Number(participant.joinedAtMs || participant.joinedAt * 1000n) || now.getTime());
+      await prisma.onlinePresence.upsert({ where: { sessionInstanceId_identity: where }, create: { tenantId, ...where, joinedAt, lastSeenAt: now, activeMs: Math.max(0, now.getTime() - joinedAt.getTime()), removedAt: now }, update: { removedAt: now } });
+      await rooms.removeParticipant(room, identity);
+      await prisma.auditLog.create({ data: { tenantId, userId, action: 'ONLINE_CLASS_STUDENT_REMOVED', resourceType: 'ClassSessionInstance', resourceId: session.id, details: { identity } } });
+    }
+    return this.removedStudents(tenantId, sessionId, branchScope);
   }
 
   async assertEnrolledStudentConnected(sessionId: string, studentId: string) {
@@ -253,6 +314,9 @@ export class OnlineClassroomService implements OnApplicationBootstrap, OnApplica
       throw new BadRequestException('The online class opens when the teacher starts it, or at its scheduled time');
     }
     if (!this.config) throw new ServiceUnavailableException('Online classroom service is unavailable');
+    if (!host && await prisma.onlinePresence.count({ where: { sessionInstanceId: session.id, identity, removedAt: { not: null } } })) {
+      throw new ForbiddenException('Your teacher took you out of this class. Ask them to let you back in.');
+    }
     const access = new AccessToken(this.config.key, this.config.secret, {
       identity,
       name,

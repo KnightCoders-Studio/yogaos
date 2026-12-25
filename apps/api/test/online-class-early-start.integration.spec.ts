@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ParticipantInfo_State } from 'livekit-server-sdk';
+import { ParticipantInfo_State, TrackSource } from 'livekit-server-sdk';
 import { prisma } from '@yogaos/database';
 import { AuditService } from '../src/common/services/audit.service.js';
 import { CryptoService } from '../src/common/services/crypto.service.js';
@@ -80,6 +80,44 @@ describe('Online class started early', () => {
     };
     for (; minute <= minutes; minute++) await classroom.closeEndedRooms(new Date(startAt + minute * 60_000));
   };
+
+  it('lets the teacher mute, ask to unmute, take out and let back in', async () => {
+    const cls = await addClass(-5 * 60_000), room = `yogaos-class-${cls.id}`, me = `enrolled-student-${studentId}`, teacher = `staff-${teacherId}`, mine = { allBranches: true, allowedBranchIds: [], instructorId: teacherId };
+    const person = (identity: string, muted: boolean) => ({ identity, state: ParticipantInfo_State.ACTIVE, joinedAt: 0n, joinedAtMs: BigInt(Date.now() - 60_000), tracks: [{ sid: `mic-${identity}`, source: TrackSource.MICROPHONE, muted }, { sid: `cam-${identity}`, source: TrackSource.CAMERA, muted: false }] });
+    let people = [person(teacher, false), person(me, false)];
+    const rooms = {
+      listRooms: async () => [{ name: room }], deleteRoom: vi.fn(), listParticipants: async () => people, mutePublishedTrack: vi.fn(), sendData: vi.fn().mockResolvedValue(undefined), removeParticipant: vi.fn().mockResolvedValue(undefined),
+      getParticipant: async (_: string, identity: string) => { const p = people.find((x) => x.identity === identity); if (!p) throw new Error('not found'); return p; },
+    };
+    const classroom = new OnlineClassroomService(crypto);
+    Object.assign(classroom as any, { rooms, config: { serverUrl: 'http://x', publicUrl: 'ws://x', key: 'k', secret: 's'.repeat(32) } });
+    const act = (action: any, identity?: string, scope = mine) => classroom.moderate(tenantId, cls.id, teacherId, scope, { action, identity } as any);
+    const told = () => rooms.sendData.mock.calls.map((c) => [new TextDecoder().decode(c[1]), c[3].destinationIdentities, c[3].topic]);
+    const join = () => classroom.issueEnrolledStudentAccess(tenantId, studentId, 'Riya', cls.id);
+
+    await expect(act('MUTE', me, { ...mine, instructorId: 'somebody-else' })).rejects.toThrow('another instructor');
+    await act('MUTE_ALL'); await act('MUTE', me);
+    expect(rooms.mutePublishedTrack.mock.calls).toEqual([[room, me, `mic-${me}`, true], [room, me, `mic-${me}`, true]]);
+    people = [person(teacher, false), person(me, true)];
+    await act('MUTE', me); await act('ASK_UNMUTE', me);
+    // The server never opens a mic by itself.
+    expect(rooms.mutePublishedTrack).toHaveBeenCalledTimes(2);
+    expect(told()).toEqual([['MUTED', [me], 'yogaos-class'], ['MUTED', [me], 'yogaos-class'], ['ASK_UNMUTE', [me], 'yogaos-class']]);
+
+    expect((await join()).token).toBeTruthy();
+    expect(await act('REMOVE', me)).toEqual([{ identity: me, name: 'Riya' }]);
+    expect(rooms.removeParticipant.mock.calls).toEqual([[room, me]]);
+    await expect(join()).rejects.toThrow('let you back in');
+    // Back on an old pass: out again, and no time is counted.
+    const time = () => prisma.onlinePresence.findFirstOrThrow({ where: { sessionInstanceId: cls.id, identity: me } }), before = await time();
+    await classroom.closeEndedRooms(new Date(Date.now() + 60_000));
+    expect(rooms.removeParticipant).toHaveBeenCalledTimes(2);
+    expect((await time()).activeMs).toBe(before.activeMs);
+    people = [person(teacher, false)];
+    await expect(act('MUTE', me)).rejects.toThrow('not in the class');
+    expect(await act('ALLOW', me)).toEqual([]);
+    expect((await join()).token).toBeTruthy();
+  });
 
   it('adds up every stay: under a quarter of the class is absent, for students and the teacher', async () => {
     const hour = await addClass(-60 * 60_000), at = hour.startTimestamp.getTime(), after = new Date(hour.endTimestamp.getTime() + 1000);

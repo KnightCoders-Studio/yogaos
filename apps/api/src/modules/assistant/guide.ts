@@ -154,7 +154,7 @@ export const GUIDES: Record<string, Guide> = {
   teach_class: {
     page: 'instructor',
     about: 'running a class as a teacher, online or at the studio',
-    steps: ["Dashboard: today's class has Launch Sequence and Attendance.", 'For an online class open Live Classroom and use Enter Classroom.', 'After class open Attendance and use Save & complete class.'],
+    steps: ["Dashboard: today's class has Launch Sequence and Attendance.", 'For an online class open Live Classroom and use Enter Classroom.', 'In the online class, People lists everyone: Mute, Ask to unmute, Mute all, Remove, and Let back in for somebody who was removed.', 'After class open Attendance and use Save & complete class.'],
   },
   exams_assignments: {
     page: 'institute',
@@ -204,7 +204,7 @@ export const GUIDES: Record<string, Guide> = {
   sequences: {
     page: 'sequences',
     about: 'class sequences',
-    steps: ['Sequences: make a new sequence and add poses, breathing and audio from the libraries.', 'Publish it, then attach it to a class slot of a batch or to a YTTC practical lesson.'],
+    steps: ['Sequences: make a new sequence. In the library on the left press + next to an asana, and it goes to the end by itself. The Add button adds pictures, text, voice, countdown, breathing or music.', 'Vertical or Horizontal above the timeline changes the direction. Drag a step to move it, or click it and use Earlier, Later, Copy or Delete. Its length is in the Edit panel. Put them in order fixes steps that overlap.', 'Press Save, then Publish it, then attach it to a class slot of a batch or to a YTTC practical lesson.'],
   },
 };
 

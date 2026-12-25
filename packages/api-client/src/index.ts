@@ -492,6 +492,14 @@ export class ApiClient {
     return this.request<OnlineClassAccess>(`/bookings/roster/${encodeURIComponent(sessionId)}/video-token`, { method: 'POST' });
   }
 
+  /** Mute, ask to unmute, take out or let back in; answers with who is out now. */
+  async moderateOnlineClass(sessionId: string, input: import('@yogaos/contracts').ModerateOnlineClassRequest): Promise<import('@yogaos/contracts').RemovedFromClass> {
+    return this.request(`/bookings/roster/${encodeURIComponent(sessionId)}/video-people`, { method: 'POST', body: JSON.stringify(input) });
+  }
+  async getRemovedFromOnlineClass(sessionId: string): Promise<import('@yogaos/contracts').RemovedFromClass> {
+    return this.request(`/bookings/roster/${encodeURIComponent(sessionId)}/video-people`);
+  }
+
   async checkInPublicJoin(token: string, studentToken: string): Promise<PublicJoinInfo> {
     return this.request<PublicJoinInfo>(`/public/join/${encodeURIComponent(token)}/checkin`, {
       method: 'POST',

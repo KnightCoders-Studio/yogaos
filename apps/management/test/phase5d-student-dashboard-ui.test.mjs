@@ -115,6 +115,12 @@ test('The video class plays the sequence inside the room and turns camera and mi
   assert.match(room, /enableCameraAndMicrophone\(\)/);
   assert.match(teacher, /player=\{playerId \? <ConductorV2Display sessionId=\{playerId\} embedded/);
   assert.match(academy, /<LiveClassroom[^>]*player=\{classPlayer\}/);
+  // The teacher looks after the room, students get the player in full screen, and only the server can speak for the teacher.
+  assert.match(teacher, /moderation=\{\{/);
+  assert.match(room, /'Ask to unmute'/);
+  assert.match(room, /if \(sender \|\| topic !== MESSAGES\) return/);
+  assert.match(room, /!full && !host && <button type="button" onClick=\{screenView\.open\}/);
+  assert.doesNotMatch(academy, /moderation=/);
   // Students follow the teacher's player; they never control it.
   assert.match(player, /<SharedConductorDisplay[^>]*participant embedded/);
   assert.doesNotMatch(player, /control=/);

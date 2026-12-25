@@ -327,6 +327,10 @@ export default function TeacherLiveClassroomPage() {
               alert={error}
               player={playerId ? <ConductorV2Display sessionId={playerId} embedded /> : null}
               playerControl={flags.canLaunchSequence ? { on: !!playerId, busy: launchingSequence, toggle: () => void (playerId ? closePlayer() : handleLaunchSequence()) } : undefined}
+              moderation={{
+                removed: () => getApiClient().getRemovedFromOnlineClass(sessionId),
+                act: (action, identity) => getApiClient().moderateOnlineClass(sessionId, action === 'MUTE_ALL' ? { action } : { action, identity: identity! }),
+              }}
               onClosed={() => {
                 setAccess(null);
                 setPlayerId(null);

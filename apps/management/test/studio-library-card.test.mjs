@@ -19,12 +19,12 @@ function loadComponent(relative){
  const file=fileURLToPath(new URL(relative,import.meta.url));const mod=new Module(file);mod.filename=file;mod.paths=Module._nodeModulePaths(dirname(file));const fallback=mod.require.bind(mod);mod.require=id=>id==='lucide-react'?icons:fallback(id);
  mod._compile(ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText,file);return mod.exports;
 }
-test('library exposes four accessible icon tabs, with Asanas hidden where imports are disabled',()=>{
+test('library exposes four named tabs with asanas first, with Asanas hidden where imports are disabled',()=>{
  const {StudioLibraryTabs}=loadComponent('../src/components/studio-library-tabs.tsx');
  const html=renderToStaticMarkup(React.createElement(StudioLibraryTabs,{value:'ASANAS',allowAsanas:true,onChange:()=>{}}));
  assert.equal((html.match(/role="tab"/g)??[]).length,4);
  for(const label of ['Elements / Tools','Visuals','Voiceovers','Asanas'])assert.ok(html.includes(`aria-label="${label}"`));
- assert.doesNotMatch(html,/>Visuals<|>Voiceovers<|>Asanas</);
+ for(const word of ['Asanas','Pictures','Voice','Timers'])assert.ok(html.includes(`>${word}<`));assert.ok(html.indexOf('>Asanas<')<html.indexOf('>Pictures<'));
  const disabled=renderToStaticMarkup(React.createElement(StudioLibraryTabs,{value:'ELEMENTS',allowAsanas:false,onChange:()=>{}}));assert.equal((disabled.match(/role="tab"/g)??[]).length,3);assert.doesNotMatch(disabled,/aria-label="Asanas"/);
 });
 test('Asana parent track exposes one drag handle for linked children and respects child locks',()=>{
@@ -32,6 +32,7 @@ test('Asana parent track exposes one drag handle for linked children and respect
  const block={id:'parent',title:'Sun Salutation',sourceActivityId:'source',startMs:5000,durationMs:6000,memberIds:['a','b'],locked:false};
  const props={blocks:[block],lanes:new Map([['parent',{lane:0,laneCount:1}]]),zoom:60,selected:[],onSelect:()=>{},onDrag:()=>{},onDrop:()=>{}};
  const html=renderToStaticMarkup(React.createElement(AsanaTimelineTrack,props));assert.match(html,/Asana parent track/);assert.match(html,/Move Asana Sun Salutation with all its items/);assert.match(html,/2 items/);assert.match(html,/top:300px/);
+ const across=renderToStaticMarkup(React.createElement(AsanaTimelineTrack,{...props,orientation:'horizontal'}));assert.match(across,/left:300px;width:358px/);assert.doesNotMatch(across,/top:300px/);
  const locked=renderToStaticMarkup(React.createElement(AsanaTimelineTrack,{...props,blocks:[{...block,locked:true}]}));assert.match(locked,/disabled=""/);assert.match(locked,/Unlock child items/);
 });
 const menuFilename=fileURLToPath(new URL('../src/components/media-library/AddElementAssetMenu.tsx',import.meta.url));

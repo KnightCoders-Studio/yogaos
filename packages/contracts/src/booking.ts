@@ -190,6 +190,18 @@ export const SessionRosterSchema = z.object({
 
 export type SessionRoster = z.infer<typeof SessionRosterSchema>;
 
+/** What a teacher can do with the students of a running online class. `identity` is the name in the video room. */
+export const ModerateOnlineClassSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('MUTE_ALL') }),
+  z.object({ action: z.enum(['MUTE', 'ASK_UNMUTE', 'REMOVE', 'ALLOW']), identity: z.string().regex(/^(enrolled-)?student-[0-9a-f-]{36}$/, 'Choose a student of this class') }),
+]);
+export type ModerateOnlineClassRequest = z.infer<typeof ModerateOnlineClassSchema>;
+/** Students who were taken out of the class and may not come back in yet. */
+export type RemovedFromClass = { identity: string; name: string }[];
+/** Messages of the server to one student in the room. */
+export const CLASS_MESSAGE_TOPIC = 'yogaos-class';
+export type ClassMessage = 'MUTED' | 'ASK_UNMUTE';
+
 export type OnlineClassAccess = {
   serverUrl: string;
   token: string;
