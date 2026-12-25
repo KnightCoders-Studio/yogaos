@@ -79,7 +79,7 @@ export const GUIDES: Record<string, Guide> = {
   invoices: {
     page: 'invoices',
     about: 'invoices and pending fees',
-    steps: ['Payments & invoices shows every invoice and Pending fees.', 'Use Review & collect on an unpaid invoice to record the payment.', 'Refunds, gateways and GST settings are in Refunds & payment setup.'],
+    steps: ['Payments & invoices shows every invoice and Pending fees.', 'Use Review & collect on an unpaid invoice to record the payment.', 'To download a PDF invoice: open the invoice, press Invoice on a shop order in Inventory & Shop, or open a student\'s fee history in the batch.', 'Refunds, gateways and GST settings are in Refunds & payment setup.'],
   },
   confirm_join_request: {
     page: 'join-requests',
@@ -119,7 +119,7 @@ export const GUIDES: Record<string, Guide> = {
   chats: {
     page: 'chats',
     about: 'chats with students, trainees and the team',
-    steps: ['Chats page: Chat starts a chat with one person, Group makes a group.', 'Batches makes a group for every active batch. Press it again after new enrollments to update the members.', 'Inside a chat you can attach files, make a poll or schedule a message.', 'Students and trainees reply from their own dashboard. Leo can read your chats and prepare a message too.'],
+    steps: ['Chats page: Chat starts a chat with one person, Group makes a group.', 'Every batch gets its own group by itself: its students, the teacher and the owner. Who joins or leaves the batch joins or leaves the group.', 'Students can also chat one to one with students of their own batch.', 'Inside a chat you can attach files, make a poll or schedule a message.', 'Students and trainees reply from their own dashboard. Leo can read your chats and prepare a message too.'],
   },
   reports: {
     page: 'reports',

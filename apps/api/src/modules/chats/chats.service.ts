@@ -33,8 +33,12 @@ import type {
 } from '@yogaos/contracts';
 import { CryptoService } from '../../common/services/crypto.service.js';
 import { createLinkTicket, readLinkTicket } from '../../common/security/link-ticket.js';
+import { getLogger } from '@yogaos/logger';
+import { batchmatesOf, syncBatchGroups } from './batch-groups.js';
 import { assertStudentSessionOrigin } from '../../common/security/student-session-policy.js';
 
+const logger = getLogger('Chats');
+const BATCH_SYNC_MS = 10_000;
 export const CHAT_EDIT_WINDOW_MS = 10 * 60 * 1000;
 const ONLINE_WINDOW_MS = 60 * 1000;
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -141,6 +145,7 @@ function safeFileName(name: string): string {
 export class ChatsService implements OnModuleInit, OnModuleDestroy {
   private readonly emitter = new EventEmitter();
   private flushTimer: NodeJS.Timeout | null = null;
+  private readonly batchSyncs = new Map<string, { at: number; run: Promise<void> }>();
   private readonly storageRoot = path.resolve(process.cwd(), 'uploads', 'chat-attachments');
 
   constructor(private readonly crypto: CryptoService) {
@@ -167,6 +172,17 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
 
   private emit(ev: ChatRealtimeEvent) {
     this.emitter.emit('chat', ev);
+  }
+
+  /** Every chat request comes through here first, so batch groups are right before anyone reads or writes. */
+  private batchGroups(tenantId: string): Promise<void> {
+    const last = this.batchSyncs.get(tenantId);
+    if (last && Date.now() - last.at < BATCH_SYNC_MS) return last.run;
+    const run = syncBatchGroups(tenantId)
+      .then((rooms) => rooms.forEach((roomId) => this.emit({ type: 'room.updated', tenantId, roomId })))
+      .catch((err) => logger.error({ err, tenantId }, 'Batch groups could not be updated'));
+    this.batchSyncs.set(tenantId, { at: Date.now(), run });
+    return run;
   }
 
   async resolveActor(
@@ -207,6 +223,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
       };
       // An owner looking at the student's chats must not make the student appear online.
       if (!session.viewerSessionId) void this.touchPresence(actor);
+      await this.batchGroups(actor.tenantId);
       return actor;
     }
 
@@ -240,6 +257,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     }
     const actor = this.toStaffActor(membership, session.user, session.id);
     void this.touchPresence(actor);
+    await this.batchGroups(actor.tenantId);
     return actor;
   }
 
@@ -272,6 +290,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
       include: { customRole: { select: { name: true } }, user: { select: { id: true, fullName: true, email: true } } },
     });
     if (!membership) throw new ForbiddenException('You do not have active access to this studio.');
+    await this.batchGroups(tenantId);
     return this.toStaffActor(membership, membership.user);
   }
 
@@ -333,7 +352,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listContacts(actor: ChatActor): Promise<ChatContact[]> {
-    const [members, students] = await Promise.all([
+    const [members, students, batchmates] = await Promise.all([
       prisma.organizationMember.findMany({
         where: { tenantId: actor.tenantId, status: 'ACTIVE' },
         include: {
@@ -350,6 +369,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
             take: 300,
           })
         : Promise.resolve([]),
+      actor.actorType === 'STUDENT' ? batchmatesOf(actor.tenantId, actor.actorId) : Promise.resolve([]),
     ]);
 
     const contacts: ChatContact[] = [];
@@ -380,6 +400,10 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
         roleLabel: 'Student',
         subtitle: s.email || s.mobilePhone,
       });
+    }
+    // Only the name and the shared batch: a student never sees another student's phone or email.
+    for (const s of batchmates) {
+      contacts.push({ actorType: 'STUDENT', actorId: s.id, displayName: s.fullName, roleLabel: 'Batchmate', subtitle: s.batches.join(', ') });
     }
     return contacts;
   }
@@ -438,6 +462,20 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     return participant;
   }
 
+  private async assertBatchmates(actor: ChatActor, studentId: string) {
+    if (!(await batchmatesOf(actor.tenantId, actor.actorId)).some((s) => s.id === studentId)) {
+      throw new ForbiddenException('You can only message students of your own batch.');
+    }
+  }
+
+  /** Reading old messages stays possible, but two students can write only while they share a batch. */
+  private async assertCanWrite(actor: ChatActor, roomId: string) {
+    const p = await this.assertParticipant(actor, roomId);
+    if (actor.actorType !== 'STUDENT' || p.room.kind !== 'DIRECT') return;
+    const peer = await prisma.chatParticipant.findFirst({ where: { tenantId: actor.tenantId, roomId, actorType: 'STUDENT', actorId: { not: actor.actorId } }, select: { actorId: true } });
+    if (peer) await this.assertBatchmates(actor, peer.actorId);
+  }
+
   private async buildRoomSummary(actor: ChatActor, roomId: string): Promise<ChatRoomSummary> {
     const room = await prisma.chatRoom.findFirst({
       where: { id: roomId, tenantId: actor.tenantId },
@@ -471,6 +509,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
       displayName: p.displayName,
       roleLabel: p.roleLabel,
       isAdmin: p.isAdmin,
+      auto: p.auto,
       lastReadAt: p.lastReadAt.toISOString(),
       lastSeenAt: p.lastSeenAt ? p.lastSeenAt.toISOString() : null,
       online: Boolean(p.lastSeenAt && now - p.lastSeenAt.getTime() <= ONLINE_WINDOW_MS),
@@ -536,7 +575,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Cannot start a direct chat with yourself.');
     }
     if (actor.actorType === 'STUDENT' && input.targetActorType === 'STUDENT') {
-      throw new ForbiddenException('Students can message studio owners, teachers, and staff.');
+      await this.assertBatchmates(actor, input.targetActorId);
     }
     const targetInfo = await this.resolveParticipantRecord(
       actor.tenantId,
@@ -652,6 +691,9 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     if (!p.isAdmin && actor.staffRole !== 'OWNER') {
       throw new ForbiddenException('Only a group admin or studio Owner can edit group info.');
     }
+    if (p.room.batchId && input.name !== undefined && input.name.trim() !== p.room.name) {
+      throw new BadRequestException('A batch group has the name of its batch. Rename the batch to change it.');
+    }
     await prisma.chatRoom.update({
       where: { id: roomId },
       data: {
@@ -708,6 +750,9 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     if (!isSelf && !p.isAdmin && actor.staffRole !== 'OWNER') {
       throw new ForbiddenException('Only group admins or Owner can remove other members.');
     }
+    if (p.room.batchId && target.auto) {
+      throw new BadRequestException('Students, the teacher and the owner are in this group as long as they are in the batch.');
+    }
     await prisma.chatParticipant.delete({ where: { id: target.id } });
     this.emit({ type: 'room.updated', tenantId: actor.tenantId, roomId });
     if (isSelf) return { left: true };
@@ -730,126 +775,6 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     });
     this.emit({ type: 'room.updated', tenantId: actor.tenantId, roomId });
     return this.buildRoomSummary(actor, roomId);
-  }
-
-  /** Auto-sync a group chat per active/published Batch (instructor + owner + active enrolled students). */
-  async syncBatchGroups(actor: ChatActor): Promise<{ created: number; synced: number }> {
-    if (actor.actorType !== 'STAFF') {
-      throw new ForbiddenException('Only studio staff can sync batch groups.');
-    }
-    const batches = await prisma.classBatch.findMany({
-      where: { tenantId: actor.tenantId, deletedAt: null, status: { in: ['ACTIVE', 'PUBLISHED'] } },
-      include: {
-        instructor: { select: { id: true, fullName: true, email: true } },
-        enrollments: {
-          where: { status: 'ACTIVE', student: { deletedAt: null } },
-          include: { student: { select: { id: true, fullName: true } } },
-        },
-      },
-      take: 100,
-    });
-    const owner = await prisma.organizationMember.findFirst({
-      where: { tenantId: actor.tenantId, role: 'OWNER', status: 'ACTIVE' },
-      include: { user: { select: { id: true, fullName: true, email: true } } },
-    });
-
-    let created = 0;
-    let synced = 0;
-    for (const b of batches) {
-      let room = await prisma.chatRoom.findUnique({ where: { batchId: b.id } });
-      if (!room) {
-        room = await prisma.chatRoom.create({
-          data: {
-            tenantId: actor.tenantId,
-            kind: 'GROUP',
-            batchId: b.id,
-            name: `${b.name} (Batch)`,
-            description: 'Batch class group for teacher, studio & enrolled students',
-            createdByActorType: 'STAFF',
-            createdByActorId: actor.actorId,
-          },
-        });
-        created += 1;
-      } else {
-        await prisma.chatRoom.update({
-          where: { id: room.id },
-          data: { name: `${b.name} (Batch)` },
-        });
-        synced += 1;
-      }
-
-      const desired: Array<{
-        actorType: ChatActorType;
-        actorId: string;
-        displayName: string;
-        roleLabel: string;
-        isAdmin: boolean;
-      }> = [];
-      if (owner?.user) {
-        desired.push({
-          actorType: 'STAFF',
-          actorId: owner.user.id,
-          displayName: owner.user.fullName || owner.user.email,
-          roleLabel: 'Owner',
-          isAdmin: true,
-        });
-      }
-      if (b.instructor) {
-        desired.push({
-          actorType: 'STAFF',
-          actorId: b.instructor.id,
-          displayName: b.instructor.fullName || b.instructor.email,
-          roleLabel: 'Teacher',
-          isAdmin: true,
-        });
-      }
-      desired.push({
-        actorType: 'STAFF',
-        actorId: actor.actorId,
-        displayName: actor.displayName,
-        roleLabel: actor.roleLabel,
-        isAdmin: true,
-      });
-      for (const e of b.enrollments) {
-        desired.push({
-          actorType: 'STUDENT',
-          actorId: e.student.id,
-          displayName: e.student.fullName,
-          roleLabel: 'Student',
-          isAdmin: false,
-        });
-      }
-
-      const dedup = new Map<string, (typeof desired)[number]>();
-      for (const d of desired) {
-        const k = actorKey(d.actorType, d.actorId);
-        const prev = dedup.get(k);
-        if (!prev || d.isAdmin) dedup.set(k, d);
-      }
-      for (const d of dedup.values()) {
-        await prisma.chatParticipant.upsert({
-          where: {
-            roomId_actorType_actorId: {
-              roomId: room.id,
-              actorType: d.actorType,
-              actorId: d.actorId,
-            },
-          },
-          create: {
-            tenantId: actor.tenantId,
-            roomId: room.id,
-            actorType: d.actorType,
-            actorId: d.actorId,
-            displayName: d.displayName,
-            roleLabel: d.roleLabel,
-            isAdmin: d.isAdmin,
-          },
-          update: { displayName: d.displayName, roleLabel: d.roleLabel },
-        });
-      }
-      this.emit({ type: 'room.updated', tenantId: actor.tenantId, roomId: room.id });
-    }
-    return { created, synced };
   }
 
   private mapPoll(poll: any, myActorKey: string): ChatPollView | null {
@@ -962,7 +887,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     roomId: string,
     input: { fileName: string; mimeType: string; contentBase64: string }
   ): Promise<ChatAttachmentMeta> {
-    await this.assertParticipant(actor, roomId);
+    await this.assertCanWrite(actor, roomId);
 
     const mime = input.mimeType.trim().toLowerCase();
     if (!isAllowedChatMime(mime)) {
@@ -1023,7 +948,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     roomId: string,
     input: SendChatMessageInput
   ): Promise<ChatMessageItem> {
-    await this.assertParticipant(actor, roomId);
+    await this.assertCanWrite(actor, roomId);
     const bodyText = (input.body || '').trim();
     const attachments = input.attachments ?? [];
     if (!bodyText && attachments.length === 0 && !input.stickerId) {
@@ -1090,7 +1015,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     roomId: string,
     input: CreateChatPollInput
   ): Promise<ChatMessageItem> {
-    await this.assertParticipant(actor, roomId);
+    await this.assertCanWrite(actor, roomId);
     const options = input.options.map((text, idx) => ({
       id: `opt-${idx + 1}-${crypto.randomUUID().slice(0, 6)}`,
       text: text.trim(),
@@ -1202,7 +1127,7 @@ export class ChatsService implements OnModuleInit, OnModuleDestroy {
     body: string,
     scheduledForRaw: string
   ): Promise<ScheduledChatMessageItem> {
-    await this.assertParticipant(actor, roomId);
+    await this.assertCanWrite(actor, roomId);
     const scheduledFor = new Date(scheduledForRaw);
     if (Number.isNaN(scheduledFor.getTime()) || scheduledFor.getTime() < Date.now() - 5000) {
       throw new BadRequestException('Choose a valid future date and time.');

@@ -3143,6 +3143,7 @@ model ChatParticipant {
   displayName String
   roleLabel   String
   isAdmin     Boolean   @default(false)
+  auto        Boolean   @default(false) // put here by the batch, and leaves with it
   lastReadAt  DateTime  @default(now())
   lastSeenAt  DateTime?
   joinedAt    DateTime  @default(now())

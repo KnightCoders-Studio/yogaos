@@ -31,7 +31,7 @@ export default function AcademyChatsPage() {
       <div className="mx-auto mt-12 max-w-md rounded-2xl border border-stone-200 bg-white p-8 text-center dark:border-stone-800 dark:bg-stone-900">
         <h1 className="text-xl font-bold text-stone-900 dark:text-stone-100">Studio Chats</h1>
         <p className="mt-2 text-sm text-stone-500 dark:text-stone-400">
-          Please sign in to your Student account to chat with your studio owners and teachers.
+          Please sign in to your Student account to chat with your teachers, the studio and your batchmates.
         </p>
         <Link
           href="/login"

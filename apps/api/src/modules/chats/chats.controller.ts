@@ -151,12 +151,6 @@ export class ChatsController {
     return this.chats.listRooms(actor);
   }
 
-  @Post('sync-batches')
-  async syncBatches(@Headers('authorization') auth?: string, @Headers('x-tenant-id') tenantId?: string) {
-    const actor = await this.chats.resolveActor(auth, tenantId);
-    return this.chats.syncBatchGroups(actor);
-  }
-
   @Post('rooms/direct')
   async createDirect(
     @Headers('authorization') auth: string | undefined,

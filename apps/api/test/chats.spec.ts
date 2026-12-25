@@ -28,14 +28,6 @@ import { ChatsService, CHAT_EDIT_WINDOW_MS } from '../src/modules/chats/chats.se
 describe('YogaOS Chat V2 Security & Lifecycle', () => {
   const service = new ChatsService({ hashToken: (t: string) => t } as any);
 
-  const studentActor = {
-    tenantId: 'tenant-1',
-    actorType: 'STUDENT' as const,
-    actorId: 'stu-1',
-    displayName: 'Ananya',
-    roleLabel: 'Student',
-  };
-
   const teacherActor = {
     tenantId: 'tenant-1',
     actorType: 'STAFF' as const,
@@ -56,15 +48,6 @@ describe('YogaOS Chat V2 Security & Lifecycle', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('prevents Student-to-Student direct messaging', async () => {
-    await expect(
-      service.createOrGetDirectRoom(studentActor, {
-        targetActorType: 'STUDENT',
-        targetActorId: 'stu-2',
-      })
-    ).rejects.toThrow('Students can message studio owners, teachers, and staff');
   });
 
   it('blocks non-participants / cross-tenant actors from reading room messages', async () => {

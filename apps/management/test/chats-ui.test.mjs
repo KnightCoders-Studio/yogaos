@@ -11,7 +11,6 @@ const readRepo = (rel) => fs.readFileSync(path.join(repoRoot, rel), 'utf8');
 test('ChatsWorkspace implements WhatsApp-style rooms, attachments, voice, polls, schedules, search, SSE & reminder bridge', () => {
   const ui = readRepo('packages/ui/src/chats-workspace.tsx');
   assert.match(ui, /EventSource/);
-  assert.match(ui, /\/chats\/sync-batches/);
   assert.match(ui, /\/chats\/rooms\/direct/);
   assert.match(ui, /\/chats\/rooms\/group/);
   assert.match(ui, /\/attachments/);

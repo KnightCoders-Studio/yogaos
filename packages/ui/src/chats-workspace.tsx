@@ -47,6 +47,7 @@ interface ChatParticipantSummary {
   displayName: string;
   roleLabel: string;
   isAdmin: boolean;
+  auto: boolean;
   lastReadAt: string;
   lastSeenAt: string | null;
   online: boolean;
@@ -125,7 +126,6 @@ const Check = ({ className }: { className?: string }) => <Svg className={classNa
 const CheckCheck = ({ className }: { className?: string }) => <Svg className={className}><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></Svg>;
 const Clock = ({ className }: { className?: string }) => <Svg className={className}><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></Svg>;
 const FileText = ({ className }: { className?: string }) => <Svg className={className}><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></Svg>;
-const Layers = ({ className }: { className?: string }) => <Svg className={className}><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></Svg>;
 const MessageSquare = ({ className }: { className?: string }) => <Svg className={className}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></Svg>;
 const Mic = ({ className }: { className?: string }) => <Svg className={className}><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></Svg>;
 const Paperclip = ({ className }: { className?: string }) => <Svg className={className}><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></Svg>;
@@ -253,7 +253,6 @@ export function ChatsWorkspace({
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [syncingBatches, setSyncingBatches] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -280,6 +279,7 @@ export function ChatsWorkspace({
   const lastMsgIdRef = useRef<string | null>(null);
   const typingTimerRef = useRef<number | null>(null);
   const lastTypingSentRef = useRef(0);
+  const roomIdsRef = useRef(new Set<string>());
 
   const req = useCallback(
     <T,>(path: string, options?: RequestInit) => chatFetch<T>(apiBaseUrl, token, tenantId, path, options),
@@ -313,7 +313,12 @@ export function ChatsWorkspace({
   const loadRooms = useCallback(async () => {
     try {
       const data = await req<ChatRoomSummary[]>('/chats/rooms');
-      setRooms(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      const before = roomIdsRef.current;
+      roomIdsRef.current = new Set(list.map((r) => r.id));
+      setRooms(list);
+      // Someone who left a batch is no longer in its group: close it instead of asking for it again and again.
+      setActiveRoomId((id) => (id && before.has(id) && !roomIdsRef.current.has(id) ? null : id));
     } catch (e: any) {
       setError(e?.message || 'Could not load chats.');
     }
@@ -412,6 +417,12 @@ export function ChatsWorkspace({
     };
   }, [req]);
 
+  // People join and leave batches, so the list is fresh each time it opens.
+  useEffect(() => {
+    if (modalMode !== 'direct' && modalMode !== 'group' && modalMode !== 'groupSettings') return;
+    req<ChatContact[]>('/chats/contacts').then((list) => setContacts(Array.isArray(list) ? list : [])).catch(() => {});
+  }, [modalMode, req]);
+
   // Active room initial load
   useEffect(() => {
     if (!activeRoomId) {
@@ -504,22 +515,6 @@ export function ChatsWorkspace({
     }
   };
 
-  const handleSyncBatches = async () => {
-    if (syncingBatches) return;
-    setSyncingBatches(true);
-    setError(null);
-    setStatusMsg(null);
-    try {
-      const res = await req<{ created: number; synced: number }>('/chats/sync-batches', { method: 'POST' });
-      setStatusMsg(`Batch groups synced (${res.created} new, ${res.synced} updated).`);
-      await loadRooms();
-    } catch (e: any) {
-      setError(e?.message || 'Could not sync batch groups.');
-    } finally {
-      setSyncingBatches(false);
-    }
-  };
-
   const handleStartDirect = async (contact: ChatContact) => {
     setError(null);
     try {
@@ -568,7 +563,7 @@ export function ChatsWorkspace({
     try {
       await req(`/chats/rooms/${activeRoomId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ name: groupName.trim(), description: groupDesc.trim() || null }),
+        body: JSON.stringify({ ...(activeRoom?.batchId ? {} : { name: groupName.trim() }), description: groupDesc.trim() || null }),
       });
       setStatusMsg('Group details updated.');
       await loadRooms();
@@ -879,18 +874,6 @@ export function ChatsWorkspace({
             )}
           </div>
           <div className="flex items-center gap-1">
-            {isStaff && (
-              <button
-                type="button"
-                onClick={() => void handleSyncBatches()}
-                disabled={syncingBatches}
-                title="Auto-create/sync group chats for active Batches"
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 text-[11px] font-semibold text-stone-700 hover:border-emerald-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200"
-              >
-                <Layers className="h-3.5 w-3.5" />
-                {syncingBatches ? '…' : 'Batches'}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => {
@@ -1515,6 +1498,7 @@ export function ChatsWorkspace({
                 )}
                 <input type="text" value={contactSearch} onChange={(e) => setContactSearch(e.target.value)} placeholder="Search people…" className="mb-2 w-full rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs dark:border-stone-700 dark:bg-stone-950" />
                 <div className="flex-1 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800">
+                  {!filteredContacts.length && <p className="py-6 text-center text-xs text-stone-500">No one found.</p>}
                   {filteredContacts.map((c) => {
                     const checked = selectedMembers.some((m) => m.actorType === c.actorType && m.actorId === c.actorId);
                     return (
@@ -1525,7 +1509,7 @@ export function ChatsWorkspace({
                           if (modalMode === 'direct') void handleStartDirect(c);
                           else setSelectedMembers((p) => (checked ? p.filter((m) => !(m.actorType === c.actorType && m.actorId === c.actorId)) : [...p, { actorType: c.actorType, actorId: c.actorId }]));
                         }}
-                        className={`flex w-full items-center justify-between gap-2 px-2 py-2.5 text-left hover:bg-stone-50 ${checked ? 'bg-emerald-50' : ''}`}
+                        className={`flex w-full items-center justify-between gap-2 px-2 py-2.5 text-left hover:bg-stone-50 dark:hover:bg-stone-800 ${checked ? 'bg-emerald-50 dark:bg-emerald-950/50' : ''}`}
                       >
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">{c.displayName}</p>
@@ -1555,11 +1539,13 @@ export function ChatsWorkspace({
               <div className="flex-1 overflow-y-auto space-y-4">
                 {canManageGroup && (
                   <form onSubmit={(e) => void handleUpdateGroup(e)} className="space-y-2 border-b pb-3">
-                    <input type="text" value={groupName} onChange={(e) => setGroupName(e.target.value)} className="w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm" />
+                    {!activeRoom.batchId && <input type="text" value={groupName} onChange={(e) => setGroupName(e.target.value)} className="w-full rounded-lg border border-stone-300 px-3 py-1.5 text-sm" />}
                     <input type="text" value={groupDesc} onChange={(e) => setGroupDesc(e.target.value)} placeholder="Description" className="w-full rounded-lg border border-stone-300 px-3 py-1.5 text-xs" />
                     <button type="submit" className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white">Save Group Info</button>
                   </form>
                 )}
+
+                {activeRoom.batchId && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">This is the group of a batch. Its students, teacher and the studio owner join by themselves, and leave when they leave the batch.</p>}
 
                 <div>
                   <p className="mb-1.5 text-xs font-semibold text-stone-600">Participants ({activeRoom.participants.length})</p>
@@ -1578,7 +1564,7 @@ export function ChatsWorkspace({
                                 {p.isAdmin ? 'Demote' : 'Admin'}
                               </button>
                             )}
-                            {(canManageGroup || isSelf) && (
+                            {(canManageGroup || isSelf) && !(activeRoom.batchId && p.auto) && (
                               <button type="button" onClick={() => void handleRemoveMember(p.id)} className="rounded border border-rose-200 px-2 py-0.5 text-[10px] text-rose-600">
                                 {isSelf ? 'Leave' : 'Remove'}
                               </button>

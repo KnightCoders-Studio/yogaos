@@ -142,14 +142,16 @@ describe('Assistant Leo: YTTC, shop, fees and payments of the current flow', () 
     expect(sent.card).toBeTruthy();
     expect(await prisma.chatMessage.count({ where: { tenantId } })).toBe(0); // nothing before Confirm
     expect(await confirm(teacher(), sent.card!.id)).toMatchObject({ status: 'completed', message: 'Message sent to Asha Regular.' });
-    await s.chats.sendMessage({ tenantId, actorType: 'STUDENT', actorId: studentId, displayName: 'Asha Regular', roleLabel: 'Student' }, (await prisma.chatRoom.findFirstOrThrow({ where: { tenantId } })).id, { body: 'Theek hai, aa jaungi' });
+    await s.chats.sendMessage({ tenantId, actorType: 'STUDENT', actorId: studentId, displayName: 'Asha Regular', roleLabel: 'Student' }, (await prisma.chatRoom.findFirstOrThrow({ where: { tenantId, kind: 'DIRECT' } })).id, { body: 'Theek hai, aa jaungi' });
     expect(await ask(teacher(), 'my_chats', { unread_only: true })).toMatchObject({ unreadMessages: 1, chats: 1, list: [{ name: 'Asha Regular', type: 'Student', unread: 1, last: { text: 'Theek hai, aa jaungi' } }] });
     const read = await ask(teacher(), 'my_chats', { chat: 'asha' });
     expect(read.messages).toMatchObject([{ from: 'me', text: 'Kal class 7 baje hai' }, { from: 'Asha Regular', text: 'Theek hai, aa jaungi' }]);
     expect((await ask(teacher(), 'my_chats', { chat: 'asha', search: 'jaungi' })).messages).toHaveLength(1);
     expect((await ask(teacher(), 'my_chats')).unreadMessages).toBe(1); // reading through Leo leaves it unread
     // Someone else's private chat stays private, for the owner too.
-    expect(await ask(owner(), 'my_chats')).toMatchObject({ unreadMessages: 0, chats: 0 });
+    const owned = await ask(owner(), 'my_chats');
+    expect(owned.unreadMessages).toBe(0);
+    expect(owned.list.filter((c: any) => !c.type.startsWith('group of'))).toEqual([]); // only the batch groups
     expect((await ask(owner(), 'my_chats', { chat: 'asha' })).messages).toBeUndefined();
     expect((await prepare(owner(), 'send_message', { to: 'flow', message: 'hi' })).reply).toMatchObject({ status: 'needs_details' });
     expect((await prepare(owner(), 'send_message', { to: 'nobody here', message: 'hi' })).reply.message).toMatch(/couldn't find/);

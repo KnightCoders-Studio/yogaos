@@ -48,6 +48,8 @@ export interface ChatParticipantSummary {
   displayName: string;
   roleLabel: string;
   isAdmin: boolean;
+  /** In a batch group because of the batch, not added by hand. */
+  auto: boolean;
   lastReadAt: string;
   lastSeenAt: string | null;
   online: boolean;
