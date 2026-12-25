@@ -19,6 +19,21 @@ export async function courseBatchFor(db: Prisma.TransactionClient, tenantId: str
   return id;
 }
 
+/** One batch runs one course. Names the other course that holds this batch (open for admissions, or with trainees still learning), or null when it is free for `courseId`. */
+export async function batchHeldByOther(db: Prisma.TransactionClient, tenantId: string, batchId: string, courseId: string): Promise<string | null> {
+  const other = { tenantId, batchId, courseId: { not: courseId } };
+  const offering = await db.courseOffering.findFirst({ where: { ...other, status: { in: ['DRAFT', 'PUBLISHED'] } }, select: { course: { select: { name: true } } } });
+  if (offering) return offering.course.name;
+  const enrollment = await db.instituteEnrollment.findFirst({ where: { ...other, status: 'ACTIVE' }, select: { rel_courseId: { select: { name: true } } } });
+  return enrollment?.rel_courseId.name ?? null;
+}
+
+/** Someone coming back to a course keeps their old batch, unless it runs another course by now. */
+export async function batchOnReturn(db: Prisma.TransactionClient, tenantId: string, courseId: string, studentId: string, oldBatchId?: string | null): Promise<string | null> {
+  if (oldBatchId && !(await batchHeldByOther(db, tenantId, oldBatchId, courseId))) return oldBatchId;
+  return courseBatchFor(db, tenantId, courseId, studentId);
+}
+
 /** When a batch is assigned to a YTTC course, trainees already on the course without a batch join it. */
 export async function fillCourseBatch(db: Prisma.TransactionClient, tenantId: string, courseId: string): Promise<number> {
   const waiting = await db.instituteEnrollment.findMany({ where: { tenantId, courseId, batchId: null, status: 'ACTIVE', rel_courseId: { kind: 'YTTC' } }, select: { id: true, studentId: true }, orderBy: { createdAt: 'asc' } });

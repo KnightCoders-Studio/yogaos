@@ -169,6 +169,9 @@ test('A YTTC batch is created without dates or schedule and only offered to YTTC
   assert.match(form, /status: isYttc \? 'PUBLISHED' : 'DRAFT'/);
   assert.match(form, /startDate: hideDates \? undefined/);
   const yttc = fs.readFileSync(path.join(mgmtSrc, 'app/yttc/page.tsx'), 'utf8');
-  assert.match(yttc, /batch\.category === 'YTTC' && !batch\.assignedTo/);
+  assert.match(yttc, /batches=\{yttcBatches\}/);
+  const picker = fs.readFileSync(path.join(mgmtSrc, 'components/batch-picker.tsx'), 'utf8');
+  assert.match(picker, /disabled=\{taken\}/);
+  for (const page of [yttc, fs.readFileSync(path.join(mgmtSrc, 'app/admissions/page.tsx'), 'utf8')]) assert.match(page, /batchIds/);
   assert.doesNotMatch(yttc, /name="opensAt"|name="closesAt"/);
 });

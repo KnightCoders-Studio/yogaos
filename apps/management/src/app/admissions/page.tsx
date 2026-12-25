@@ -1,6 +1,7 @@
 'use client';
 import { Loader, Toast } from '@yogaos/ui';
 import { AdmissionDecision } from '../../components/admission-decision';
+import { BatchPicker } from '../../components/batch-picker';
 import { staffAccess } from '../../lib/staff-access';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useRef } from 'react';
@@ -33,7 +34,10 @@ function AdmissionsView() {
     [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
-    [query, setQuery] = useState('');
+    [query, setQuery] = useState(''),
+    [courseId, setCourseId] = useState(''),
+    [batchIds, setBatchIds] = useState<string[]>([]);
+  const courseKind = data?.courses?.find((c: any) => c.id === courseId)?.kind;
   const slug = memberships.find((m) => m.tenantId === activeTenantId)?.organizationSlug;
   const latest = useRef(0);
   const load = useCallback(async () => {
@@ -62,7 +66,7 @@ function AdmissionsView() {
       latest.current++;
     };
   }, [load]);
-  async function mutate(path: string, method: string, body: unknown) {
+  async function mutate(path: string, method: string, body: unknown): Promise<boolean> {
     setBusy(true);
     setError('');
     setMessage('');
@@ -70,8 +74,10 @@ function AdmissionsView() {
       await instituteRequest(base + path, token, activeTenantId, method, body);
       setMessage('Saved successfully.');
       await load();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Request failed');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -79,14 +85,17 @@ function AdmissionsView() {
   function form(path: string) {
     return (e: FormEvent<HTMLFormElement>) => {
       e.preventDefault();
-      const b = Object.fromEntries(new FormData(e.currentTarget));
+      const b: Record<string, unknown> = Object.fromEntries(new FormData(e.currentTarget));
       if (path === '/offerings') {
+        b.batchIds = batchIds;
         b.opensAt = new Date(String(b.opensAt)).toISOString();
         b.closesAt = new Date(String(b.closesAt)).toISOString();
       }
       if (b.applicationDeadline)
         b.applicationDeadline = new Date(String(b.applicationDeadline)).toISOString();
-      void mutate(path, 'POST', b);
+      void mutate(path, 'POST', b).then((saved) => {
+        if (saved && path === '/offerings') setBatchIds([]);
+      });
     };
   }
   function review(path: string) {
@@ -176,7 +185,7 @@ function AdmissionsView() {
           {access.academics && (
             <>
               <form className={`${cardStyle} grid gap-4 md:grid-cols-2`} onSubmit={form('/offerings')}>
-                <h2 className="text-lg font-bold md:col-span-2">Publish a course batch</h2>
+                <h2 className="text-lg font-bold md:col-span-2">Assign batches to a course</h2>
                 <p className="text-sm md:col-span-2">
                   First create an OPEN course in{' '}
                   <Link className="underline" href="/institute">
@@ -190,7 +199,7 @@ function AdmissionsView() {
                 </p>
                 <label>
                   Course
-                  <select name="courseId" required className={inputStyle}>
+                  <select name="courseId" required className={inputStyle} value={courseId} onChange={(e) => { setCourseId(e.target.value); setBatchIds([]); }}>
                     <option value="">Select course</option>
                     {data.courses.map((c: any) => (
                       <option key={c.id} value={c.id}>
@@ -199,22 +208,15 @@ function AdmissionsView() {
                     ))}
                   </select>
                 </label>
-                <label>
-                  Batch
-                  <select name="batchId" required className={inputStyle}>
-                    <option value="">Select batch</option>
-                    {data.batches.filter((b: any) => !b.assignedTo).map((b: any) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}{b.category === 'YTTC' ? ' · YTTC only' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {data.batches.some((b: any) => b.assignedTo) && (
-                    <span className="mt-1 block text-xs text-stone-500">
-                      Batches already assigned to a running course are hidden.
-                    </span>
-                  )}
-                </label>
+                <div className="md:col-span-2">
+                  <BatchPicker
+                    label="Batches"
+                    batches={data.batches.filter((b: any) => courseKind && (b.category === 'YTTC') === (courseKind === 'YTTC'))}
+                    value={batchIds}
+                    onChange={setBatchIds}
+                    empty={courseId ? 'No published batch for this course type yet.' : 'Select a course to see its batches.'}
+                  />
+                </div>
                 <label>
                   Admissions open
                   <input type="datetime-local" name="opensAt" required className={inputStyle} />
@@ -231,8 +233,8 @@ function AdmissionsView() {
                   </select>
                 </label>
                 <div className="self-end">
-                  <button className={buttonStyle} disabled={busy}>
-                    Save offering
+                  <button className={buttonStyle} disabled={busy || !batchIds.length}>
+                    {batchIds.length > 1 ? `Assign ${batchIds.length} batches` : 'Assign batch'}
                   </button>
                 </div>
               </form>
@@ -242,7 +244,7 @@ function AdmissionsView() {
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b py-4" key={o.id}>
                     <div>
                       <p className="font-semibold">
-                        {o.course.name} · {o.batch.name}
+                        {o.course.name} · {o.batch.name} ({o.batch.branch.name})
                       </p>
                       <p className="text-sm">
                         {new Date(o.opensAt).toLocaleString()} – {new Date(o.closesAt).toLocaleString()}

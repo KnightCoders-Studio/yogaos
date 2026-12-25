@@ -7,7 +7,7 @@ import { serializableTransaction } from '../../common/utils/serializable-transac
 import { InvoicesService } from '../billing/invoices.service.js';
 import { NumberingService } from '../billing/numbering.service.js';
 import { isYttcTrainee, markYttcTrainee } from './yttc-trainee.js';
-import { courseBatchFor } from './course-batch.js';
+import { batchOnReturn } from './course-batch.js';
 
 const bad = (m: string): never => { throw new BadRequestException(m); };
 type Choice = 'ONLINE' | 'OFFLINE';
@@ -82,7 +82,7 @@ export class CoursePurchaseService {
       const enrollment = await serializableTransaction(async (tx) => {
         if (!(await this.seatsLeft(tx, s.tenantId, course))) bad('No seats left in this course');
         const old = await tx.instituteEnrollment.findFirst({ where: { tenantId: s.tenantId, courseId, studentId: s.studentId } });
-        const data = { status: 'ACTIVE', batchId: old?.batchId ?? (await courseBatchFor(tx, s.tenantId, courseId, s.studentId)), trainingMinutes: old?.trainingMinutes ?? 0, attendancePercent: old?.attendancePercent ?? 0 };
+        const data = { status: 'ACTIVE', batchId: await batchOnReturn(tx, s.tenantId, courseId, s.studentId, old?.batchId), trainingMinutes: old?.trainingMinutes ?? 0, attendancePercent: old?.attendancePercent ?? 0 };
         return old ? tx.instituteEnrollment.update({ where: { id: old.id }, data }) : tx.instituteEnrollment.create({ data: { ...data, tenantId: s.tenantId, courseId, studentId: s.studentId } });
       });
       await prisma.auditLog.create({ data: { tenantId: s.tenantId, action: 'YTTC_COURSE_ENROLLED_FREE', resourceType: 'InstituteEnrollment', resourceId: enrollment.id } });
@@ -198,7 +198,7 @@ export class CoursePurchaseService {
         utrReference: utr ?? p!.utrReference, reconciliationStatus: 'MANUALLY_RECONCILED',
       } });
       await tx.taxInvoice.update({ where: { id: invoice!.id }, data: { amountPaid: Number(invoice!.amountPaid) + amount, balanceDue: 0, status: 'PAID' } });
-      const data = { status: 'ACTIVE', invoiceId: invoice!.id, batchId: existing?.batchId ?? (await courseBatchFor(tx, tenantId, course!.id, p!.studentId)), trainingMinutes: existing?.trainingMinutes ?? 0, attendancePercent: existing?.attendancePercent ?? 0 };
+      const data = { status: 'ACTIVE', invoiceId: invoice!.id, batchId: await batchOnReturn(tx, tenantId, course!.id, p!.studentId, existing?.batchId), trainingMinutes: existing?.trainingMinutes ?? 0, attendancePercent: existing?.attendancePercent ?? 0 };
       const enrollment = existing ? await tx.instituteEnrollment.update({ where: { id: existing.id }, data }) : await tx.instituteEnrollment.create({ data: { ...data, tenantId, courseId: course!.id, studentId: p!.studentId } });
       await markYttcTrainee(tx, tenantId, p!.studentId, u.id);
       await tx.auditLog.create({ data: { tenantId, userId: u.id, action: 'YTTC_COURSE_PURCHASE_CONFIRMED', resourceType: 'InstituteEnrollment', resourceId: enrollment.id } });

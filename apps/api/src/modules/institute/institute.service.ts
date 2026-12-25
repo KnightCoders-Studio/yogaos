@@ -15,7 +15,7 @@ import { yttcProgress } from './yttc-progress.js';
 import { sellableUnits, stockFigures } from './shop-stock.js';
 import { assertSkuFree, normalizeSku, skuMaker } from './sku.js';
 import { SafeUrlSchema } from '@yogaos/contracts';
-import { courseBatchFor } from './course-batch.js';
+import { batchHeldByOther, batchOnReturn } from './course-batch.js';
 
 const external: Record<string, { model: string; label: string; filter: Record<string, unknown> }> = {
   invoices: {model:'taxInvoice',label:'invoiceNumber',filter:{}},
@@ -166,7 +166,7 @@ export class InstituteService {
     }
     return this.transaction(async db=>{
       if(invoiceId&&await db.instituteEnrollment.count({where:{tenantId,invoiceId,...(existing?{id:{not:existing.id}}:{})}}))invoiceId=null;
-      const data={status:'ACTIVE',invoiceId,batchId:existing?.batchId??await courseBatchFor(db,tenantId,courseId,studentId),trainingMinutes:existing?.trainingMinutes??0,attendancePercent:existing?.attendancePercent??0};
+      const data={status:'ACTIVE',invoiceId,batchId:await batchOnReturn(db,tenantId,courseId,studentId,existing?.batchId),trainingMinutes:existing?.trainingMinutes??0,attendancePercent:existing?.attendancePercent??0};
       const record=existing?await db.instituteEnrollment.update({where:{id:existing.id},data}):await db.instituteEnrollment.create({data:{...data,tenantId,courseId,studentId}});
       await markYttcTrainee(db,tenantId,studentId,user.id);
       // End open portal logins so the next sign-in opens the YTTC workspace.
@@ -465,7 +465,7 @@ export class InstituteService {
       if(previous&&await table(db,'certificates').count({where:{tenantId,enrollmentId:previous.id}}))bad('Certified enrollments cannot be edited');
       if(previous&&(data.trainingMinutes!==previous.trainingMinutes||data.attendancePercent!==previous.attendancePercent)&&await db.courseLesson.count({where:{tenantId,courseId:c.id}}))bad('This course has a syllabus: hours and attendance come from the class attendance, so they cannot be typed in');
       if(data.status!=='WITHDRAWN'&&await table(db,'enrollments').count({where:{tenantId,courseId:c.id,status:{not:'WITHDRAWN'},...(previous?{id:{not:previous.id}}:{})}})>=c.capacity)bad('Course is full');
-      if(data.batchId){const batch=await this.byId(db,tenantId,'batches',data.batchId);const student=await this.byId(db,tenantId,'students',data.studentId);if(batch.branchId!==student.homeBranchId)bad('Batch and student must share a branch');if(data.status!=='WITHDRAWN'&&await table(db,'enrollments').count({where:{tenantId,batchId:data.batchId,status:{not:'WITHDRAWN'},...(previous?{id:{not:previous.id}}:{})}})>=(batch.capacity??Infinity))bad('Batch is full');}
+      if(data.batchId){const batch=await this.byId(db,tenantId,'batches',data.batchId);const student=await this.byId(db,tenantId,'students',data.studentId);if(batch.branchId!==student.homeBranchId)bad('Batch and student must share a branch');if(data.status!=='WITHDRAWN'&&(!previous||previous.batchId!==data.batchId||previous.courseId!==data.courseId)){const taken=await batchHeldByOther(db,tenantId,data.batchId,data.courseId);if(taken)bad(`This batch belongs to "${taken}". One batch can only run one course.`)}if(data.status!=='WITHDRAWN'&&await table(db,'enrollments').count({where:{tenantId,batchId:data.batchId,status:{not:'WITHDRAWN'},...(previous?{id:{not:previous.id}}:{})}})>=(batch.capacity??Infinity))bad('Batch is full');}
     }
     if(['submissions','results','practice'].includes(key)){
       const enrollment=await this.byId(db,tenantId,'enrollments',data.enrollmentId);
