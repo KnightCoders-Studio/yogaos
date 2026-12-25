@@ -6,6 +6,7 @@ export function portalRouteDecision(portal:string,route:string):'allow'|'forbidd
  if(portal==='ACADEMY')return isAcademyRoute(route)||['/auth/me','/auth/logout'].includes(route)?'allow':'forbidden';
  return isAcademyRoute(route)?'forbidden':'allow';
 }
-export function managementOnboardingRoute(route:string,method:string,canCreateStudio:boolean){
- return ['/auth/me','/auth/logout','/auth/switch-tenant'].includes(route)||(canCreateStudio&&route==='/organizations'&&['GET','POST'].includes(method));
+/** Routes open to a management session without a studio membership. */
+export function studioFreeRoute(route:string,isSuperAdmin:boolean){
+ return ['/auth/me','/auth/logout','/auth/switch-tenant'].includes(route)||(isSuperAdmin&&/^\/superadmin(?:\/|$)/.test(route));
 }

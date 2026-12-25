@@ -104,6 +104,7 @@ enum SessionStatus {
 model User {
   academyJourney      String?
   academyStudents     Student[]            @relation("AcademyStudentAccount")
+  /// No longer used: only the superadmin opens studios.
   canCreateStudio     Boolean              @default(false)
   courseApplications  CourseApplication[]
   teacherApplications TeacherApplication[]
@@ -236,6 +237,8 @@ model Organization {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
   deletedAt        DateTime?
+  /// Set by the superadmin together with deletedAt, which does the locking; both are cleared to bring the studio back.
+  suspendedAt      DateTime?
 
   members                     OrganizationMember[]
   tenantRoles                 TenantRole[]

@@ -50,6 +50,7 @@ export class AuthService {
     data: RegisterRequest,
     meta: { ip?: string; userAgent?: string } = {}
   ): Promise<AuthResponse> {
+    if (data.portal === 'MANAGEMENT') throw new ForbiddenException('Studios are opened by the superadmin. Ask them for your login.');
     const existing = await prisma.user.findUnique({
       where: { email: data.email.toLowerCase() },
     });
@@ -68,8 +69,7 @@ export class AuthService {
           email: data.email.toLowerCase(),
           fullName: data.fullName,
           phone: data.phone || null,
-          canCreateStudio: data.portal === 'MANAGEMENT',
-          academyJourney: data.portal === 'MANAGEMENT' ? null : data.academyJourney ?? 'student',
+          academyJourney: data.academyJourney ?? 'student',
         },
       });
 
@@ -84,7 +84,7 @@ export class AuthService {
       await tx.session.create({
         data: {
           userId: newUser.id,
-          portal: data.portal ?? 'ACADEMY',
+          portal: 'ACADEMY',
           tokenHash,
           userAgent: meta.userAgent || null,
           ipAddress: meta.ip || null,
@@ -254,9 +254,9 @@ export class AuthService {
     const sessionToken = this.crypto.generateRandomToken();
     const tokenHash = this.crypto.hashToken(sessionToken);
     const portal = data.portal ?? 'ACADEMY';
-    if (portal === 'MANAGEMENT' && !user.memberships.length && !user.canCreateStudio) {
+    if (portal === 'MANAGEMENT' && !user.memberships.length && !user.isSuperAdmin) {
       const invite = await prisma.invitation.findFirst({where:{email:{equals:user.email,mode:'insensitive'},status:'PENDING',expiresAt:{gt:new Date()},organization:{deletedAt:null}}});
-      if (!invite) throw new ForbiddenException('Management access requires an approved staff membership or studio owner registration.');
+      if (!invite) throw new ForbiddenException('Management access requires an approved staff membership.');
     }
     if(portal==='ACADEMY'){
       const requested=data.academyJourney??'student';
@@ -535,7 +535,6 @@ export class AuthService {
     isEmailVerified: boolean;
     isPhoneVerified: boolean;
     isSuperAdmin?: boolean;
-    canCreateStudio?: boolean;
     academyJourney?: string | null;
   }): UserProfile {
     return {
@@ -547,7 +546,6 @@ export class AuthService {
       isEmailVerified: user.isEmailVerified,
       isPhoneVerified: user.isPhoneVerified,
       isSuperAdmin: user.isSuperAdmin ?? false,
-      canCreateStudio: user.canCreateStudio ?? false,
       academyJourney: isJourney(user.academyJourney)?user.academyJourney:null,
     };
   }

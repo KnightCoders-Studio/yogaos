@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:seed": "tsx src/scripts/seed.ts",
+    "superadmin": "tsx --env-file-if-exists=../../.env src/scripts/superadmin.ts",
     "health:reencrypt": "tsx src/scripts/reencrypt-health-disclaimers.ts"
   },
   "dependencies": {

@@ -12,7 +12,7 @@ import { CryptoService } from '../services/crypto.service.js';
 import { TenantContextService } from '../context/tenant-context.js';
 import { AuthenticatedUser } from '../decorators/current-user.decorator.js';
 import {isJourney} from './academy-role.js';
-import {normalizeApiRoute,portalRouteDecision,managementOnboardingRoute} from './portal-policy.js';
+import {normalizeApiRoute,portalRouteDecision,studioFreeRoute} from './portal-policy.js';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -98,7 +98,7 @@ export class AuthGuard implements CanActivate {
       activeTenantId = activeMembership.tenantId;
     }
 
-    if (portal === 'MANAGEMENT' && !activeMembership && !managementOnboardingRoute(route,request.method,session.user.canCreateStudio)) {
+    if (portal === 'MANAGEMENT' && !activeMembership && !studioFreeRoute(route,session.user.isSuperAdmin)) {
       throw new ForbiddenException('An active staff membership is required');
     }
     const effectivePermissions = activeMembership
@@ -122,7 +122,6 @@ export class AuthGuard implements CanActivate {
     const authenticatedUser: AuthenticatedUser = {
       id: session.user.id,
       portal: portal as 'ACADEMY' | 'MANAGEMENT',
-      canCreateStudio: session.user.canCreateStudio,
       academyJourney: isJourney(session.user.academyJourney)?session.user.academyJourney:undefined,
       email: session.user.email,
       fullName: session.user.fullName,

@@ -1,20 +1,12 @@
 import {
   Controller,
-  Post,
   Get,
   Patch,
   Body,
-  Req,
   UseGuards,
-  HttpCode,
-  HttpStatus,
   BadRequestException,
-  ForbiddenException,
 } from '@nestjs/common';
-import { FastifyRequest } from 'fastify';
 import {
-  CreateOrganizationRequest,
-  CreateOrganizationRequestSchema,
   UpdateOrganizationSettingsSchema,
 } from '@yogaos/contracts';
 import { OrganizationsService } from './organizations.service.js';
@@ -27,28 +19,6 @@ import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-
 @UseGuards(AuthGuard, RolesGuard)
 export class OrganizationsController {
   constructor(private readonly orgsService: OrganizationsService) {}
-
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: CreateOrganizationRequest,
-    @Req() req: FastifyRequest
-  ) {
-    if (user.portal !== 'MANAGEMENT' || (!user.canCreateStudio && user.activeRole !== 'OWNER')) throw new ForbiddenException('Studio owner registration required');
-    const validated = CreateOrganizationRequestSchema.parse(body);
-    const result = await this.orgsService.createOrganization(user.id, validated, {
-      ip: req.ip,
-      userAgent: req.headers['user-agent'],
-      sessionId: user.sessionId,
-    });
-
-    return {
-      success: true,
-      data: result,
-      timestamp: new Date().toISOString(),
-    };
-  }
 
   @Get()
   async listUserOrganizations(@CurrentUser() user: AuthenticatedUser) {

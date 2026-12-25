@@ -7,19 +7,32 @@ import {
   UserProfileSchema,
 } from './auth.js';
 
-export const CreateOrganizationRequestSchema = z.object({
-  name: z.string().trim().min(2, 'Organization name must be at least 2 characters long').max(150, 'Organization name is too long'),
-  slug: z.string().trim().min(2, 'Web address must be at least 2 characters').max(60, 'Web address is too long').regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Web address can use lowercase letters, numbers and single hyphens'),
-  legalEntityName: z.string().trim().max(200, 'Legal entity name is too long').optional(),
-  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Currency must be a 3-letter code such as INR').optional().default('INR'),
-  timezone: z
-    .string()
-    .trim()
-    .refine((value) => { try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; } }, 'Unknown timezone')
-    .optional()
-    .default('Asia/Kolkata'),
+/** The superadmin opens a studio; its owner gets a login made by the server. */
+export const CreateStudioRequestSchema = z.object({
+  name: z.string().trim().min(2, 'Studio name must be at least 2 characters long').max(150, 'Studio name is too long'),
+  slug: z.string().trim().toLowerCase().min(2, 'Web address must be at least 2 characters').max(60, 'Web address is too long').regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Web address can use lowercase letters, numbers and single hyphens'),
+  ownerName: z.string().trim().min(2, "Enter the owner's name").max(100, "The owner's name is too long"),
+  /** Left empty, the server makes a login ID. */
+  ownerEmail: z.union([z.literal(''), z.string().trim().toLowerCase().email('Enter a valid email')]).optional(),
 });
-export type CreateOrganizationRequest = z.infer<typeof CreateOrganizationRequestSchema>;
+export type CreateStudioRequest = z.infer<typeof CreateStudioRequestSchema>;
+export const SuspendStudioRequestSchema = z.object({ suspended: z.boolean() });
+
+export interface StudioSummary {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  suspended: boolean;
+  students: number;
+  owners: { id: string; fullName: string; email: string }[];
+}
+/** Shown to the superadmin once, right after it is made. */
+export interface StudioLogin {
+  studioName: string;
+  loginId: string;
+  password: string;
+}
 
 export const OrganizationDetailsSchema = z.object({
   id: z.string().uuid(),

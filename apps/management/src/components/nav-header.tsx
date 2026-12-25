@@ -210,11 +210,12 @@ export function NavHeader() {
     }))
     .filter((section) => section.links.length > 0);
   const activeSection = sections.find((section) => section.links.some((link) => link[1] === activeHref));
-  const home = user ? staffHome(activeRole) : '/';
+  const superadmin = path === '/superadmin';
+  const home = superadmin ? path : user ? staffHome(activeRole) : '/';
   return (
     <header className="sticky top-0 z-40 border-b border-stone-200/85 bg-white/90 shadow-2xs backdrop-blur-md dark:border-stone-800 dark:bg-stone-950/90">
       <div className="mx-auto flex max-w-screen-2xl items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-5">
-        <button
+        {!superadmin && <button
           aria-expanded={open}
           aria-label="Toggle navigation"
           onClick={() => {
@@ -224,7 +225,7 @@ export function NavHeader() {
           className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-200/90 bg-white/80 text-stone-700 transition-all hover:bg-stone-100 hover:border-stone-300 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800 cursor-pointer"
         >
           {open ? <X size={18} /> : <Menu size={18} />}
-        </button>
+        </button>}
         <Link
           href={home}
           className="mr-auto inline-flex items-center gap-2 font-semibold tracking-tight text-stone-900 dark:text-stone-100"
@@ -233,10 +234,10 @@ export function NavHeader() {
             Y
           </span>
           <span className="text-emerald-800 dark:text-emerald-300">
-            YogaOS <span className="hidden sm:inline font-medium text-stone-600 dark:text-stone-400">{instructor ? 'Instructor' : 'Management'}</span>
+            YogaOS <span className="hidden sm:inline font-medium text-stone-600 dark:text-stone-400">{superadmin ? 'Superadmin' : instructor ? 'Instructor' : 'Management'}</span>
           </span>
         </Link>
-        {user && memberships.length > 0 && (
+        {user && !superadmin && memberships.length > 0 && (
           <select
             aria-label="Institute"
             className={`${memberships.length > 1 ? '' : 'hidden sm:block '}h-9 min-w-0 max-w-36 rounded-xl border border-stone-200/90 bg-stone-50/80 px-2.5 text-xs font-medium text-stone-800 transition-colors hover:border-stone-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/35 sm:max-w-64 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 cursor-pointer`}
@@ -260,7 +261,7 @@ export function NavHeader() {
             ))}
           </select>
         )}
-        {user && instructor && (
+        {user && !superadmin && instructor && (
           <Link
             href="/chats"
             aria-label="Chats"
@@ -279,7 +280,7 @@ export function NavHeader() {
             )}
           </Link>
         )}
-        {token && activeTenantId && <NotificationBell apiBase={API_BASE} token={token} tenantId={activeTenantId} onOpen={(href) => router.push(href)} />}
+        {token && !superadmin && activeTenantId && <NotificationBell apiBase={API_BASE} token={token} tenantId={activeTenantId} onOpen={(href) => router.push(href)} />}
         <button
           aria-label="Toggle theme"
           onClick={toggleTheme}
@@ -289,7 +290,7 @@ export function NavHeader() {
         </button>
         {!isLoading &&
           (user ? (
-            instructor ? (
+            instructor && !superadmin ? (
               <div className="relative">
                 <button
                   type="button"
@@ -386,7 +387,7 @@ export function NavHeader() {
           ))}
       </div>
       {error && <Toast variant="error" onClose={() => setError('')}>{error}</Toast>}
-      {user && links.length > 0 && !isSequenceEditor && (
+      {user && !superadmin && links.length > 0 && !isSequenceEditor && (
         <nav
           aria-label="Quick navigation"
           className="flex gap-1.5 overflow-x-auto border-t border-stone-200/75 px-3 py-2 text-xs md:gap-2 md:px-5 md:text-sm dark:border-stone-800/80"
@@ -421,7 +422,7 @@ export function NavHeader() {
           ))}
         </nav>
       )}
-      {open && (
+      {open && !superadmin && (
         <nav
           aria-label="Management navigation"
           className="animate-drawer-left absolute left-0 top-full max-h-[calc(100dvh-7rem)] w-[min(22rem,calc(100vw-1rem))] space-y-3 overflow-y-auto rounded-br-2xl border border-t-0 border-stone-200/90 bg-white/95 p-4 shadow-2xl backdrop-blur-md dark:border-stone-800 dark:bg-stone-900/95"
@@ -550,19 +551,11 @@ export function NavHeader() {
                   </span>
                 </Link>
               </div>
-              {!activeRole && user.canCreateStudio && (
-                <Link href="/dashboard" onClick={() => setOpen(false)} className="block pt-1 text-sm font-semibold text-emerald-700 hover:underline">
-                  Set up studio
-                </Link>
-              )}
             </>
           ) : (
             <>
               <Link href="/login" onClick={() => setOpen(false)} className="block rounded-xl p-2.5 text-sm font-medium hover:bg-stone-100 dark:hover:bg-stone-800">
                 Staff sign in
-              </Link>
-              <Link href="/register" onClick={() => setOpen(false)} className="block rounded-xl p-2.5 text-sm font-medium hover:bg-stone-100 dark:hover:bg-stone-800">
-                Create institute
               </Link>
             </>
           )}

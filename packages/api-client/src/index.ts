@@ -7,7 +7,6 @@ import {
   AuthResponseSchema,
   ForgotPasswordRequest,
   ResetPasswordRequest,
-  CreateOrganizationRequest,
   OrganizationDetails,
   MembershipSummary,
   OrganizationMemberDetails,
@@ -391,14 +390,6 @@ export class ApiClient {
 
   async resetPassword(data: ResetPasswordRequest): Promise<{ message: string }> {
     return this.request<{ message: string }>('/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async createOrganization(data: CreateOrganizationRequest): Promise<OrganizationDetails> {
-    this.setTenantId(undefined);
-    return this.request<OrganizationDetails>('/organizations', {
       method: 'POST',
       body: JSON.stringify(data),
     });

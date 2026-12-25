@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -26,6 +27,9 @@ import { LoginHardeningService } from './login-hardening.service.js';
 import { EphemeralAuthStoreService } from './ephemeral-auth-store.service.js';
 import { getStudentPasswordHash, isOwnerStudentPassword } from '../students/owner-student-password.js';
 
+/** Suspended studios are read too, only to tell their people why they cannot sign in. */
+const OPEN_OR_SUSPENDED = { OR: [{ deletedAt: null }, { suspendedAt: { not: null } }] };
+
 const DUMMY_BCRYPT_HASH =
   '$2a$12$LJ3m4ys3Lk0TSwH0J.v4G.7xJ7gT1N0qJ7xJ7gT1N0qJ7xJ7gT1N0';
 
@@ -39,6 +43,10 @@ type InternalVerifiedChoice = UnifiedWorkspaceChoice &
         userId: string;
         membershipId: string;
         tenantId: string;
+      }
+    | {
+        kind: 'SUPERADMIN';
+        userId: string;
       }
     | {
         kind: 'ACADEMY_USER';
@@ -93,7 +101,6 @@ export class UnifiedAuthService {
       isEmailVerified: Boolean(user.isEmailVerified),
       isPhoneVerified: Boolean(user.isPhoneVerified),
       isSuperAdmin: Boolean(user.isSuperAdmin),
-      canCreateStudio: Boolean(user.canCreateStudio),
       academyJourney: user.academyJourney ?? null,
     };
   }
@@ -179,7 +186,7 @@ export class UnifiedAuthService {
         include: {
           credentials: { where: { type: 'PASSWORD' } },
           memberships: {
-            where: { status: 'ACTIVE', organization: { deletedAt: null } },
+            where: { status: 'ACTIVE', organization: OPEN_OR_SUSPENDED },
             include: {
               organization: true,
               customRole: true,
@@ -196,16 +203,17 @@ export class UnifiedAuthService {
           portalPinHash: { not: null },
           courseApplications: { none: {} },
           ...(isEmail ? { email: { equals: normalizedEmail, mode: 'insensitive' as const } } : { OR: [{ mobilePhone: loginId }, { mobilePhone: phoneDigits }, { mobilePhone: { endsWith: normalizedEmail } }] }),
-          organization: { deletedAt: null },
+          organization: OPEN_OR_SUSPENDED,
         },
         include: {
-          organization: { select: { id: true, name: true, slug: true, timezone: true } },
+          organization: { select: { id: true, name: true, slug: true, timezone: true, suspendedAt: true } },
         },
         orderBy: { createdAt: 'desc' },
       }),
     ]);
 
     let checkedAnyCredential = false;
+    let suspendedStudio = '';
     const wrongForStudents: string[] = [];
     const verifiedChoices: InternalVerifiedChoice[] = [];
 
@@ -217,7 +225,22 @@ export class UnifiedAuthService {
         user.credentials[0].secretHash
       );
       if (userPasswordOk) {
+        if (user.isSuperAdmin) {
+          verifiedChoices.push({
+            choiceId: `super:${user.id}`,
+            kind: 'SUPERADMIN',
+            userId: user.id,
+            app: 'MANAGEMENT',
+            workspaceType: 'STAFF',
+            role: 'SUPERADMIN',
+            organizationName: 'All studios',
+            organizationSlug: 'superadmin',
+            targetPath: '/superadmin',
+            label: 'All studios · SUPERADMIN',
+          });
+        }
         for (const m of user.memberships) {
+          if (m.organization.suspendedAt) { suspendedStudio = m.organization.name; continue; }
           const targetPath = staffHomeForRole(m.role);
           verifiedChoices.push({
             choiceId: `mgmt:${m.id}`,
@@ -315,7 +338,8 @@ export class UnifiedAuthService {
       if (studentOk) await this.loginHardening.clearAcctIpFailures(studentRateKey, clientIp);
       else if (ownerManaged) await this.loginHardening.recordFailedAttempt(studentRateKey, clientIp);
       else wrongForStudents.push(studentRateKey);
-      if (studentOk) {
+      if (studentOk && s.organization.suspendedAt) suspendedStudio = s.organization.name;
+      else if (studentOk) {
         verifiedChoices.push({
           choiceId: `stu:${s.id}`,
           kind: 'MANAGEMENT_STUDENT',
@@ -335,6 +359,11 @@ export class UnifiedAuthService {
 
     if (!checkedAnyCredential) {
       await this.crypto.comparePassword(data.password, DUMMY_BCRYPT_HASH);
+    }
+
+    // The password was right, so saying why the door is closed tells a stranger nothing.
+    if (verifiedChoices.length === 0 && suspendedStudio) {
+      throw new ForbiddenException(`${suspendedStudio} is suspended right now, so nobody can sign in to it. Contact the YogaOS team.`);
     }
 
     if (verifiedChoices.length === 0) {
@@ -431,7 +460,40 @@ export class UnifiedAuthService {
 
     let baseResult: Omit<UnifiedAuthenticatedResult, 'requiresHandoff' | 'handoffCode'>;
 
-    if (choice.kind === 'MANAGEMENT_MEMBER') {
+    if (choice.kind === 'SUPERADMIN') {
+      const user = await prisma.user.findUnique({ where: { id: choice.userId } });
+      if (!user || user.deletedAt || !user.isSuperAdmin) throw new UnauthorizedException('Account is unavailable.');
+      const rawToken = this.crypto.generateRandomToken();
+      await prisma.session.create({
+        data: {
+          userId: user.id,
+          portal: 'MANAGEMENT',
+          tokenHash: this.crypto.hashToken(rawToken),
+          userAgent: meta.userAgent || null,
+          ipAddress: clientIp,
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+      });
+      await this.audit.log({
+        userId: user.id,
+        action: 'AUTH_UNIFIED_LOGIN_SUCCESS',
+        resourceType: 'Session',
+        ipAddress: clientIp,
+        userAgent: meta.userAgent,
+        details: { app: 'MANAGEMENT', role: 'SUPERADMIN', result: 'SUCCESS' },
+      });
+      baseResult = {
+        status: 'AUTHENTICATED',
+        app: 'MANAGEMENT',
+        portal: 'MANAGEMENT',
+        role: 'SUPERADMIN',
+        activeTenantId: null,
+        targetPath: '/superadmin',
+        token: rawToken,
+        user: this.mapUserProfile(user),
+        memberships: [],
+      };
+    } else if (choice.kind === 'MANAGEMENT_MEMBER') {
       const user = await prisma.user.findUnique({
         where: { id: choice.userId },
         include: {

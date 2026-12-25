@@ -55,7 +55,6 @@ export const UserProfileSchema = z.object({
   isEmailVerified: z.boolean(),
   isPhoneVerified: z.boolean(),
   isSuperAdmin: z.boolean().optional(),
-  canCreateStudio: z.boolean().optional(),
   academyJourney: z.enum(['student','training','careers']).nullable().optional(),
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;

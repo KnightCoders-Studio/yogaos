@@ -5,7 +5,8 @@ import path from 'node:path';
 const root=path.resolve(import.meta.dirname,'../src/app');
 test('Portal route boundaries',()=>{
 assert.ok(fs.existsSync(path.join(root,"login/page.tsx")));
-assert.ok(fs.existsSync(path.join(root,"register/page.tsx")));
+assert.ok(fs.existsSync(path.join(root,"superadmin/page.tsx")));
+assert.ok(!fs.existsSync(path.join(root,"register/page.tsx")),"only the superadmin opens studios");
 assert.ok(fs.existsSync(path.join(root,"forgot-password/page.tsx")));
 assert.ok(fs.existsSync(path.join(root,"reset-password/page.tsx")));
 assert.ok(fs.existsSync(path.join(root,"dashboard/page.tsx")));

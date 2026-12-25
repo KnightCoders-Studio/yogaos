@@ -46,7 +46,7 @@ const limitedRolePaths: Record<string, readonly string[]> = {
  * is also blocked when its URL is typed directly.
  */
 export function canOpenStaffPath(role: string | null | undefined, access: StaffAccess, path: string): boolean {
-  if (!role) return false;
+  if (!role || isUnder(path, '/superadmin')) return false;
   if (role !== 'OWNER' && role !== 'MANAGER') {
     const allowed = limitedRolePaths[role];
     if (!allowed?.some((base) => isUnder(path, base))) return false;

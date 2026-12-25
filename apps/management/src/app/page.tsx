@@ -32,11 +32,6 @@ export default function Home() {
           attendance tracking, and the Studio V3 Conductor &amp; Sequence Builder.
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-2">
-          <Link href="/register">
-            <Button variant="primary" size="md">
-              Create Studio Account
-            </Button>
-          </Link>
           <Link href="/login">
             <Button variant="outline" size="md">
               Sign In

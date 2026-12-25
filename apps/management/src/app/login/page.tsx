@@ -237,7 +237,6 @@ function ManagementUnifiedLoginForm() {
       </button>
       <div className="flex justify-between text-sm">
         <Link href="/forgot-password">Forgot password?</Link>
-        <Link href="/register">Create institute</Link>
       </div>
     </form>
   );

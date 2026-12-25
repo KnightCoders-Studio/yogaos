@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { staffAccess } from '../../lib/staff-access';
 import { studioInstant, studioLocalDate } from '@yogaos/contracts';
 import { useAuth } from '../../context/auth-context';
-import { StudioOnboardingWizard } from '../../components/onboarding-wizard';
 import { DashboardAnalyticsView, RANGES, type AnalyticsRange } from '../../components/dashboard-analytics';
 import { FeesDueCard } from '../../components/fees-due-card';
 import { JoinRequestsCard } from '../../components/join-requests-card';
@@ -29,7 +28,6 @@ import {
   Calendar,
   Building2,
   RefreshCw,
-  Plus,
   AlertTriangle,
 } from 'lucide-react';
 
@@ -48,7 +46,6 @@ export default function DashboardPage() {
   const latestRequest = React.useRef(0);
   const [loadingMetrics, setLoadingMetrics] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [creatingOrg, setCreatingOrg] = useState(false);
   const activeOrg = memberships.find((m) => m.tenantId === activeTenantId);
   const userRole = activeRole || activeOrg?.role || '';
   const access = staffAccess(activeOrg);
@@ -135,9 +132,6 @@ export default function DashboardPage() {
           <Link href="/login">
             <Button variant="primary" size="md">Sign In</Button>
           </Link>
-          <Link href="/register">
-            <Button variant="outline" size="md">Create Account</Button>
-          </Link>
         </div>
       </div>
     );
@@ -178,19 +172,6 @@ export default function DashboardPage() {
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loadingMetrics ? 'animate-spin' : ''}`} />
             {loadingMetrics ? 'Refreshing...' : 'Refresh'}
           </Button>
-          {user.canCreateStudio && activeOrg && <Button
-            variant={creatingOrg ? 'outline' : 'primary'}
-            size="sm"
-            onClick={() => setCreatingOrg(!creatingOrg)}
-            className="h-9 px-3 text-xs font-medium shadow-2xs"
-          >
-            {creatingOrg ? 'Cancel' : (
-              <>
-                <Plus className="h-3.5 w-3.5 mr-1" />
-                New Studio
-              </>
-            )}
-          </Button>}
         </div>
       </div>
 
@@ -199,17 +180,6 @@ export default function DashboardPage() {
           <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
           <span>{errorMsg}</span>
         </div>
-      )}
-
-      {/* Studio Creation Wizard Card */}
-      {creatingOrg && (
-        <StudioOnboardingWizard
-          onComplete={() => {
-            setCreatingOrg(false);
-            fetchDashboardData();
-          }}
-          onCancel={() => setCreatingOrg(false)}
-        />
       )}
 
       {activeOrg ? (
@@ -343,12 +313,6 @@ export default function DashboardPage() {
           </Card>
 
         </>
-      ) : !creatingOrg ? (
-        <StudioOnboardingWizard
-          onComplete={() => {
-            fetchDashboardData();
-          }}
-        />
       ) : null}
     </div>
   );

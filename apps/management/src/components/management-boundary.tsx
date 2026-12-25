@@ -8,7 +8,6 @@ import Link from 'next/link';
 const publicRoutes = [
   '/',
   '/login',
-  '/register',
   '/forgot-password',
   '/reset-password',
   '/verify-sign-in',
@@ -36,16 +35,18 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
   const router = useRouter();
   const teaching = activeRole === 'INSTRUCTOR' || activeRole === 'THERAPIST';
   const admin = ['OWNER', 'MANAGER', 'ACCOUNTANT', 'RECEPTIONIST'].includes(activeRole || '');
-  const onboarding = !!user?.canCreateStudio && !activeRole && !memberships.length;
   const allowedTeaching = teachingRoutes.some((p) => path === p || path.startsWith(p + '/'));
   const access = staffAccess(memberships.find((m) => m.tenantId === activeTenantId));
   const allowedAdmin = admin && canOpenStaffPath(activeRole, access, path);
   const isSequenceEditor = /^\/sequences-v2\/[^/]+$/.test(path) || /^\/asana-library\/timeline\/[^/]+$/.test(path);
   const mainClass = isSequenceEditor ? 'w-full p-0' : 'w-full px-3 py-4 sm:px-6 lg:px-8 sm:py-6';
-  const redirect = path === '/dashboard' && staffHome(activeRole) !== '/dashboard';
+  // The superadmin has one page and no studio of their own.
+  const home = user?.isSuperAdmin && !activeRole ? '/superadmin' : staffHome(activeRole);
+  const superadmin = !!user?.isSuperAdmin && path === '/superadmin';
+  const redirect = home === '/superadmin' ? !superadmin && !publicRoutes.includes(path) : path === '/dashboard' && home !== '/dashboard';
   useEffect(() => {
-    if (!isLoading && redirect) router.replace(staffHome(activeRole));
-  }, [isLoading, redirect, activeRole, router]);
+    if (!isLoading && redirect) router.replace(home);
+  }, [isLoading, redirect, home, router]);
   if (publicRoutes.includes(path)) return <main className={mainClass}>{children}</main>;
   if (isLoading) return <Loader label="Loading secure workspace…" page />;
   if (!user)
@@ -61,7 +62,7 @@ export function ManagementBoundary({ children }: { children: React.ReactNode }) 
       </main>
     );
   if (redirect) return <p>Opening workspace…</p>;
-  if (allowedAdmin || (teaching && allowedTeaching) || (onboarding && path === '/dashboard'))
+  if (superadmin || allowedAdmin || (teaching && allowedTeaching))
     return <main key={activeTenantId} className={mainClass}>{children}</main>;
   return (
     <main className={mainClass}>

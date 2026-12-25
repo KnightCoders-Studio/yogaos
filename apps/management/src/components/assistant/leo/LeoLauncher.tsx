@@ -96,7 +96,7 @@ const isFullHeightPath = (p: string | null | undefined) =>
     isMeetingDetailPath(p));
 
 /** YogaOS screens without Leo: sign-in pages, the self check-in kiosk and the live class / conductor displays. */
-const HIDDEN_PREFIXES = ["/login", "/register", "/forgot-password", "/reset-password", "/verify-sign-in", "/accept-invite", "/unauthorized", "/kiosk", "/live", "/conductor", "/conductor-v2"];
+const HIDDEN_PREFIXES = ["/login", "/superadmin", "/forgot-password", "/reset-password", "/verify-sign-in", "/accept-invite", "/unauthorized", "/kiosk", "/live", "/conductor", "/conductor-v2"];
 const isHiddenPath = (p: string | null | undefined) => !!p && HIDDEN_PREFIXES.some((b) => pathOf(p) === b || pathOf(p).startsWith(`${b}/`));
 
 function subscribePhone(onChange: () => void): () => void {

@@ -5,7 +5,6 @@ import { PermissionType } from '@yogaos/permissions';
 export interface AuthenticatedUser {
   id: string;
   portal?: 'ACADEMY' | 'MANAGEMENT';
-  canCreateStudio?: boolean;
   academyJourney?: 'student' | 'training' | 'careers';
   email: string;
   fullName: string;
